@@ -62,7 +62,7 @@ Resolves an explicit `--code` or falls back to the last persisted session code.
 func cmdSend(args: list<str>) -> int
 ```
 
-Runs `upcom send <peer|all> <message>` as a fast one-shot encrypted dispatch.
+Runs `upcom send [peer] <message>` as a fast one-shot encrypted dispatch (defaults target to `all`).
 
 | Parameter | Description |
 | --- | --- |
@@ -76,7 +76,7 @@ Runs `upcom send <peer|all> <message>` as a fast one-shot encrypted dispatch.
 func cmdFile(args: list<str>) -> int
 ```
 
-Runs `upcom file <peer|all> <path>` for binary-safe encrypted chunked transfer.
+Runs `upcom file [peer] <path>` for binary-safe encrypted chunked transfer (defaults target to `all`).
 
 | Parameter | Description |
 | --- | --- |

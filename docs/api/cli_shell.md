@@ -12,7 +12,7 @@ Minimalist interactive chat and transfer shell for hosted or joined upcom groups
 class ShellPrompt
 ```
 
-Minimalist raw-mode line editor that redraws cleanly around incoming chat messages.
+Minimalist raw-mode line editor with context-aware @peer, /command, path, and history auto-suggestions.
 
 #### Fields
 
@@ -22,6 +22,13 @@ Minimalist raw-mode line editor that redraws cleanly around incoming chat messag
 | `buf` | `buf: str` |
 | `histIdx` | `histIdx: int` |
 | `shown` | `shown: bool` |
+| `peers` | `peers: list<str>` |
+| `selfPeer` | `selfPeer: str` |
+| `recentPeer` | `recentPeer: str` |
+| `tabBaseBuf` | `tabBaseBuf: str` |
+| `tabIdx` | `tabIdx: int` |
+| `tabActive` | `tabActive: bool` |
+| `dismissed` | `dismissed: bool` |
 
 #### `init`
 
@@ -35,13 +42,48 @@ Creates a prompt editor with the given prefix string.
 | --- | --- |
 | `prompt` | Rendered prompt prefix. |
 
+#### `setPeers`
+
+```up
+func setPeers(peers: list<str>, selfPeer: str)
+```
+
+Updates the live peer context used for `@mention` and `/to` intelligence.
+
+| Parameter | Description |
+| --- | --- |
+| `peers` | Current group peer handles. |
+| `selfPeer` | Local peer handle. |
+
+#### `noteRecentPeer`
+
+```up
+func noteRecentPeer(peerHandle: str)
+```
+
+Records the most recently interacted peer handle to boost it on bare `@` triggers.
+
+| Parameter | Description |
+| --- | --- |
+| `peerHandle` | Remote peer handle. |
+
+#### `currentSuggestion`
+
+```up
+func currentSuggestion() -> SuggestResult
+```
+
+Returns the active SuggestResult for the current edit buffer (or empty when dismissed).
+
+**Returns:** Context-aware SuggestResult.
+
 #### `redraw`
 
 ```up
 func redraw()
 ```
 
-Redraws the current prompt and edit buffer on the active line.
+Redraws the current prompt, edit buffer, and dimmed inline ghost suggestion on the active line.
 
 #### `suspend`
 
@@ -58,6 +100,7 @@ func feedKey(k: int) -> str
 ```
 
 Applies one key code from `term.readKey()`.
+Handles Tab cycling, Right-Arrow ghost acceptance, Escape dismiss, Up/Down history, and Ctrl+U/C/D.
 Returns `"line"` when Enter is pressed, `"eof"` on Ctrl+D/Ctrl+C/EOF, or `""` otherwise.
 
 | Parameter | Description |
@@ -131,6 +174,20 @@ Processes one chat line while acting as a joined client; returns `-1` to quit, `
 | `raw` | User input line. |
 
 **Returns:** `-1` on quit, `0` otherwise.
+
+### `shellExtractTargetPeer`
+
+```up
+func shellExtractTargetPeer(raw: str) -> str
+```
+
+Extracts a directly mentioned peer handle from an outgoing chat line (`@peer ...` or `/to peer ...`).
+
+| Parameter | Description |
+| --- | --- |
+| `raw` | Outgoing user input line. |
+
+**Returns:** Target peer handle or `""` when not a direct mention.
 
 ### `shellFlushHostInbox`
 

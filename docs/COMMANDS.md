@@ -52,7 +52,7 @@ upcom host --ip 100.64.0.1 --port 41234 --pass my-secret --web --chat
 
 ## Interactive Chat Shell Commands
 
-Inside `upcom host --chat` or `upcom join <CODE>`, type plain text to broadcast to everyone or use any slash command below:
+Inside `upcom host --chat` or `upcom join <CODE>`, type plain text to broadcast to everyone or use any slash command below. Typing `@`, `/`, `/to `, or `/send ` shows live dimmed inline suggestions with fuzzy matching and recency ranking; press `Tab` to complete or cycle candidates, `Right Arrow` to accept the inline suggestion, or `Esc` to dismiss.
 
 | Input | Action |
 | --- | --- |

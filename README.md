@@ -80,7 +80,7 @@ upcom inbox
 
 ## Multi-Peer Group Chat, Files, and Clipboard
 
-Inside the interactive shell (`upcom join <CODE>` or `upcom host --chat`), any number of devices can join the same room with distinct handles. Type plain text to broadcast to everyone, `@handle` to address one peer directly, `/send` for binary-safe file transfer verified with [SHA-256](https://en.wikipedia.org/wiki/SHA-2), or `/clip` to push text straight into a remote clipboard.
+Inside the interactive shell (`upcom join <CODE>` or `upcom host --chat`), any number of devices can join the same room with distinct handles. Type plain text to broadcast to everyone, `@handle` to address one peer directly, `/send` for binary-safe file transfer verified with [SHA-256](https://en.wikipedia.org/wiki/SHA-2), or `/clip` to push text straight into a remote clipboard. Typing `@`, `/`, or `/send ` shows live inline auto-suggestions with fuzzy matching and recency ranking (press `Tab` to complete or cycle candidates, or `Right Arrow` to accept; the `--web` UI provides the same `@peer` and `/` suggestion tray on desktop and mobile).
 
 ![upcom 3-peer compound split-view demo](./docs/assets/demo_chat_dark.svg#gh-dark-mode-only)
 ![upcom 3-peer compound split-view demo](./docs/assets/demo_chat_light.svg#gh-light-mode-only)

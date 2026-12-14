@@ -320,6 +320,36 @@ func webIndexHtml() -> str {
       font-size: var(--text-input);
     }
     .composer-input:focus { border-color: var(--border-focus); }
+    .suggest-tray {
+      display: flex;
+      flex-direction: column;
+      border-top: 1px solid var(--border-subtle);
+      background: var(--bg-canvas);
+      max-height: 184px;
+      overflow-y: auto;
+    }
+    .suggest-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-3);
+      min-height: 40px;
+      padding: var(--space-2) var(--gutter-x);
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      color: var(--text-primary);
+      cursor: pointer;
+      text-align: left;
+      width: 100%;
+    }
+    .suggest-item.active, .suggest-item:hover {
+      background: var(--bg-subtle);
+    }
+    .suggest-hint {
+      font-family: var(--font-sans);
+      font-size: var(--text-xs);
+      color: var(--text-tertiary);
+    }
     .send-btn {
       width: 44px;
       height: 44px;
@@ -392,6 +422,7 @@ func webIndexHtml() -> str {
           <span>Encrypted channel ready</span>
         </div>
       </main>
+      <div id="suggestTray" class="suggest-tray hidden" role="listbox" aria-label="Suggestions"></div>
       <div class="composer">
         <input id="filePicker" type="file" class="hidden" />
         <button id="attachBtn" class="icon-btn" type="button" title="Send file" aria-label="Send file"><i class="ri-attachment-2"></i></button>
@@ -416,7 +447,9 @@ func webIndexHtml() -> str {
         applyTheme(root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
       });
 
-      const state = { peer: '', token: '', target: 'all', peers: [], messages: [], timer: null };
+      const state = { peer: '', token: '', target: 'all', peers: [], messages: [], timer: null, suggest: [], suggestIdx: 0, suggestStart: 0 };
+      const suggestTray = document.getElementById('suggestTray');
+      const msgInput = document.getElementById('msgInput');
       const authView = document.getElementById('authView');
       const roomView = document.getElementById('roomView');
       const peerCount = document.getElementById('peerCount');
@@ -557,22 +590,182 @@ func webIndexHtml() -> str {
         }
       }
 
+      function fuzzyScore(cand, query) {
+        const c = cand.toLowerCase();
+        const q = query.toLowerCase();
+        if (!q) return 100;
+        if (c === q) return 400;
+        if (c.startsWith(q)) return 300 - c.length;
+        const sub = c.indexOf(q);
+        if (sub > 0) return 180 - sub;
+        let qi = 0;
+        for (let i = 0; i < c.length && qi < q.length; i++) {
+          if (c[i] === q[qi]) qi++;
+        }
+        return qi === q.length ? 80 - c.length : 0;
+      }
+
+      function hideSuggestions() {
+        state.suggest = [];
+        state.suggestIdx = 0;
+        suggestTray.classList.add('hidden');
+        suggestTray.innerHTML = '';
+      }
+
+      function applySuggestion(idx) {
+        const item = state.suggest[idx];
+        if (!item) return;
+        const before = msgInput.value.slice(0, state.suggestStart);
+        msgInput.value = before + item.insert + (item.space ? ' ' : '');
+        if (item.peerTarget) {
+          state.target = item.peerTarget;
+          renderPeers();
+        }
+        hideSuggestions();
+        msgInput.focus();
+      }
+
+      function renderSuggestions() {
+        if (!state.suggest.length) {
+          suggestTray.classList.add('hidden');
+          suggestTray.innerHTML = '';
+          return;
+        }
+        suggestTray.innerHTML = '';
+        state.suggest.forEach(function (item, i) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'suggest-item' + (i === state.suggestIdx ? ' active' : '');
+          btn.setAttribute('role', 'option');
+          const lbl = document.createElement('span');
+          lbl.textContent = item.insert;
+          const hint = document.createElement('span');
+          hint.className = 'suggest-hint';
+          hint.textContent = item.hint;
+          btn.appendChild(lbl);
+          btn.appendChild(hint);
+          btn.addEventListener('mousedown', function (ev) { ev.preventDefault(); applySuggestion(i); });
+          suggestTray.appendChild(btn);
+        });
+        suggestTray.classList.remove('hidden');
+      }
+
+      function updateSuggestions() {
+        const val = msgInput.value;
+        const pos = msgInput.selectionStart != null ? msgInput.selectionStart : val.length;
+        const left = val.slice(0, pos);
+        const sp = Math.max(left.lastIndexOf(' '), left.lastIndexOf('\t'));
+        const tokStart = sp + 1;
+        const tok = left.slice(tokStart);
+        const items = [];
+        if (tok.startsWith('@')) {
+          const q = tok.slice(1);
+          const pool = state.peers.filter(function (p) { return p && (p !== state.peer || q.length > 0); });
+          pool.forEach(function (p) {
+            const sc = fuzzyScore(p, q);
+            if (sc > 0) items.push({ insert: '@' + p, hint: p === state.peer ? 'self' : 'peer', score: sc, space: true, peerTarget: p });
+          });
+          const allSc = fuzzyScore('all', q);
+          if (allSc > 0) items.push({ insert: '@all', hint: 'broadcast', score: q ? allSc : 90, space: true, peerTarget: 'all' });
+        } else if (tokStart === 0 && tok.startsWith('/')) {
+          const q = tok.slice(1);
+          const cmds = [
+            { insert: '/clip', hint: 'push clipboard', space: true },
+            { insert: '/all', hint: 'broadcast to group', space: true },
+            { insert: '/file', hint: 'upload binary file', space: false }
+          ];
+          cmds.forEach(function (c) {
+            const sc = fuzzyScore(c.insert.slice(1), q);
+            if (sc > 0) items.push({ insert: c.insert, hint: c.hint, score: sc, space: c.space, peerTarget: '' });
+          });
+        }
+        items.sort(function (a, b) { return b.score - a.score; });
+        state.suggest = items.slice(0, 5);
+        state.suggestIdx = 0;
+        state.suggestStart = tokStart;
+        renderSuggestions();
+      }
+
       async function sendMessage() {
-        const inp = document.getElementById('msgInput');
-        const text = inp.value.trim();
+        const text = msgInput.value.trim();
         if (!text || !state.token) return;
-        inp.value = '';
+        hideSuggestions();
+        if (text === '/file') {
+          msgInput.value = '';
+          document.getElementById('filePicker').click();
+          return;
+        }
+        if (text.startsWith('/clip ')) {
+          const clipBody = text.slice(6).trim();
+          msgInput.value = '';
+          await fetch('/api/clip', {
+            method: 'POST',
+            headers: headers(),
+            body: JSON.stringify({ to: state.target, body: clipBody })
+          });
+          showToast('Clipboard pushed');
+          await pollState();
+          return;
+        }
+        let target = state.target;
+        let body = text;
+        if (text.startsWith('@')) {
+          const sp = text.indexOf(' ');
+          if (sp > 1) {
+            target = text.slice(1, sp);
+            body = text.slice(sp + 1).trim();
+            state.target = target;
+            renderPeers();
+          }
+        } else if (text.startsWith('/all ')) {
+          target = 'all';
+          body = text.slice(5).trim();
+          state.target = 'all';
+          renderPeers();
+        }
+        if (!body) return;
+        msgInput.value = '';
         await fetch('/api/send', {
           method: 'POST',
           headers: headers(),
-          body: JSON.stringify({ to: state.target, body: text })
+          body: JSON.stringify({ to: target, body: body })
         });
         await pollState();
       }
 
       document.getElementById('joinBtn').addEventListener('click', joinRoom);
       document.getElementById('sendBtn').addEventListener('click', sendMessage);
-      document.getElementById('msgInput').addEventListener('keydown', function (e) {
+      msgInput.addEventListener('input', updateSuggestions);
+      msgInput.addEventListener('keydown', function (e) {
+        if (state.suggest.length > 0) {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            state.suggestIdx = (state.suggestIdx + 1) % state.suggest.length;
+            renderSuggestions();
+            return;
+          }
+          if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            state.suggestIdx = (state.suggestIdx - 1 + state.suggest.length) % state.suggest.length;
+            renderSuggestions();
+            return;
+          }
+          if (e.key === 'Tab') {
+            e.preventDefault();
+            applySuggestion(state.suggestIdx);
+            return;
+          }
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            hideSuggestions();
+            return;
+          }
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            applySuggestion(state.suggestIdx);
+            return;
+          }
+        }
         if (e.key === 'Enter') { e.preventDefault(); sendMessage(); }
       });
       document.getElementById('attachBtn').addEventListener('click', function () {

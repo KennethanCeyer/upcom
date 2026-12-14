@@ -16,6 +16,7 @@ import session.store
 import agent.plug
 import agent.mcp
 import cli.ui
+import cli.suggest
 import cli.shell
 import cli.commands
 
@@ -439,4 +440,99 @@ test "ShellPrompt raw-mode line editing and history" {
     assertEq(ed.feedKey(4), "eof")
     assertEq(ed.feedKey(3), "eof")
     assertEq(ed.feedKey(-1), "eof")
+}
+
+test "context-aware auto-suggestion for @peers, slash commands, file paths, history, and Tab cycling" {
+    peers = ["studio-mac", "laptop", "build-box", "server-2"]
+    term.historyClear()
+    term.historyAdd("@studio-mac deploy v0.2.0")
+
+    # 1. Bare `@` boosts recent peer to #1 and excludes self handle by default
+    rBare = suggestAnalyze("@", peers, "laptop", "build-box")
+    assertEq(rBare.kind, "peer")
+    assertEq(rBare.candidates[0], "@build-box")
+    assertEq(rBare.hints[0], "recent")
+
+    # 2. Prefix and fuzzy subsequence matching (`@st` -> `@studio-mac`, `@bb` -> `@build-box`)
+    rPfx = suggestAnalyze("@st", peers, "laptop", "")
+    assertEq(rPfx.candidates[0], "@studio-mac")
+    assertEq(suggestApply("@st", rPfx, 0), "@studio-mac ")
+    assertTrue(suggestFormatGhost(rPfx, 0).contains("udio-mac"))
+
+    rFuzzy = suggestAnalyze("@bb", peers, "laptop", "")
+    assertEq(rFuzzy.candidates[0], "@build-box")
+    assertTrue(suggestFormatGhost(rFuzzy, 0).contains("@build-box"))
+
+    # 3. Mid-line `@` mention after `/send` and `/clip`
+    rMid = suggestAnalyze("/send app.bin @ser", peers, "laptop", "")
+    assertEq(rMid.kind, "peer")
+    assertEq(suggestApply("/send app.bin @ser", rMid, 0), "/send app.bin @server-2 ")
+
+    # 4. `/to <peer>` bare peer handle completion
+    rTo = suggestAnalyze("/to stu", peers, "laptop", "")
+    assertEq(rTo.kind, "peer")
+    assertEq(suggestApply("/to stu", rTo, 0), "/to studio-mac ")
+
+    # 5. Slash commands with fuzzy/prefix ranking and hints
+    rCmd = suggestAnalyze("/se", peers, "laptop", "")
+    assertEq(rCmd.kind, "cmd")
+    assertEq(rCmd.candidates[0], "/send")
+    assertEq(suggestApply("/se", rCmd, 0), "/send ")
+
+    rAllCmds = suggestAnalyze("/", peers, "laptop", "")
+    assertTrue(len(rAllCmds.candidates) >= 8)
+    assertTrue(suggestFormatGhost(rAllCmds, 0).contains("["))
+
+    # 6. Local file and directory path completion inside `/send <path>`
+    tmpDir = "/tmp/upcom_sug_" + str(time.nowMs())
+    file.mkdirAll(path.join(tmpDir, "subdir"))
+    file.writeAll(path.join(tmpDir, "release.bin"), "data")
+    rFile = suggestAnalyze("/send " + tmpDir + "/rel", peers, "laptop", "")
+    assertEq(rFile.kind, "file")
+    assertEq(rFile.candidates[0], tmpDir + "/release.bin")
+    assertEq(suggestApply("/send " + tmpDir + "/rel", rFile, 0), "/send " + tmpDir + "/release.bin ")
+
+    rSub = suggestAnalyze("/send " + tmpDir + "/sub", peers, "laptop", "")
+    assertEq(rSub.kind, "file")
+    assertEq(rSub.candidates[0], tmpDir + "/subdir/")
+    assertFalse(rSub.appendSpace)
+    assertEq(suggestApply("/send " + tmpDir + "/sub", rSub, 0), "/send " + tmpDir + "/subdir/")
+
+    # 7. History prefix autosuggestion fallback
+    rHist = suggestAnalyze("@studio-mac dep", peers, "laptop", "")
+    assertEq(rHist.kind, "history")
+    assertEq(rHist.candidates[0], "@studio-mac deploy v0.2.0")
+
+    # 8. ShellPrompt Tab cycling, Right Arrow accept, Escape dismiss, and target tracking
+    ed = ShellPrompt("laptop > ")
+    ed.setPeers(peers, "laptop")
+    ed.noteRecentPeer("studio-mac")
+    assertEq(ed.recentPeer, "studio-mac")
+    assertEq(shellExtractTargetPeer("@build-box hi"), "build-box")
+    assertEq(shellExtractTargetPeer("/to server-2 ping"), "server-2")
+    assertEq(shellExtractTargetPeer("plain broadcast"), "")
+
+    # Type `@` then press Tab twice to cycle through candidates
+    assertEq(ed.feedKey(64), "")
+    assertTrue(len(ed.currentSuggestion().candidates) >= 3)
+    assertEq(ed.feedKey(9), "")
+    firstTab = ed.buf
+    assertEq(firstTab, "@studio-mac ")
+    assertEq(ed.feedKey(9), "")
+    assertTrue(ed.buf != firstTab)
+
+    # Clear, type `/cl`, accept via Right Arrow (1003)
+    assertEq(ed.feedKey(21), "")
+    assertEq(ed.feedKey(47), "")
+    assertEq(ed.feedKey(99), "")
+    assertEq(ed.feedKey(108), "")
+    assertEq(ed.feedKey(1003), "")
+    assertTrue(ed.buf.startsWith("/cl"))
+
+    # Escape dismisses ghost preview
+    assertEq(ed.feedKey(27), "")
+    assertTrue(ed.dismissed)
+    assertEq(len(ed.currentSuggestion().candidates), 0)
+
+    file.remove(path.join(tmpDir, "release.bin"))
 }

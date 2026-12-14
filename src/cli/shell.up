@@ -12,6 +12,7 @@ import clipRead from platform.clipboard
 import fwRunDoctor from platform.firewall
 import storeHistoryFile from session.store
 import uiHeader, uiOk, uiWarn, uiErr, uiInfo, uiKv, uiChatLine from cli.ui
+import SuggestResult, suggestAnalyze, suggestApply, suggestFormatGhost from cli.suggest
 
 ## Splits a chat command line into tokens while preserving single- and double-quoted segments.
 ## @param line Raw input line.
@@ -52,9 +53,9 @@ func shellSplit(line: str) -> list<str> {
 ## Formats one interactive chat help summary with minimal text density.
 ## @returns Compact help block.
 func shellHelpText() -> str {
-    return """  @peer <text>       direct message to peer
+    return """  @peer <text>       direct message to peer (Tab / -> to autocomplete)
   /peers             list group members
-  /send <path> [@p]  encrypted binary file transfer
+  /send <path> [@p]  encrypted binary file transfer (Tab completes paths)
   /clip [text] [@p]  push clipboard to peer(s)
   /code              show join code
   /doctor            run network diagnostic
@@ -273,12 +274,19 @@ func shellExecClientLine(client: GroupClient, raw: str) -> int {
     return 0
 }
 
-## Minimalist raw-mode line editor that redraws cleanly around incoming chat messages.
+## Minimalist raw-mode line editor with context-aware @peer, /command, path, and history auto-suggestions.
 class ShellPrompt {
     prompt: str
     buf: str
     histIdx: int
     shown: bool
+    peers: list<str>
+    selfPeer: str
+    recentPeer: str
+    tabBaseBuf: str
+    tabIdx: int
+    tabActive: bool
+    dismissed: bool
 
     ## Creates a prompt editor with the given prefix string.
     ## @param prompt Rendered prompt prefix.
@@ -287,11 +295,70 @@ class ShellPrompt {
         this.buf = ""
         this.histIdx = -1
         this.shown = false
+        this.peers = list<str>()
+        this.selfPeer = ""
+        this.recentPeer = ""
+        this.tabBaseBuf = ""
+        this.tabIdx = 0
+        this.tabActive = false
+        this.dismissed = false
     }
 
-    ## Redraws the current prompt and edit buffer on the active line.
+    ## Updates the live peer context used for `@mention` and `/to` intelligence.
+    ## @param peers Current group peer handles.
+    ## @param selfPeer Local peer handle.
+    func setPeers(peers: list<str>, selfPeer: str) -> nil {
+        this.peers = peers
+        this.selfPeer = selfPeer
+    }
+
+    ## Records the most recently interacted peer handle to boost it on bare `@` triggers.
+    ## @param peerHandle Remote peer handle.
+    func noteRecentPeer(peerHandle: str) -> nil {
+        p = peerHandle.trim()
+        if p != "" && p != "all" && p != this.selfPeer {
+            this.recentPeer = p
+        }
+    }
+
+    ## Returns the active SuggestResult for the current edit buffer (or empty when dismissed).
+    ## @returns Context-aware SuggestResult.
+    func currentSuggestion() -> SuggestResult {
+        if this.dismissed { return SuggestResult() }
+        if this.tabActive {
+            return suggestAnalyze(this.tabBaseBuf, this.peers, this.selfPeer, this.recentPeer)
+        }
+        return suggestAnalyze(this.buf, this.peers, this.selfPeer, this.recentPeer)
+    }
+
+    ## Redraws the current prompt, edit buffer, and dimmed inline ghost suggestion on the active line.
     func redraw() -> nil {
-        io.print("\r\x1b[2K" + this.prompt + this.buf)
+        ghost = ""
+        if !this.dismissed && this.buf != "" {
+            if this.tabActive {
+                res = suggestAnalyze(this.tabBaseBuf, this.peers, this.selfPeer, this.recentPeer)
+                if len(res.candidates) > 1 {
+                    shown = list<str>()
+                    limit = len(res.candidates)
+                    if limit > 4 { limit = 4 }
+                    for i in range(limit) {
+                        lbl = res.candidates[i]
+                        if i == (this.tabIdx % len(res.candidates)) { lbl = "*" + lbl }
+                        shown.push(lbl)
+                    }
+                    ghost = term.dim("  [" + shown.join(", ") + "]")
+                }
+            } else {
+                res = suggestAnalyze(this.buf, this.peers, this.selfPeer, this.recentPeer)
+                ghost = suggestFormatGhost(res, 0)
+            }
+        }
+        line = "\r\x1b[2K" + this.prompt + this.buf + ghost
+        gLen = term.visibleLen(ghost)
+        if gLen > 0 {
+            line = line + "\x1b[" + str(gLen) + "D"
+        }
+        io.print(line)
         this.shown = true
     }
 
@@ -304,6 +371,7 @@ class ShellPrompt {
     }
 
     ## Applies one key code from `term.readKey()`.
+    ## Handles Tab cycling, Right-Arrow ghost acceptance, Escape dismiss, Up/Down history, and Ctrl+U/C/D.
     ## Returns `"line"` when Enter is pressed, `"eof"` on Ctrl+D/Ctrl+C/EOF, or `""` otherwise.
     ## @param k Key code returned by `term.readKey()`.
     ## @returns Event tag (`"line"`, `"eof"`, or `""`).
@@ -317,12 +385,56 @@ class ShellPrompt {
             return "eof"
         }
         if k == 13 || k == 10 {
-            io.print("\n")
+            # Reprint clean final line without ghost preview before newline
+            io.print("\r\x1b[2K" + this.prompt + this.buf + "\n")
             this.shown = false
             this.histIdx = -1
+            this.tabActive = false
+            this.dismissed = false
             return "line"
         }
+        if k == 27 {
+            this.dismissed = true
+            this.tabActive = false
+            this.redraw()
+            return ""
+        }
+        if k == 9 {
+            # Tab: complete active token or cycle through ranked candidates
+            this.dismissed = false
+            if !this.tabActive {
+                res = suggestAnalyze(this.buf, this.peers, this.selfPeer, this.recentPeer)
+                if len(res.candidates) > 0 {
+                    this.tabBaseBuf = this.buf.slice(0, len(this.buf))
+                    this.tabIdx = 0
+                    this.buf = suggestApply(this.tabBaseBuf, res, 0)
+                    this.tabActive = len(res.candidates) > 1
+                    this.redraw()
+                }
+            } else {
+                res = suggestAnalyze(this.tabBaseBuf, this.peers, this.selfPeer, this.recentPeer)
+                if len(res.candidates) > 0 {
+                    this.tabIdx = (this.tabIdx + 1) % len(res.candidates)
+                    this.buf = suggestApply(this.tabBaseBuf, res, this.tabIdx)
+                    this.redraw()
+                }
+            }
+            return ""
+        }
+        if k == 1003 {
+            # Right Arrow: accept top inline ghost suggestion
+            this.dismissed = false
+            res = suggestAnalyze(this.buf, this.peers, this.selfPeer, this.recentPeer)
+            if len(res.candidates) > 0 {
+                this.buf = suggestApply(this.buf, res, 0)
+                this.tabActive = false
+                this.redraw()
+            }
+            return ""
+        }
         if k == 127 || k == 8 {
+            this.tabActive = false
+            this.dismissed = false
             if len(this.buf) > 0 {
                 this.buf = this.buf.slice(0, len(this.buf) - 1)
                 this.redraw()
@@ -330,11 +442,15 @@ class ShellPrompt {
             return ""
         }
         if k == 21 {
+            this.tabActive = false
+            this.dismissed = false
             this.buf = ""
             this.redraw()
             return ""
         }
         if k == 1001 {
+            this.tabActive = false
+            this.dismissed = false
             hlen = term.historyLen()
             if hlen > 0 {
                 if this.histIdx < 0 {
@@ -348,6 +464,8 @@ class ShellPrompt {
             return ""
         }
         if k == 1002 {
+            this.tabActive = false
+            this.dismissed = false
             hlen = term.historyLen()
             if this.histIdx >= 0 {
                 if this.histIdx + 1 < hlen {
@@ -362,6 +480,8 @@ class ShellPrompt {
             return ""
         }
         if k >= 32 && k < 256 {
+            this.tabActive = false
+            this.dismissed = false
             sb = StrBuf()
             sb.appendByte(byte(k))
             this.buf += sb.str()
@@ -375,8 +495,26 @@ class ShellPrompt {
     func takeLine() -> str {
         out = this.buf.slice(0, len(this.buf))
         this.buf = ""
+        this.tabActive = false
+        this.dismissed = false
         return out
     }
+}
+
+## Extracts a directly mentioned peer handle from an outgoing chat line (`@peer ...` or `/to peer ...`).
+## @param raw Outgoing user input line.
+## @returns Target peer handle or `""` when not a direct mention.
+func shellExtractTargetPeer(raw: str) -> str {
+    line = raw.trim()
+    if line.startsWith("@") {
+        sp = line.indexOf(" ")
+        if sp > 1 { return line.slice(1, sp) }
+    } else if line.startsWith("/to ") {
+        rest = line.slice(4, len(line)).trim()
+        sp = rest.indexOf(" ")
+        if sp > 0 { return rest.slice(0, sp) }
+    }
+    return ""
 }
 
 ## Prints any buffered host inbox items and clears them.
@@ -387,6 +525,7 @@ func shellFlushHostInbox(hub: GroupHub, ed: ShellPrompt) -> nil {
     ed.suspend()
     for i in range(len(hub.hostInbox)) {
         m = hub.hostInbox[i]
+        ed.noteRecentPeer(m.fromPeer)
         if m.kind == "file" {
             print(uiChatLine(m.fromPeer, m.toPeer, "file", m.fileName + " (" + str(m.fileSize) + " B) -> " + m.body))
         } else {
@@ -404,6 +543,7 @@ func shellFlushClientInbox(client: GroupClient, ed: ShellPrompt) -> nil {
     ed.suspend()
     for i in range(len(client.inbox)) {
         m = client.inbox[i]
+        ed.noteRecentPeer(m.fromPeer)
         if m.kind == "file" {
             print(uiChatLine(m.fromPeer, m.toPeer, "file", m.fileName + " (" + str(m.fileSize) + " B) -> " + m.body))
         } else {
@@ -421,10 +561,12 @@ func shellRunHost(hub: GroupHub) -> int {
     term.historyLoad(hist)
     prompt = term.bold(term.cyan(hub.hostName)) + term.dim(" > ")
     ed = ShellPrompt(prompt)
+    ed.setPeers(hub.peerNames(), hub.hostName)
     useRaw = term.isStdinTty() && term.rawMode(true)
     if useRaw { ed.redraw() }
     while hub.running {
         hub.step(20)
+        ed.setPeers(hub.peerNames(), hub.hostName)
         shellFlushHostInbox(hub, ed)
         if useRaw && !ed.shown { ed.redraw() }
         if !term.stdinReady(40) { continue }
@@ -439,6 +581,7 @@ func shellRunHost(hub: GroupHub) -> int {
         if ev == "eof" { break }
         if ev == "line" {
             raw = ed.takeLine()
+            ed.noteRecentPeer(shellExtractTargetPeer(raw))
             if raw.trim() != "" { term.historyAdd(raw.trim()) }
             if shellExecHostLine(hub, raw) < 0 { break }
             ed.redraw()
@@ -457,10 +600,12 @@ func shellRunClient(client: GroupClient) -> int {
     term.historyLoad(hist)
     prompt = term.bold(term.cyan(client.channel.peerId)) + term.dim(" > ")
     ed = ShellPrompt(prompt)
+    ed.setPeers(client.peers, client.channel.peerId)
     useRaw = term.isStdinTty() && term.rawMode(true)
     if useRaw { ed.redraw() }
     while client.isConnected() {
         client.waitReactive(20)
+        ed.setPeers(client.peers, client.channel.peerId)
         shellFlushClientInbox(client, ed)
         if useRaw && !ed.shown { ed.redraw() }
         if !term.stdinReady(40) { continue }
@@ -475,6 +620,7 @@ func shellRunClient(client: GroupClient) -> int {
         if ev == "eof" { break }
         if ev == "line" {
             raw = ed.takeLine()
+            ed.noteRecentPeer(shellExtractTargetPeer(raw))
             if raw.trim() != "" { term.historyAdd(raw.trim()) }
             if shellExecClientLine(client, raw) < 0 { break }
             ed.redraw()

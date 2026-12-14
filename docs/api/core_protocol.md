@@ -56,6 +56,21 @@ Sanitizes a peer handle to lowercase alphanumeric, hyphen, and underscore (1..24
 
 **Returns:** Clean peer handle defaulting to `"peer"`.
 
+### `protoDefaultPeerName`
+
+```up
+func protoDefaultPeerName(hostname: str, ip: str) -> str
+```
+
+Picks a default peer handle from `hostname`, falling back to `ip` when `hostname` is empty or generic (`localhost`, `unknown`).
+
+| Parameter | Description |
+| --- | --- |
+| `hostname` | Local OS hostname. |
+| `ip` | Local IPv4 address fallback. |
+
+**Returns:** Clean peer handle defaulting to hostname, IP, or `"peer"`.
+
 ### `protoUniquePeerName`
 
 ```up
