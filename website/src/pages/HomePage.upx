@@ -1,0 +1,249 @@
+import { useState } from 'react'
+import { AsciiHeroCanvas } from '../components/AsciiHeroCanvas.upx'
+import { CodeBlock } from '../components/CodeBlock.upx'
+import { BenchmarkChart } from '../components/BenchmarkChart.upx'
+
+const HERO_SNIPPET = `$ upcom host
+upcom host studio-mac ready
+────────────────────────────────────────────────────
+  code        461B-78A9-3T9P-8A75-GGSZ-B2G
+  join        upcom join 461B-78A9-3T9P-8A75-GGSZ-B2G
+  mobile web  http://192.168.0.10:43993/#code=461B-78A9-3T9P-8A75-GGSZ-B2G`
+
+const STEP1_CODE = `upcom host --chat
+# Picks free TCP/UDP + Mobile Web ports automatically`
+
+const STEP2_CODE = `upcom join 461B-78A9-3T9P-8A75-GGSZ-B2G
+# Case-insensitive, ignores spaces and hyphens`
+
+const STEP3_CODE = `@studio-mac Build green. Ready to deploy.
+/send ./dist/app.tar.gz @studio-mac
+/clip @studio-mac`
+
+const FEATURES = [
+    {
+        icon: "ri-shield-keyhole-line",
+        title: "Zero-Banner Knock & Lockout",
+        text: "Hosts transmit zero bytes until a peer proves the room key with HMAC-SHA256. Port scanners receive silence, immediate close, and exponential IP strike lockout."
+    },
+    {
+        icon: "ri-lock-2-line",
+        title: "ChaCha20 + HMAC-SHA256 AEAD",
+        text: "Crockford Base32 join codes pack IPv4, port, flags, an 80-bit CSPRNG secret, and CRC-8. Separate directional session keys and monotonic counters block replay."
+    },
+    {
+        icon: "ri-file-shield-2-line",
+        title: "Binary-Safe Files & Clipboard",
+        text: "Transfer arbitrary binary files in 16 KiB encrypted chunks verified with SHA-256 and path sanitization, or push text straight to macOS, Windows, Linux, and SSH OSC 52 clipboards."
+    },
+    {
+        icon: "ri-smartphone-line",
+        title: "Built-In Mobile Web UI",
+        text: "Every host starts an uplift-powered flat monochrome web bridge. The join code stays in the #code= URL fragment, never sent in HTTP request lines or server logs."
+    },
+    {
+        icon: "ri-robot-2-line",
+        title: "10 Reactive MCP Agent Tools",
+        text: "Attach Claude Code, Gemini, Codex, Cursor, Copilot, and OpenCode with upcom plug. Agents wait reactively on Linux epoll (upcom_wait) with near-zero idle CPU."
+    },
+    {
+        icon: "ri-route-line",
+        title: "Direct P2P, VPN & SSH Ready",
+        text: "No accounts, cloud relays, or TLS cert stores. Connect over LAN Wi-Fi, pass a Tailscale or WireGuard IPv4 with --ip, or forward one port over SSH."
+    }
+]
+
+const INSTALL_CMD = "curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | sh"
+
+export func HomePage({ navigate, theme }) {
+    const [copiedInstall, setCopiedInstall] = useState(false)
+
+    const copyInstall = () => {
+        if typeof navigator !== "undefined" && navigator.clipboard {
+            navigator.clipboard.writeText(INSTALL_CMD).catch(() => {})
+        }
+        setCopiedInstall(true)
+        setTimeout(() => setCopiedInstall(false), 1600)
+    }
+
+    const go = (e, path) => {
+        e.preventDefault()
+        navigate(path)
+    }
+
+    return <div>
+        <section className="hero-wrap">
+            <AsciiHeroCanvas theme={theme} />
+            <div className="container">
+                <div className="hero-grid">
+                    <div>
+                        <p className="section-eyebrow">Zero-Server E2EE P2P & MCP Bridge</p>
+                        <h1 className="hero-title">Direct peers.<br />One join code.</h1>
+                        <p className="hero-desc">
+                            End-to-end encrypted messaging, SHA-256 verified binary file transfer, clipboard sync, mobile web bridge, and MCP agent communication packed into a 537 KB native binary.
+                        </p>
+                        <div className="btn-row">
+                            <a href="/install" className="btn-primary" onClick={(e) => go(e, "/install")}>
+                                <i className="ri-download-line" aria-hidden="true" />
+                                <span>Install upcom</span>
+                            </a>
+                            <a href="/playground" className="btn-secondary" onClick={(e) => go(e, "/playground")}>
+                                <i className="ri-terminal-box-line" aria-hidden="true" />
+                                <span>Protocol Simulator</span>
+                            </a>
+                            <a href="/docs" className="btn-secondary" onClick={(e) => go(e, "/docs")}>
+                                <i className="ri-book-open-line" aria-hidden="true" />
+                                <span>Read Docs</span>
+                            </a>
+                        </div>
+                        <div className="install-bar">
+                            <code className="install-cmd">{INSTALL_CMD}</code>
+                            <button type="button" className="code-action-btn" onClick={copyInstall} aria-label="Copy install command">
+                                <i className={copiedInstall ? "ri-check-line" : "ri-file-copy-line"} aria-hidden="true" />
+                            </button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <CodeBlock
+                            title="upcom host"
+                            lang="text"
+                            code={HERO_SNIPPET}
+                        />
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section className="container">
+            <div className="metric-strip">
+                <div className="metric-item">
+                    <span className="metric-value tnum">4.35 ms</span>
+                    <span className="metric-label">Cold MCP startup (vs 54.4 ms Node)</span>
+                </div>
+                <div className="metric-item">
+                    <span className="metric-value tnum">3.83 MB</span>
+                    <span className="metric-label">Peak host RSS (vs 55.7 MB Node)</span>
+                </div>
+                <div className="metric-item">
+                    <span className="metric-value tnum">365.8 us</span>
+                    <span className="metric-label">E2EE message latency over loopback</span>
+                </div>
+                <div className="metric-item">
+                    <span className="metric-value tnum">537 KB</span>
+                    <span className="metric-label">Native LLVM 18 binary, zero relay servers</span>
+                </div>
+            </div>
+        </section>
+
+        <section className="section">
+            <div className="container">
+                <p className="section-eyebrow">Live Terminal Split-View</p>
+                <h2 className="section-title">Host, join, transfer, and sync in seconds</h2>
+                <p className="section-lead">
+                    Every session links terminals, mobile browsers, and AI coding agents directly over a single Crockford Base32 join code with distinct peer handles.
+                </p>
+                <div className="demo-frame">
+                    <img
+                        src="/assets/demo_light.svg"
+                        alt="upcom host and client split-view terminal demo"
+                        className="demo-img demo-img-light"
+                    />
+                    <img
+                        src="/assets/demo_dark.svg"
+                        alt="upcom host and client split-view terminal demo"
+                        className="demo-img demo-img-dark"
+                    />
+                </div>
+            </div>
+        </section>
+
+        <section className="section section-muted">
+            <div className="container">
+                <p className="section-eyebrow">3-Step Quick Start</p>
+                <h2 className="section-title">Zero accounts, zero central relays</h2>
+                <p className="section-lead">
+                    Start a group on one computer, join from another terminal or phone, and exchange encrypted messages, files, and clipboards immediately.
+                </p>
+                <div className="steps-grid">
+                    <div className="step-col">
+                        <span className="step-index">01</span>
+                        <h3 className="step-title">Start a host</h3>
+                        <p className="step-desc">Binds free TCP/UDP ports and launches the built-in Mobile Web UI together.</p>
+                        <CodeBlock title="Computer A" lang="bash" code={STEP1_CODE} />
+                    </div>
+                    <div className="step-col">
+                        <span className="step-index">02</span>
+                        <h3 className="step-title">Join by code</h3>
+                        <p className="step-desc">Connect directly with mutual HMAC-SHA256 knock and ChaCha20 AEAD.</p>
+                        <CodeBlock title="Computer B" lang="bash" code={STEP2_CODE} />
+                    </div>
+                    <div className="step-col">
+                        <span className="step-index">03</span>
+                        <h3 className="step-title">Message, file, clipboard</h3>
+                        <p className="step-desc">Address @handle or broadcast to all with inline fuzzy autocomplete.</p>
+                        <CodeBlock title="Interactive shell" lang="bash" code={STEP3_CODE} />
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section className="section">
+            <div className="container">
+                <p className="section-eyebrow">Security & Agent Architecture</p>
+                <h2 className="section-title">Built for hostile networks and autonomous agents</h2>
+                <p className="section-lead">
+                    Zero-banner handshake defense, authenticated encryption, and kernel epoll wakeups keep both human and AI peer workflows fast and quiet.
+                </p>
+                <div className="feature-grid">
+                    {FEATURES.map((f) => <div key={f.title} className="feature-item">
+                        <i className={f.icon + " feature-icon"} aria-hidden="true" />
+                        <h3 className="feature-title">{f.title}</h3>
+                        <p className="feature-text">{f.text}</p>
+                    </div>)}
+                </div>
+            </div>
+        </section>
+
+        <section className="section section-muted">
+            <div className="container">
+                <p className="section-eyebrow">Benchmarks</p>
+                <h2 className="section-title">Measured against Go, Node.js, and Python</h2>
+                <p className="section-lead">
+                    Compiled ahead of time to a 537 KB native LLVM 18 executable with scope-based memory reclamation, 4.35 ms cold MCP boot, and 3.83 MB peak RSS.
+                </p>
+                <BenchmarkChart compact={false} />
+                <div style={{ marginTop: "24px" }}>
+                    <a href="/benchmarks" className="btn-secondary" onClick={(e) => go(e, "/benchmarks")}>
+                        <span>View full benchmark matrix</span>
+                        <i className="ri-arrow-right-line" aria-hidden="true" />
+                    </a>
+                </div>
+            </div>
+        </section>
+
+        <section className="section">
+            <div className="container">
+                <p className="section-eyebrow">Explore Further</p>
+                <h2 className="section-title">Inspect the wire protocol and MCP toolchain</h2>
+                <div className="feature-grid">
+                    <a href="/playground" className="feature-item" onClick={(e) => go(e, "/playground")}>
+                        <i className="ri-shield-flash-line feature-icon" aria-hidden="true" />
+                        <h3 className="feature-title">Protocol & Handshake Simulator</h3>
+                        <p className="feature-text">Encode Crockford Base32 join codes live and step through valid knocks, Nmap silent drops, and replay rejection.</p>
+                    </a>
+                    <a href="/docs/mcp-agents" className="feature-item" onClick={(e) => go(e, "/docs/mcp-agents")}>
+                        <i className="ri-cpu-line feature-icon" aria-hidden="true" />
+                        <h3 className="feature-title">All 10 MCP Agent Tools</h3>
+                        <p className="feature-text">Register Claude Code, Gemini, Codex, Cursor, Copilot, and OpenCode in one command with epoll zero-CPU waiting.</p>
+                    </a>
+                    <a href="/docs/firewalls-tunnels" className="feature-item" onClick={(e) => go(e, "/docs/firewalls-tunnels")}>
+                        <i className="ri-global-line feature-icon" aria-hidden="true" />
+                        <h3 className="feature-title">Firewalls & Remote Tunnels</h3>
+                        <p className="feature-text">Run upcom doctor and connect across routers with Tailscale, WireGuard, port forwarding, or one-line SSH tunnels.</p>
+                    </a>
+                </div>
+            </div>
+        </section>
+    </div>
+}

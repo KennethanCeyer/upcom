@@ -1,0 +1,60 @@
+import { BenchmarkChart } from '../components/BenchmarkChart.upx'
+import { CodeBlock } from '../components/CodeBlock.upx'
+import { BENCH_ENV, BENCH_MATRIX } from '../data/benchmarks.upx'
+
+export func BenchmarksPage() {
+    return <div className="section">
+        <div className="container">
+            <p className="section-eyebrow">Performance</p>
+            <h1 className="section-title">Benchmarks</h1>
+            <p className="section-lead">
+                upcom (537 KB native LLVM 18 -O2 binary) measured against equivalent encrypted peer-to-peer and stdio MCP servers in Go, Node.js v24, and Python 3.13.
+            </p>
+
+            <BenchmarkChart compact={false} />
+
+            <div style={{ marginTop: "48px", overflowX: "auto" }}>
+                <h2 className="section-title" style={{ fontSize: "22px" }}>Raw Benchmark Matrix</h2>
+                <table className="docs-table tnum">
+                    <thead>
+                        <tr>
+                            <th>Stack</th>
+                            <th>Cold MCP Startup (ms)</th>
+                            <th>E2EE Msg Latency (us)</th>
+                            <th>256 KiB E2EE File (ms)</th>
+                            <th>Peak Host RSS (MB)</th>
+                            <th>Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {BENCH_MATRIX.map((row) => <tr key={row.stack}>
+                            <td>
+                                {row.highlight ? <strong><code>{row.stack}</code></strong> : <code>{row.stack}</code>}
+                            </td>
+                            <td>{row.highlight ? <strong>{row.mcpMs}</strong> : row.mcpMs}</td>
+                            <td>{row.highlight ? <strong>{row.latencyUs}</strong> : row.latencyUs}</td>
+                            <td>{row.highlight ? <strong>{row.fileMs}</strong> : row.fileMs}</td>
+                            <td>{row.highlight ? <strong>{row.rssMb}</strong> : row.rssMb}</td>
+                            <td>{row.notes}</td>
+                        </tr>)}
+                    </tbody>
+                </table>
+                <p style={{ fontSize: "13px", color: "var(--text-tertiary)" }}>
+                    Environment: {BENCH_ENV.cpu}, {BENCH_ENV.ram}, {BENCH_ENV.os}.
+                </p>
+            </div>
+
+            <div style={{ marginTop: "48px" }}>
+                <h2 className="section-title" style={{ fontSize: "22px" }}>Methodology & Honest Trade-Offs</h2>
+                <p className="section-lead" style={{ marginBottom: "16px" }}>
+                    The Go and Node.js baselines use CPU AES-NI hardware instructions on raw binary frames held in memory. upcom runs portable software ChaCha20 + HMAC-SHA256, wraps 16 KiB chunks in hex-encoded JSON envelopes (so arbitrary 0x00 bytes never truncate strings), verifies SHA-256 digests, and writes the reassembled binary file to disk (~6.2 MiB/s end-to-end).
+                </p>
+                <CodeBlock
+                    title="Reproduce locally"
+                    lang="bash"
+                    code={`git clone https://github.com/KennethanCeyer/upcom.git\ncd upcom\npython3 benchmarks/run_benchmarks.py`}
+                />
+            </div>
+        </div>
+    </div>
+}

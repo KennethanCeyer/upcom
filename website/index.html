@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>upcom | Direct E2EE P2P Messaging, Files &amp; MCP Agent Bridge</title>
+  <meta name="description" content="Direct, end-to-end encrypted P2P messaging, SHA-256 verified binary file transfer, clipboard sync, mobile web bridge, and 10 reactive MCP agent tools over a single Crockford Base32 join code." />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="canonical" href="https://upcom.uplang.dev/" />
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="upcom" />
+  <meta property="og:title" content="upcom | Direct E2EE P2P Messaging, Files &amp; MCP Agent Bridge" />
+  <meta property="og:description" content="Zero-server ChaCha20 + HMAC-SHA256 P2P messaging, binary file transfer, clipboard sync, mobile web UI, and epoll MCP tools in a 537 KB native binary." />
+  <meta property="og:url" content="https://upcom.uplang.dev/" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="upcom | Direct E2EE P2P Messaging, Files &amp; MCP Agent Bridge" />
+  <meta name="twitter:description" content="Zero-server E2EE P2P messaging, binary file transfer, clipboard sync, mobile web UI, and MCP agent bridge in a 537 KB native binary." />
+  <!--SEO_EXTRA-->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/remixicon@4.6.0/fonts/remixicon.css" rel="stylesheet" />
+  <script>
+    (function(){
+      try {
+        var saved = localStorage.getItem("upcom-theme");
+        var dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        var theme = (saved === "light" || saved === "dark") ? saved : (dark ? "dark" : "light");
+        document.documentElement.setAttribute("data-theme", theme);
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <div id="root"><!--SSR_OUTLET--></div>
+</body>
+</html>

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://upcom.uplang.dev/sitemap.xml

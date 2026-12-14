@@ -1,0 +1,308 @@
+export const DOC_CHAPTERS = [
+    {
+        slug: "quick-start",
+        group: "Getting Started",
+        title: "Quick Start",
+        description: "Install upcom, start an encrypted peer group in one command, join from another terminal, and use one-shot CLI transfers.",
+        sections: [
+            {
+                id: "install",
+                heading: "1. One-Line Install",
+                body: "Install upcom on Linux or macOS using curl or wget. The script builds upcom directly into ~/.local/bin/upcom. Set UPCOM_INSTALL_DIR or UPCOM_REF to pick a custom target directory or pin a release tag.",
+                codeTitle: "shell",
+                codeLang: "bash",
+                code: "curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | sh\n\n# Or pin a specific tag\ncurl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | UPCOM_REF=v0.1.0 sh"
+            },
+            {
+                id: "host-join",
+                heading: "2. Host and Join a Group",
+                body: "Run upcom host on Computer A. It binds free TCP and UDP ports automatically and starts both the encrypted CLI endpoint and the built-in Mobile Web UI. Paste the printed join command on Computer B to drop straight into the interactive terminal shell. Pass --no-web when you want a CLI-only host.",
+                codeTitle: "Computer A -> Computer B",
+                codeLang: "bash",
+                code: "# Computer A\nupcom host\n# -> code        461B-78A9-3T9P-8A75-GGSZ-B2G\n# -> join        upcom join 461B-78A9-3T9P-8A75-GGSZ-B2G\n# -> mobile web  http://192.168.0.10:43993/#code=461B-78A9-3T9P-8A75-GGSZ-B2G\n\n# Computer B (case-insensitive, ignores spaces and hyphens)\nupcom join 461B-78A9-3T9P-8A75-GGSZ-B2G"
+            },
+            {
+                id: "one-shot",
+                heading: "3. One-Shot Commands & Active Session",
+                body: "upcom remembers your active session in ~/.upcom/session.json so scripts and secondary terminal tabs can send messages, transfer files, push clipboard contents, or list peers without opening the interactive shell.",
+                codeTitle: "shell",
+                codeLang: "bash",
+                code: "upcom send studio-mac \"Build green. Ready to deploy.\"\nupcom file studio-mac ./release-notes.txt\nupcom clip studio-mac\nupcom peers\nupcom inbox --clear"
+            },
+            {
+                id: "common-options",
+                heading: "Common CLI Options",
+                body: "Default flags cover everyday LAN sessions. Add flags only when configuring fixed ports, VPN IPv4 binding, custom handles, or an additional shared passphrase.",
+                table: {
+                    headers: ["Option", "Command", "Default", "Purpose"],
+                    rows: [
+                        ["--web-port <n>", "host", "0 (auto)", "Bind the built-in mobile web UI to a specific TCP port"],
+                        ["--no-web", "host", "off", "Disable the built-in mobile web UI (CLI-only host)"],
+                        ["--chat", "host", "off", "Open the interactive chat shell directly on the host terminal"],
+                        ["--name <handle>", "host, join, send, file, clip", "hostname", "Set a custom peer handle in the group"],
+                        ["--port <n>", "host", "0 (auto)", "Bind a specific TCP and UDP port instead of choosing a free port"],
+                        ["--ip <ipv4>", "host", "auto LAN IPv4", "Override the IPv4 address encoded inside the join code (VPN or WAN)"],
+                        ["--bind <ipv4>", "host", "0.0.0.0", "Restrict which local network interface accepts connections"],
+                        ["--pass <secret>", "host, join, send, file, clip", "none", "Mix an extra shared passphrase into the derived master room key"],
+                        ["--code <CODE>", "send, file, clip, peers", "saved session", "Target an explicit join code instead of ~/.upcom/session.json"],
+                        ["--timeout <ms>", "join, doctor", "2500", "Bound connection and handshake timeout in milliseconds"]
+                    ]
+                }
+            }
+        ]
+    },
+    {
+        slug: "protocol-crypto",
+        group: "Architecture & Security",
+        title: "Join Codes & Cryptography",
+        description: "Binary layout of Crockford Base32 join codes, zero-banner HMAC-SHA256 knock, directional ChaCha20 + HMAC-SHA256 AEAD, and replay defense.",
+        sections: [
+            {
+                id: "join-code-layout",
+                heading: "Crockford Base32 Binary Layout",
+                body: "Every join code packs the host IPv4 endpoint, port, flags, an 80-bit CSPRNG room secret, and a CRC-8 checksum into a typo-tolerant Crockford Base32 string grouped into four-character blocks. Before decoding, upcom strips whitespace and hyphens, folds lowercase letters to uppercase, maps O to 0, and maps I and L to 1. Checksum mismatches are rejected before any socket opens.",
+                table: {
+                    headers: ["Field", "Size", "Details"],
+                    rows: [
+                        ["Header byte", "1 byte", "(version:3 << 5) | (ipMode:2 << 3) | (flags:3) with version = 1"],
+                        ["IPv4 octets", "0, 2, 3, or 4 bytes", "mode 0: 127.0.0.1 (0 B), mode 1: 192.168.x.y (2 B), mode 2: 10.x.y.z (3 B), mode 3: arbitrary a.b.c.d (4 B)"],
+                        ["Port", "2 bytes", "Big-endian unsigned 16-bit TCP/UDP port (1..65535)"],
+                        ["Room secret", "10 bytes", "80-bit cryptographically random key material from crypto.randomHex(10)"],
+                        ["Checksum", "1 byte", "CRC-8 (poly = 0x07) over all preceding bytes"]
+                    ]
+                }
+            },
+            {
+                id: "zero-banner-knock",
+                heading: "Zero-Banner Knock & Strike Lockout",
+                body: "Both sides derive a 256-bit roomKey via SHA-256 over the embedded 80-bit secret and any optional --pass passphrase. When a TCP socket connects, the host sends zero bytes and waits under a short handshake timeout (default 2 seconds). Unauthenticated probes from Nmap, Shodan, or curl receive silence and immediate socket close; repeated invalid knocks from the same IP trigger an exponential strike lockout.",
+                codeTitle: "handshake wire format",
+                codeLang: "text",
+                code: "roomKey = SHA256(\"upcom-v1-room|\" || secretHex || \"|\" || passphrase)\n\n# 1. Client knocks first (host sends 0 bytes until verified)\nK|<clientNonce>|<peerName>|<HMAC-SHA256(roomKey, \"upcom-v1-c2s-knock|\" || clientNonce || \"|\" || peerName)>\n\n# 2. Host verifies in constant time (crypto.constEq) and replies\nW|<serverNonce>|<assignedPeer>|<hostPeer>|<HMAC-SHA256(roomKey, \"upcom-v1-s2c-welcome|\" || clientNonce || \"|\" || serverNonce || \"|\" || assignedPeer)>"
+            },
+            {
+                id: "aead-framing",
+                heading: "Directional ChaCha20 + HMAC-SHA256 AEAD",
+                body: "Peer-to-peer LAN sessions cannot rely on public CA TLS certificates without a central server. Instead, after mutual HMAC verification, both peers derive separate client-to-host (c2sKey) and host-to-client (s2cKey) keys from roomKey and both 128-bit nonces. Every JSON envelope is sealed with Encrypt-then-MAC ChaCha20 + HMAC-SHA256 bound to a strictly increasing per-direction sequence counter.",
+                codeTitle: "session key derivation & wire frame",
+                codeLang: "text",
+                code: "c2sKey = SHA256(\"upcom-v1-c2s|\" || roomKey || \"|\" || clientNonce || \"|\" || serverNonce)\ns2cKey = SHA256(\"upcom-v1-s2c|\" || roomKey || \"|\" || clientNonce || \"|\" || serverNonce)\n\nkEnc  = SHA256(\"enc|\" || dirKey)\nkMac  = SHA256(\"mac|\" || dirKey)\nnonce = <dir>:<seq>            # monotonically increasing from 1\nAAD   = upcom-v1-env|<seq>\nwire  = E|<seq>:<tag64><ciphertextHex>\\n"
+            },
+            {
+                id: "anti-replay-udp",
+                heading: "Anti-Replay & Authenticated UDP Probes",
+                body: "E2eeSession.openHex rejects any sequence number less than or equal to the last accepted recvSeq and verifies the 32-byte HMAC-SHA256 tag in constant time before decrypting. Any tampered, truncated, or replayed frame closes the connection immediately. The host UDP socket likewise ignores unauthenticated datagrams and replies only to signed UP1|<nonce>|<HMAC> reachability probes.",
+                codeTitle: "udp probe exchange",
+                codeLang: "text",
+                code: "# Client -> Host\nUP1|<nonce>|<HMAC-SHA256(roomKey, \"upcom-v1-udp-probe|\" || nonce)>\n\n# Host -> Client (silent drop on mismatch)\nUPR|<nonce>|<HMAC-SHA256(roomKey, \"upcom-v1-udp-reply|\" || nonce)>"
+            }
+        ]
+    },
+    {
+        slug: "files-clipboard",
+        group: "Core Features",
+        title: "File Transfer & Clipboard Sync",
+        description: "Binary-safe chunked file transfers with SHA-256 verification, path traversal sanitization, and cross-platform clipboard synchronization.",
+        sections: [
+            {
+                id: "binary-file-transfer",
+                heading: "Binary-Safe SHA-256 Verified File Transfers",
+                body: "Files are read via file.readHex so arbitrary binary payloads containing 0x00 bytes never truncate. The sender transmits a file_meta envelope containing the sanitized basename, exact byte size, chunk count, and SHA-256 digest, followed by 16 KiB encrypted file_chunk envelopes. Received files are verified in constant time against both size and SHA-256 digest and written to ~/.upcom/received/.",
+                codeTitle: "sending files from CLI or chat shell",
+                codeLang: "bash",
+                code: "# One-shot CLI file transfer\nupcom file studio-mac ./dist/app.tar.gz\n\n# Inside interactive chat shell (upcom join <CODE> or upcom host --chat)\n/send ./dist/app.tar.gz @studio-mac\n/send ./screenshot.png"
+            },
+            {
+                id: "path-sanitization",
+                heading: "Path Traversal Sanitization",
+                body: "Before creating any output file under ~/.upcom/received/, the receiver strips directory separators and leading dots from the sender's reported filename so a malicious peer cannot escape the receive directory or overwrite dotfiles.",
+                codeTitle: "verification checklist",
+                codeLang: "text",
+                code: "1. Sanitize basename (strip /, \\, and leading dots)\n2. Reassemble all 16 KiB hex chunks in sequence order\n3. Verify exact byte count matches file_meta.size\n4. Constant-time compare SHA-256(reassembled) == file_meta.sha256\n5. Write verified bytes to ~/.upcom/received/<safe-name>"
+            },
+            {
+                id: "clipboard-sync",
+                heading: "Cross-Platform Clipboard Sync",
+                body: "Push text or your active local clipboard straight into a remote machine's clipboard using upcom clip or /clip. upcom automatically selects the native clipboard tool on each OS and falls back to ANSI OSC 52 inside headless SSH sessions.",
+                table: {
+                    headers: ["Platform", "Backend", "Behavior"],
+                    rows: [
+                        ["macOS", "pbcopy / pbpaste", "Native macOS pasteboard integration"],
+                        ["Windows & WSL", "clip.exe / PowerShell Get-Clipboard", "Direct Windows clipboard bridge from native or WSL2"],
+                        ["Linux Wayland", "wl-copy / wl-paste", "Native Wayland clipboard support"],
+                        ["Linux X11", "xclip / xsel", "Automatic fallback when Wayland is unavailable"],
+                        ["Headless / SSH", "ANSI OSC 52", "Writes clipboard payload through terminal escape sequence"],
+                        ["iOS & Android", "Web Clipboard API", "One-tap copy inside the built-in Mobile Web UI"]
+                    ]
+                }
+            },
+            {
+                id: "interactive-shell",
+                heading: "Interactive Shell Autocomplete & Commands",
+                body: "Inside upcom host --chat or upcom join <CODE>, typing @, /, /to , /send , /kick , /ban , or /deny displays dimmed inline suggestions with fuzzy matching and recency ranking. Press Tab to complete or cycle candidates, Right Arrow to accept, or Esc to dismiss.",
+                table: {
+                    headers: ["Input", "Action"],
+                    rows: [
+                        ["<text>", "Broadcast an encrypted message to all connected peers"],
+                        ["@<peer> <text>", "Send a direct encrypted message to one peer"],
+                        ["/send <path> [@peer]", "Transfer a binary file in verified 16 KiB encrypted chunks"],
+                        ["/clip [text] [@peer]", "Push inline text or local clipboard to peer(s)"],
+                        ["/peers", "Display all active peer handles in the group"],
+                        ["/code", "Display current join code and mobile web URL"],
+                        ["/doctor", "Run local IP and clipboard diagnostics"],
+                        ["/quit", "Leave the group cleanly"]
+                    ]
+                }
+            }
+        ]
+    },
+    {
+        slug: "mobile-web",
+        group: "Core Features",
+        title: "Mobile Web UI",
+        description: "Connect iOS, Android, and desktop browsers with zero app installation using the uplift-powered flat monochrome web bridge.",
+        sections: [
+            {
+                id: "zero-install-bridge",
+                heading: "Built-In uplift Web Bridge",
+                body: "Every upcom host session automatically runs an embedded uplift HTTP server alongside the TCP/UDP peer socket (disable with --no-web or pin its port with --web-port <n>). Opening the printed mobile web URL in Safari or Chrome lets phones send text, upload photos or files, download received files via kernel sendfile, and copy clipboard snippets with one tap.",
+                codeTitle: "starting host with fixed web port",
+                codeLang: "bash",
+                code: "upcom host --web-port 8080 --chat\n# mobile web  http://192.168.0.10:8080/#code=461B-78A9-3T9P-8A75-GGSZ-B2G"
+            },
+            {
+                id: "fragment-security",
+                heading: "URL Fragment Security & API Auth",
+                body: "The printed mobile URL places the join code inside the URI fragment (#code=...). Browsers never transmit URL fragments in HTTP request lines or proxy logs. The web client reads the fragment locally to pre-fill the join form, authenticates via POST /api/auth, and attaches a constant-time HMAC session token to every /api/* call. Unauthenticated probes to /api/* receive an opaque 404 response. Use the mobile bridge on trusted Wi-Fi or over Tailscale/WireGuard.",
+                codeTitle: "mobile web authentication flow",
+                codeLang: "text",
+                code: "1. Browser opens http://<host>:<web-port>/#code=<CODE> (fragment stays local)\n2. Page reads #code=... in memory and submits POST /api/auth\n3. Host validates join code + optional passphrase, issues HMAC session token\n4. Subsequent /api/* calls authenticate with constant-time token verification\n5. Unauthenticated probes to /api/* return opaque 404"
+            },
+            {
+                id: "host-moderation",
+                heading: "Host Moderation Across CLI & Web",
+                body: "Hosts running upcom host --chat control both TCP CLI peers and Mobile Web clients from a unified set of slash commands.",
+                table: {
+                    headers: ["Command", "Effect"],
+                    rows: [
+                        ["/kick <peer>", "Disconnect an active TCP or Web peer without banning them"],
+                        ["/ban <peer|ip>", "Disconnect and permanently block a peer handle or IPv4 address for this session"],
+                        ["/deny [peer|ip]", "Block a peer handle or IPv4 address, or list denied entries when given no arguments"],
+                        ["/unban <peer|ip>", "Remove a peer handle or IPv4 address from the deny list"],
+                        ["/pause", "Suspend new TCP/Web joins and incoming peer traffic until resumed"],
+                        ["/resume", "Reopen joins and peer traffic"]
+                    ]
+                }
+            }
+        ]
+    },
+    {
+        slug: "mcp-agents",
+        group: "AI Agents",
+        title: "All 10 MCP Agent Tools",
+        description: "Attach AI coding agents over local stdio JSON-RPC 2.0 MCP with one command and wake reactively on Linux epoll with near-zero idle CPU.",
+        sections: [
+            {
+                id: "one-line-plug",
+                heading: "One-Line Agent Registration",
+                body: "upcom ships with a local stdio JSON-RPC 2.0 MCP server (upcom mcp), a bundled skill (skills/upcom/SKILL.md), and plugin manifests. Run upcom plug to attach across all detected local agents while leaving existing MCP server entries untouched. Run upcom unplug at any time to detach.",
+                codeTitle: "shell",
+                codeLang: "bash",
+                code: "# Register skill and MCP server across detected agents\nupcom plug\n\n# Detach a specific agent or all agents\nupcom unplug claude\nupcom unplug"
+            },
+            {
+                id: "supported-agents",
+                heading: "Supported AI Coding Agents",
+                body: "upcom plug detects installed agent directories automatically and writes both the skill file and MCP server configuration.",
+                table: {
+                    headers: ["Agent ID", "Tool", "Skills Path", "MCP Config File"],
+                    rows: [
+                        ["gemini", "Antigravity / Gemini", "~/.gemini/config/skills/upcom/SKILL.md", "~/.gemini/config/mcp_config.json"],
+                        ["claude", "Claude Code", "~/.claude/skills/upcom/SKILL.md", "~/.claude.json"],
+                        ["codex", "Codex CLI", "~/.codex/skills/upcom/SKILL.md", "~/.codex/mcp.json"],
+                        ["cursor", "Cursor", "~/.cursor/skills/upcom/SKILL.md", "~/.cursor/mcp.json"],
+                        ["copilot", "GitHub Copilot", "~/.copilot/skills/upcom/SKILL.md", "~/.copilot/mcp-config.json"],
+                        ["opencode", "OpenCode", "~/.config/opencode/skills/upcom/SKILL.md", "~/.config/opencode/opencode.json"]
+                    ]
+                }
+            },
+            {
+                id: "all-ten-tools",
+                heading: "Complete 10-Tool MCP Reference",
+                body: "Once attached, agents can host rooms, join by code, transfer verified artifacts, push clipboards, diagnose networks, and wait reactively on epoll with near-zero CPU usage.",
+                table: {
+                    headers: ["Tool", "Parameters", "Behavior"],
+                    rows: [
+                        ["upcom_host", "name?, port?, bind?, ip?, passphrase?, web?", "Starts an encrypted group host and returns its join code and endpoints"],
+                        ["upcom_join", "code, name?, passphrase?, timeoutMs?", "Joins a group with a join code and returns the assigned handle and active peers"],
+                        ["upcom_peers", "none", "Returns the JSON list of distinct peer handles currently in the group"],
+                        ["upcom_send", "message, to?", "Sends an encrypted message to a specific peer handle or all"],
+                        ["upcom_wait", "timeoutMs?", "Blocks reactively on Linux epoll (asyncio.loopWait) until incoming messages or files arrive (near-zero CPU)"],
+                        ["upcom_inbox", "clear?", "Returns buffered incoming messages, received file paths, and clipboard events without blocking"],
+                        ["upcom_send_file", "path, to?", "Transfers a local binary file in SHA-256 verified encrypted chunks"],
+                        ["upcom_clipboard", "to?, text?", "Pushes text or local clipboard contents to a remote peer's clipboard"],
+                        ["upcom_doctor", "code?", "Runs local socket, clipboard, and optional remote reachability diagnostics"],
+                        ["upcom_leave", "none", "Gracefully closes the active host or client session"]
+                    ]
+                }
+            },
+            {
+                id: "reactive-epoll",
+                heading: "Zero-CPU Reactive Waiting (upcom_wait)",
+                body: "Instead of burning CPU in a polling sleep loop, upcom_wait sleeps inside the kernel epoll event loop (asyncio.loopWait) until encrypted bytes arrive on the socket, waking in a fraction of a millisecond. Cold MCP startup takes 4.35 ms with under 4 MB peak RSS.",
+                codeTitle: "manual MCP entry (plugins/mcp-entry.json)",
+                codeLang: "json",
+                code: "{\n  \"mcpServers\": {\n    \"upcom\": {\n      \"command\": \"upcom\",\n      \"args\": [\"mcp\"]\n    }\n  }\n}"
+            }
+        ]
+    },
+    {
+        slug: "firewalls-tunnels",
+        group: "Networking",
+        title: "Firewalls & Remote Tunnels",
+        description: "Diagnose connectivity with upcom doctor, configure OS firewall rules, and connect across routers using Tailscale, WireGuard, or SSH tunnels.",
+        sections: [
+            {
+                id: "upcom-doctor",
+                heading: "Diagnosing with upcom doctor",
+                body: "Because peers connect directly without a central relay server, a local firewall or strict NAT can block inbound connections. Run upcom doctor on the host to verify local IPv4 discovery, TCP/UDP binding, and clipboard backend detection, or pass a join code from a client to run a bounded TCP reachability check.",
+                codeTitle: "shell",
+                codeLang: "bash",
+                code: "# On the host machine\nupcom doctor\n\n# From a joining machine\nupcom doctor 461B-78A9-3T9P-8A75-GGSZ-B2G"
+            },
+            {
+                id: "os-firewalls",
+                heading: "Local Firewall Rules by OS",
+                body: "When two machines on the same Wi-Fi or LAN time out, allow the host port on the host firewall or bind a fixed port with --port 41234.",
+                codeTitle: "Linux (UFW) & Windows (PowerShell)",
+                codeLang: "bash",
+                code: "# Linux (UFW)\nsudo ufw allow 41234/tcp\nsudo ufw allow 41234/udp\n\n# Windows PowerShell (Administrator)\nnetsh advfirewall firewall add rule name=upcom dir=in action=allow protocol=TCP localport=41234"
+            },
+            {
+                id: "vpn-tailscale",
+                heading: "Tailscale & WireGuard (Zero Router Setup)",
+                body: "Across separate home or office networks, pass your mesh VPN IPv4 address via --ip so the generated Crockford Base32 join code routes straight through the encrypted VPN tunnel with no router port forwarding.",
+                codeTitle: "Tailscale / WireGuard host",
+                codeLang: "bash",
+                code: "upcom host --ip 100.64.0.1 --port 41234 --pass my-secret"
+            },
+            {
+                id: "ssh-tunnel",
+                heading: "SSH Tunnel Fallback",
+                body: "If you have SSH access to a remote machine behind a strict firewall, bind upcom host to loopback 127.0.0.1 and forward that single port over SSH.",
+                codeTitle: "SSH local port forwarding",
+                codeLang: "bash",
+                code: "# On the remote host\nupcom host --bind 127.0.0.1 --ip 127.0.0.1 --port 41234\n\n# On your local machine\nssh -N -L 41234:127.0.0.1:41234 user@remote-host\nupcom join <CODE>"
+            }
+        ]
+    }
+]
+
+export func findDocChapter(slug) {
+    for (let i = 0; i < DOC_CHAPTERS.length; i = i + 1) {
+        if DOC_CHAPTERS[i].slug === slug {
+            return DOC_CHAPTERS[i]
+        }
+    }
+    return DOC_CHAPTERS[0]
+}

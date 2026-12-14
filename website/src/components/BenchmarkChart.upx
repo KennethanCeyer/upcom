@@ -1,0 +1,88 @@
+import { useState } from 'react'
+import { BENCH_ENV, BENCH_SUITES } from '../data/benchmarks.upx'
+
+export func BenchmarkChart({ compact }) {
+    const [activeId, setActiveId] = useState("mcp_startup")
+    const [showEnv, setShowEnv] = useState(false)
+
+    let suite = BENCH_SUITES[0]
+    for (let i = 0; i < BENCH_SUITES.length; i = i + 1) {
+        if BENCH_SUITES[i].id === activeId {
+            suite = BENCH_SUITES[i]
+            break
+        }
+    }
+
+    const sorted = suite.rows.slice().sort((a, b) => a.value - b.value)
+
+    let maxVal = 1
+    for (let i = 0; i < sorted.length; i = i + 1) {
+        if sorted[i].value > maxVal { maxVal = sorted[i].value }
+    }
+
+    let upcomVal = 0
+    for (let i = 0; i < sorted.length; i = i + 1) {
+        if sorted[i].highlight {
+            upcomVal = sorted[i].value
+            break
+        }
+    }
+
+    return <div>
+        <div className="chart-toolbar">
+            <div className="tab-strip" role="tablist" aria-label="Benchmark suites">
+                {BENCH_SUITES.map((s) => <button
+                    key={s.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={s.id === suite.id}
+                    className={s.id === suite.id ? "tab-btn is-active" : "tab-btn"}
+                    onClick={() => setActiveId(s.id)}
+                >
+                    {s.label}
+                </button>)}
+            </div>
+            <span className="chart-unit tnum">Lower is better ({suite.unit})</span>
+        </div>
+
+        <div className="chart-panel">
+            <div className="chart-meta">
+                <h3 className="chart-heading">{suite.title}</h3>
+                <span className="chart-unit tnum">537 KB LLVM 18 -O2 binary</span>
+            </div>
+
+            <div className="chart-rows">
+                {sorted.map((row) => {
+                    const pct = Math.max(2, Math.round((row.value / maxVal) * 1000) / 10)
+                    const ratio = upcomVal > 0 && !row.highlight ? (row.value / upcomVal).toFixed(1) + "x" : ""
+                    return <div key={row.stack} className={row.highlight ? "chart-row is-highlight" : "chart-row"} title={row.detail}>
+                        <span className="chart-lang">{row.stack}</span>
+                        <div className="chart-track" aria-hidden="true">
+                            <div className="chart-fill" style={{ width: pct + "%" }} />
+                        </div>
+                        <span className="chart-val tnum">
+                            {row.value.toFixed(suite.decimals)} {suite.unit}{ratio !== "" && !compact ? " (" + ratio + ")" : ""}
+                        </span>
+                    </div>
+                })}
+            </div>
+
+            <div className="chart-note">
+                <span>{suite.note}</span>
+                <div>
+                    <button type="button" className="code-action-btn" onClick={() => setShowEnv(!showEnv)}>
+                        <i className={showEnv ? "ri-arrow-up-s-line" : "ri-arrow-down-s-line"} aria-hidden="true" />
+                        <span>{showEnv ? "Hide methodology & environment" : "Methodology & test environment"}</span>
+                    </button>
+                </div>
+                {showEnv && <div>
+                    <div className="tnum">Hardware: {BENCH_ENV.cpu} / {BENCH_ENV.ram} / {BENCH_ENV.os}</div>
+                    <div>Binary: {BENCH_ENV.binary}</div>
+                    <ul>
+                        {BENCH_ENV.rules.map((r, idx) => <li key={idx}>{r}</li>)}
+                    </ul>
+                </div>}
+            </div>
+        </div>
+    </div>
+}

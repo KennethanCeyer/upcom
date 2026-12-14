@@ -1,0 +1,78 @@
+import { CodeBlock } from '../components/CodeBlock.upx'
+
+export func InstallPage({ navigate }) {
+    const go = (e, path) => {
+        e.preventDefault()
+        navigate(path)
+    }
+
+    return <div className="section">
+        <div className="container" style={{ maxWidth: "840px" }}>
+            <p className="section-eyebrow">Install</p>
+            <h1 className="section-title">Install upcom</h1>
+            <p className="section-lead">
+                A single 537 KB native LLVM 18 binary containing the encrypted P2P CLI, interactive chat shell, uplift Mobile Web UI, network doctor, and stdio MCP server.
+            </p>
+
+            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>One-Line Install (Linux & macOS)</h2>
+            <p style={{ color: "var(--text-secondary)" }}>
+                Install directly into <code>~/.local/bin/upcom</code> with curl or wget. Set <code>UPCOM_INSTALL_DIR</code> or <code>UPCOM_REF</code> to customize the target directory or pin a release tag.
+            </p>
+            <CodeBlock
+                title="curl"
+                lang="bash"
+                code={`curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | sh\n\n# Pin a specific release tag\ncurl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | UPCOM_REF=v0.1.0 sh`}
+            />
+            <CodeBlock
+                title="wget"
+                lang="bash"
+                code="wget -qO- https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | sh"
+            />
+
+            <h2 style={{ fontSize: "20px", marginTop: "36px" }}>Build from Source & Cross-Compile</h2>
+            <p style={{ color: "var(--text-secondary)" }}>
+                Requires the <code>up</code> LLVM 18 compiler on PATH. Cross-compile a standalone Windows binary from Linux or macOS in one command.
+            </p>
+            <CodeBlock
+                title="shell"
+                lang="bash"
+                code={`git clone https://github.com/KennethanCeyer/upcom.git\ncd upcom\nup build -O2 -o ~/.local/bin/upcom src/main.up\n\n# Cross-compile for Windows x86_64\nup build -O2 --target x86_64-windows-gnu -o dist/upcom.exe src/main.up`}
+            />
+
+            <h2 style={{ fontSize: "20px", marginTop: "36px" }}>Remote Setup (Tailscale, WireGuard & SSH Tunnel)</h2>
+            <p style={{ color: "var(--text-secondary)" }}>
+                Connect across separate home or office routers with zero central relay servers by encoding your mesh VPN IPv4 address or forwarding one port over SSH.
+            </p>
+            <CodeBlock
+                title="Tailscale / WireGuard"
+                lang="bash"
+                code={`# Host on Tailscale or WireGuard IPv4 with optional extra passphrase\nupcom host --ip 100.64.0.1 --port 41234 --pass my-secret`}
+            />
+            <CodeBlock
+                title="SSH tunnel fallback"
+                lang="bash"
+                code={`# On remote host\nupcom host --bind 127.0.0.1 --ip 127.0.0.1 --port 41234\n\n# On local machine\nssh -N -L 41234:127.0.0.1:41234 user@remote-host\nupcom join <CODE>`}
+            />
+
+            <h2 style={{ fontSize: "20px", marginTop: "36px" }}>Attach AI Coding Agents via MCP</h2>
+            <p style={{ color: "var(--text-secondary)" }}>
+                Register the bundled skill and local stdio JSON-RPC 2.0 MCP server across Claude Code, Antigravity/Gemini, Codex CLI, Cursor, GitHub Copilot, and OpenCode without overwriting existing MCP entries.
+            </p>
+            <CodeBlock
+                title="MCP setup"
+                lang="bash"
+                code={`upcom plug\n\n# Verify local socket & clipboard backends\nupcom doctor\n\n# Detach later if needed\nupcom unplug`}
+            />
+
+            <div className="btn-row" style={{ marginTop: "32px" }}>
+                <a href="/docs/quick-start" className="btn-primary" onClick={(e) => go(e, "/docs/quick-start")}>
+                    <span>Continue to Quick Start</span>
+                    <i className="ri-arrow-right-line" aria-hidden="true" />
+                </a>
+                <a href="/playground" className="btn-secondary" onClick={(e) => go(e, "/playground")}>
+                    <span>Open Protocol Simulator</span>
+                </a>
+            </div>
+        </div>
+    </div>
+}
