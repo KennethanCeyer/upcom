@@ -1,0 +1,22 @@
+/* Horizontal scrollable target peer pill switcher (@all, @peer). */
+
+export func PeerBar({ peers, target, onSelect }) {
+    const items = ["all"]
+    for (let i = 0; i < peers.length; i = i + 1) {
+        items.push(peers[i])
+    }
+    return (
+        <div className="peer-bar">
+            {items.map((p) => (
+                <button
+                    key={p}
+                    type="button"
+                    className={target === p ? "peer-pill active" : "peer-pill"}
+                    onClick={() => onSelect(p)}
+                >
+                    {"@" + p}
+                </button>
+            ))}
+        </div>
+    )
+}

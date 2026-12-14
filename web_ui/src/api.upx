@@ -1,0 +1,119 @@
+/* Authenticated JSON API client, fuzzy suggestion engine, and theme helpers for the upcom Mobile Web UI. */
+
+export func authHeaders(peer, token) {
+    return {
+        "Content-Type": "application/json",
+        "X-Upcom-Peer": peer,
+        "X-Upcom-Token": token
+    }
+}
+
+export func readHashCode() {
+    if typeof location === "undefined" || !location.hash { return "" }
+    const idx = location.hash.indexOf("code=")
+    if idx < 0 { return "" }
+    return decodeURIComponent(location.hash.slice(idx + 5).split("&")[0])
+}
+
+export func detectInitialTheme() {
+    try {
+        const saved = localStorage.getItem("upcom_theme")
+        if saved === "dark" || saved === "light" { return saved }
+    } catch (e) {}
+    if typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches {
+        return "dark"
+    }
+    return "light"
+}
+
+export func applyDocumentTheme(theme) {
+    document.documentElement.setAttribute("data-theme", theme)
+    try { localStorage.setItem("upcom_theme", theme) } catch (e) {}
+}
+
+export func fuzzyScore(cand, query) {
+    const c = cand.toLowerCase()
+    const q = query.toLowerCase()
+    if !q { return 100 }
+    if c === q { return 400 }
+    if c.startsWith(q) { return 300 - c.length }
+    const sub = c.indexOf(q)
+    if sub > 0 { return 180 - sub }
+    let qi = 0
+    for (let i = 0; i < c.length && qi < q.length; i = i + 1) {
+        if c[i] === q[qi] { qi = qi + 1 }
+    }
+    return qi === q.length ? 80 - c.length : 0
+}
+
+export func computeSuggestions(val, cursorPos, peers, selfPeer) {
+    const pos = cursorPos != null ? cursorPos : val.length
+    const left = val.slice(0, pos)
+    const sp = Math.max(left.lastIndexOf(" "), left.lastIndexOf("\t"))
+    const tokStart = sp + 1
+    const tok = left.slice(tokStart)
+    const items = []
+
+    if tok.startsWith("@") {
+        const q = tok.slice(1)
+        for (let i = 0; i < peers.length; i = i + 1) {
+            const p = peers[i]
+            if !p || (p === selfPeer && q.length === 0) { continue }
+            const sc = fuzzyScore(p, q)
+            if sc > 0 {
+                items.push({
+                    insert: "@" + p,
+                    hint: p === selfPeer ? "self" : "peer",
+                    score: sc,
+                    space: true,
+                    peerTarget: p
+                })
+            }
+        }
+        const allSc = fuzzyScore("all", q)
+        if allSc > 0 {
+            items.push({
+                insert: "@all",
+                hint: "broadcast",
+                score: q ? allSc : 90,
+                space: true,
+                peerTarget: "all"
+            })
+        }
+    } else if tokStart === 0 && tok.startsWith("/") {
+        const q = tok.slice(1)
+        const cmds = [
+            { insert: "/clip", hint: "push clipboard", space: true },
+            { insert: "/all", hint: "broadcast to group", space: true },
+            { insert: "/file", hint: "upload binary file", space: false }
+        ]
+        for (let i = 0; i < cmds.length; i = i + 1) {
+            const c = cmds[i]
+            const sc = fuzzyScore(c.insert.slice(1), q)
+            if sc > 0 {
+                items.push({
+                    insert: c.insert,
+                    hint: c.hint,
+                    score: sc,
+                    space: c.space,
+                    peerTarget: ""
+                })
+            }
+        }
+    }
+
+    items.sort((a, b) => b.score - a.score)
+    return { items: items.slice(0, 5), tokenStart: tokStart }
+}
+
+export func bytesToHex(bytes) {
+    let hex = ""
+    for (let i = 0; i < bytes.length; i = i + 1) {
+        hex = hex + bytes[i].toString(16).padStart(2, "0")
+    }
+    return hex
+}
+
+export func buildDownloadUrl(fileName, peer, token) {
+    return "/api/download/" + encodeURIComponent(fileName) + "?peer=" + encodeURIComponent(peer) + "&token=" + encodeURIComponent(token)
+}

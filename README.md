@@ -90,7 +90,7 @@ upcom inbox
 
 ## Mobile Web UI and Host Controls
 
-Every `upcom host` session automatically exposes the built-in [`uplift`](https://github.com/KennethanCeyer/uplift)-powered flat monochrome Web UI alongside the CLI socket. Open the printed `mobile web` URL on iOS, Android, or any desktop browser: the join code is read locally from the `#code=...` URL fragment and never sent in HTTP request paths.
+Every `upcom host` session automatically exposes the built-in [`uplift`](https://github.com/KennethanCeyer/uplift)-powered flat monochrome Web UI alongside the CLI socket. The UI is authored in modular `.upx` components under `web_ui/src/`, compiled with [`uptrans`](https://github.com/KennethanCeyer/uptrans) via `up run scripts/build_web_ui.up`, and embedded into the single native binary with zero external JS runtime dependencies. Open the printed `mobile web` URL on iOS, Android, or any desktop browser: the join code is read locally from the `#code=...` URL fragment and never sent in HTTP request paths.
 
 ![upcom CLI host and Mobile Web UI live sync demo](./docs/assets/demo_web_dark.svg#gh-dark-mode-only)
 ![upcom CLI host and Mobile Web UI live sync demo](./docs/assets/demo_web_light.svg#gh-light-mode-only)

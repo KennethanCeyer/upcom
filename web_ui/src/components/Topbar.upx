@@ -1,0 +1,29 @@
+/* Flat monochrome top bar with Remix Icons, peer count, paused badge, clipboard, theme toggle, and leave controls. */
+
+export func Topbar({ connected, peerCount, paused, theme, onPushClipboard, onToggleTheme, onLeave }) {
+    return (
+        <header className="topbar">
+            <div className="brand">
+                <i className="ri-terminal-box-line"></i>
+                <span>upcom</span>
+                {connected ? <span className="count">{peerCount}</span> : null}
+                {connected && paused ? <span className="paused-pill">paused</span> : null}
+            </div>
+            <div className="actions">
+                {connected ? (
+                    <button className="icon-btn" type="button" title="Push clipboard" aria-label="Push clipboard" onClick={onPushClipboard}>
+                        <i className="ri-clipboard-line"></i>
+                    </button>
+                ) : null}
+                <button className="icon-btn" type="button" title="Toggle theme" aria-label="Toggle theme" onClick={onToggleTheme}>
+                    <i className={theme === "dark" ? "ri-sun-line" : "ri-moon-line"}></i>
+                </button>
+                {connected ? (
+                    <button className="icon-btn" type="button" title="Leave" aria-label="Leave" onClick={onLeave}>
+                        <i className="ri-logout-box-r-line"></i>
+                    </button>
+                ) : null}
+            </div>
+        </header>
+    )
+}

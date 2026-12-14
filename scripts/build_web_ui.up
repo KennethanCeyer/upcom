@@ -1,0 +1,129 @@
+##! Pure-up build script compiling `web_ui/src/*.upx` via `uptrans` and generating the single-binary embedded `src/web/ui_html.up`.
+
+import file
+import path
+import process
+
+## Strips ES module `import ...;` lines and leading `export ` keywords from a uptrans-emitted module so it can run inside one zero-dependency IIFE.
+## @param jsSrc Emitted ES2022 module text.
+## @returns Cleaned function/const declarations ready for IIFE bundling.
+func stripModuleSyntax(jsSrc: str) -> str {
+    lines = jsSrc.split("\n")
+    sb = StrBuf()
+    for i in range(len(lines)) {
+        ln = lines[i]
+        tr = ln.trim()
+        if tr.startsWith("import ") && tr.endsWith(";") {
+            continue
+        }
+        if tr.startsWith("//# sourceMappingURL=") {
+            continue
+        }
+        if ln.startsWith("export ") {
+            sb.append(ln.readN(7, len(ln) - 7).toStr())
+        } else {
+            sb.append(ln)
+        }
+        sb.append("\n")
+    }
+    return sb.str()
+}
+
+## Escapes backslashes and triple quotes so arbitrary HTML/CSS/JS embeds verbatim inside an `up` triple-quoted string literal.
+## @param raw Raw UTF-8 document string.
+## @returns Escaped string safe inside `"""..."""`.
+func escapeTripleQuote(raw: str) -> str {
+    sb = StrBuf()
+    n = len(raw)
+    sp = raw.readN(0, n)
+    i = 0
+    while i < n {
+        b = sp.byteAt(i)
+        if b == 92 {
+            sb.append("\\\\")
+            i += 1
+        } else if b == 34 && i + 2 < n && sp.byteAt(i + 1) == 34 && sp.byteAt(i + 2) == 34 {
+            sb.append("\\\"\\\"\\\"")
+            i += 3
+        } else {
+            sb.appendByte(byte(b))
+            i += 1
+        }
+    }
+    return sb.str()
+}
+
+## Compiles `web_ui/src/*.upx` with `uptrans emit-js`, bundles the output with `styles.css`, and writes `src/web/ui_html.up`.
+## @returns Exit code `0` on success.
+func main() -> int {
+    tmpOut = "/tmp/upcom_web_ui_build"
+    process.capture("rm -rf " + tmpOut)
+    outLog = process.capture("uptrans emit-js web_ui/src -o " + tmpOut + " --no-sourcemap --no-check 2>&1")
+    if !file.exists(path.join(tmpOut, "main.js")) {
+        print("build_web_ui: uptrans emit-js failed:\n" + outLog)
+        return 1
+    }
+
+    modOrder = [
+        "runtime.js",
+        "api.js",
+        "components/Topbar.js",
+        "components/AuthView.js",
+        "components/PeerBar.js",
+        "components/MessageFeed.js",
+        "components/Composer.js",
+        "App.js",
+        "main.js"
+    ]
+
+    jsBuf = StrBuf()
+    jsBuf.append("(function () {\n")
+    for i in range(len(modOrder)) {
+        mp = path.join(tmpOut, modOrder[i])
+        if !file.exists(mp) {
+            print("build_web_ui: missing transpiled module " + mp)
+            return 1
+        }
+        jsBuf.append(stripModuleSyntax(file.readAll(mp)))
+        if i == 0 {
+            jsBuf.append("const _jsx = jsx, _jsxs = jsxs, _Fragment = Fragment;\n")
+        }
+    }
+    jsBuf.append("})();\n")
+
+    cssSrc = file.readAll("web_ui/src/styles.css")
+    html = """<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>upcom</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230b0b0c'/%3E%3Cpath d='M4 5l3 3-3 3M8.5 11H12' stroke='%23f4f4f5' stroke-width='1.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/remixicon@4.6.0/fonts/remixicon.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" rel="stylesheet" />
+  <style>
+""" + cssSrc + """  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script>
+""" + jsBuf.str() + """  </script>
+</body>
+</html>"""
+
+    outUp = """##! Auto-generated from `web_ui/src/*.upx` via `uptrans` (`up run scripts/build_web_ui.up`). Do not edit by hand.
+
+## Returns the complete self-contained responsive HTML/CSS/JS document compiled from `web_ui/src/*.upx` for the upcom Mobile Web UI.
+## @returns UTF-8 HTML document string.
+func webIndexHtml() -> str {
+    return \"\"\"""" + escapeTripleQuote(html) + """\"\"\"
+}
+"""
+    file.writeAll("src/web/ui_html.up", outUp)
+    process.capture("rm -rf " + tmpOut)
+    print("build_web_ui: generated src/web/ui_html.up (" + str(len(html)) + " bytes HTML/CSS/JS from 9 .upx modules)")
+    return 0
+}

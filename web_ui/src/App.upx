@@ -1,0 +1,232 @@
+/* Root stateful .upx application for upcom's built-in Mobile Web Bridge UI. */
+import { useState, useEffect, useRef } from "./runtime.upx"
+import { authHeaders, readHashCode, detectInitialTheme, applyDocumentTheme, bytesToHex } from "./api.upx"
+import { Topbar } from "./components/Topbar.upx"
+import { AuthView } from "./components/AuthView.upx"
+import { PeerBar } from "./components/PeerBar.upx"
+import { MessageFeed } from "./components/MessageFeed.upx"
+import { Composer } from "./components/Composer.upx"
+
+export func App() {
+    const [theme, setTheme] = useState(() => detectInitialTheme())
+    const [code, setCode] = useState(() => readHashCode())
+    const [name, setName] = useState("")
+    const [authErr, setAuthErr] = useState("")
+    const [peer, setPeer] = useState("")
+    const [token, setToken] = useState("")
+    const [target, setTarget] = useState("all")
+    const [peers, setPeers] = useState([])
+    const [messages, setMessages] = useState([])
+    const [paused, setPaused] = useState(false)
+    const [toast, setToast] = useState("")
+
+    const feedRef = useRef(null)
+    const toastTimerRef = useRef(null)
+    const sessionRef = useRef({ peer: "", token: "" })
+
+    const showToast = (msg) => {
+        setToast(msg)
+        if toastTimerRef.current { clearTimeout(toastTimerRef.current) }
+        toastTimerRef.current = setTimeout(() => setToast(""), 1800)
+    }
+
+    useEffect(() => {
+        applyDocumentTheme(theme)
+    }, [theme])
+
+    const pollState = async (curPeer, curToken) => {
+        const p = curPeer || sessionRef.current.peer
+        const t = curToken || sessionRef.current.token
+        if !t { return }
+        try {
+            const r = await fetch("/api/state", { headers: authHeaders(p, t) })
+            if r.status === 403 {
+                sessionRef.current = { peer: "", token: "" }
+                setToken("")
+                setPeer("")
+                setAuthErr("Disconnected by host")
+                return
+            }
+            if !r.ok { return }
+            const data = await r.json()
+            setPeers(data.peers || [])
+            setMessages(data.messages || [])
+            setPaused(!!data.paused)
+        } catch (e) {}
+    }
+
+    useEffect(() => {
+        if !token { return }
+        const id = setInterval(() => { pollState() }, 1500)
+        return () => clearInterval(id)
+    }, [token])
+
+    useEffect(() => {
+        if feedRef.current {
+            feedRef.current.scrollTop = feedRef.current.scrollHeight
+        }
+    }, [messages.length])
+
+    const toggleTheme = () => {
+        setTheme(theme === "dark" ? "light" : "dark")
+    }
+
+    const connect = async () => {
+        setAuthErr("")
+        const c = code.trim()
+        const n = name.trim() || "mobile"
+        if !c {
+            setAuthErr("Enter a join code")
+            return
+        }
+        try {
+            const r = await fetch("/api/auth", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ code: c, name: n })
+            })
+            if !r.ok {
+                let errMsg = "Invalid code"
+                try {
+                    const ed = await r.json()
+                    if ed && ed.error { errMsg = ed.error }
+                } catch (e) {}
+                setAuthErr(errMsg)
+                return
+            }
+            const data = await r.json()
+            sessionRef.current = { peer: data.peer, token: data.token }
+            setPeer(data.peer)
+            setToken(data.token)
+            await pollState(data.peer, data.token)
+        } catch (e) {
+            setAuthErr("Connection failed")
+        }
+    }
+
+    const leave = () => {
+        sessionRef.current = { peer: "", token: "" }
+        setToken("")
+        setPeer("")
+        setPeers([])
+        setMessages([])
+        setPaused(false)
+    }
+
+    const sendText = async (raw) => {
+        let dest = target
+        let body = raw
+        if raw.startsWith("@") {
+            const sp = raw.indexOf(" ")
+            if sp > 1 {
+                dest = raw.slice(1, sp)
+                body = raw.slice(sp + 1).trim()
+                setTarget(dest)
+            }
+        } else if raw.startsWith("/all ") {
+            dest = "all"
+            body = raw.slice(5).trim()
+            setTarget("all")
+        }
+        if !body || !sessionRef.current.token { return }
+        const r = await fetch("/api/send", {
+            method: "POST",
+            headers: authHeaders(sessionRef.current.peer, sessionRef.current.token),
+            body: JSON.stringify({ to: dest, body: body })
+        })
+        if r.status === 423 { showToast("Room paused"); return }
+        await pollState()
+    }
+
+    const sendClip = async (clipBody) => {
+        if !clipBody || !sessionRef.current.token { return }
+        const r = await fetch("/api/clip", {
+            method: "POST",
+            headers: authHeaders(sessionRef.current.peer, sessionRef.current.token),
+            body: JSON.stringify({ to: target, body: clipBody })
+        })
+        if r.status === 423 { showToast("Room paused"); return }
+        showToast("Clipboard pushed")
+        await pollState()
+    }
+
+    const pushDeviceClipboard = async () => {
+        if !navigator.clipboard || !sessionRef.current.token { return }
+        try {
+            const txt = await navigator.clipboard.readText()
+            if !txt { showToast("Clipboard empty"); return }
+            await sendClip(txt)
+        } catch (e) {
+            showToast("Clipboard unavailable")
+        }
+    }
+
+    const uploadFile = async (f) => {
+        if !f || !sessionRef.current.token { return }
+        const buf = await f.arrayBuffer()
+        const hex = bytesToHex(new Uint8Array(buf))
+        const r = await fetch("/api/file", {
+            method: "POST",
+            headers: authHeaders(sessionRef.current.peer, sessionRef.current.token),
+            body: JSON.stringify({ to: target, fileName: f.name, dataHex: hex })
+        })
+        if r.status === 423 { showToast("Room paused"); return }
+        showToast("Sent " + f.name)
+        await pollState()
+    }
+
+    const copySnippet = (txt) => {
+        if navigator.clipboard {
+            navigator.clipboard.writeText(txt).then(() => showToast("Copied"))
+        }
+    }
+
+    const connected = token !== ""
+
+    return (
+        <>
+            <div className="app">
+                <Topbar
+                    connected={connected}
+                    peerCount={peers.length}
+                    paused={paused}
+                    theme={theme}
+                    onPushClipboard={pushDeviceClipboard}
+                    onToggleTheme={toggleTheme}
+                    onLeave={leave}
+                />
+                {!connected ? (
+                    <AuthView
+                        code={code}
+                        name={name}
+                        error={authErr}
+                        onCodeChange={setCode}
+                        onNameChange={setName}
+                        onConnect={connect}
+                    />
+                ) : (
+                    <section className="room-wrap">
+                        <PeerBar peers={peers} target={target} onSelect={setTarget} />
+                        <MessageFeed
+                            messages={messages}
+                            selfPeer={peer}
+                            token={token}
+                            feedRef={feedRef}
+                            onCopy={copySnippet}
+                        />
+                        <Composer
+                            peers={peers}
+                            selfPeer={peer}
+                            paused={paused}
+                            onSelectTarget={setTarget}
+                            onSendText={sendText}
+                            onSendClip={sendClip}
+                            onUploadFile={uploadFile}
+                        />
+                    </section>
+                )}
+            </div>
+            <div className={toast ? "status-toast show" : "status-toast"}>{toast}</div>
+        </>
+    )
+}

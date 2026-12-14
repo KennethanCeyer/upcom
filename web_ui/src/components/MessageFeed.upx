@@ -1,0 +1,63 @@
+/* Encrypted message, file download, and clipboard snippet feed component. */
+import { buildDownloadUrl } from "../api.upx"
+
+export func MessageFeed({ messages, selfPeer, token, feedRef, onCopy }) {
+    if !messages || messages.length === 0 {
+        return (
+            <main ref={feedRef} className="feed">
+                <div className="empty-state">
+                    <i className="ri-shield-keyhole-line"></i>
+                    <span>Encrypted channel ready</span>
+                </div>
+            </main>
+        )
+    }
+
+    return (
+        <main ref={feedRef} className="feed">
+            {messages.map((m, idx) => {
+                const isMine = m.from === selfPeer
+                const headerLabel = (m.from || "") + " -> " + (m.to || "all")
+                const isFile = m.kind === "file_meta" || m.kind === "file"
+                const isClip = m.kind === "clip"
+                return (
+                    <div key={String(idx) + "-" + String(m.ts || idx)} className={isMine ? "msg mine" : "msg"}>
+                        <div className="msg-head">
+                            <span>{headerLabel}</span>
+                            <span>{m.kind || "msg"}</span>
+                        </div>
+                        {isFile ? (
+                            <>
+                                <div className="msg-body mono">{(m.fileName || "file") + " (" + String(m.fileSize || 0) + " B)"}</div>
+                                {m.fileName ? (
+                                    <a
+                                        className="msg-action"
+                                        href={buildDownloadUrl(m.fileName, selfPeer, token)}
+                                        download={m.fileName}
+                                    >
+                                        <i className="ri-download-line"></i>
+                                        <span>Download</span>
+                                    </a>
+                                ) : null}
+                            </>
+                        ) : isClip ? (
+                            <>
+                                <div className="msg-body mono">{m.body || ""}</div>
+                                <button
+                                    type="button"
+                                    className="msg-action"
+                                    onClick={() => onCopy(m.body || "")}
+                                >
+                                    <i className="ri-file-copy-line"></i>
+                                    <span>Copy</span>
+                                </button>
+                            </>
+                        ) : (
+                            <div className="msg-body">{m.body || ""}</div>
+                        )}
+                    </div>
+                )
+            })}
+        </main>
+    )
+}

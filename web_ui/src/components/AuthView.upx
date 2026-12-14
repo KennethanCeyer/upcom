@@ -1,0 +1,47 @@
+/* Join code authentication screen auto-populated from the URL #code= fragment. */
+
+export func AuthView({ code, name, error, onCodeChange, onNameChange, onConnect }) {
+    const onKeyDown = (e) => {
+        if e.key === "Enter" {
+            e.preventDefault()
+            onConnect()
+        }
+    }
+    return (
+        <section className="auth-wrap">
+            <h1 className="auth-title">Join group</h1>
+            <div className="field">
+                <label className="field-label" htmlFor="codeInput">Join code</label>
+                <input
+                    id="codeInput"
+                    className="text-input mono"
+                    type="text"
+                    autoComplete="off"
+                    autoCapitalize="characters"
+                    placeholder="XXXX-XXXX-XXXX"
+                    value={code}
+                    onInput={(e) => onCodeChange(e.target.value)}
+                    onKeyDown={onKeyDown}
+                />
+            </div>
+            <div className="field">
+                <label className="field-label" htmlFor="nameInput">Device name</label>
+                <input
+                    id="nameInput"
+                    className="text-input"
+                    type="text"
+                    autoComplete="off"
+                    placeholder="mobile"
+                    value={name}
+                    onInput={(e) => onNameChange(e.target.value)}
+                    onKeyDown={onKeyDown}
+                />
+            </div>
+            <button id="joinBtn" className="primary-btn" type="button" onClick={onConnect}>
+                <i className="ri-lock-2-line"></i>
+                <span>Connect</span>
+            </button>
+            <div className="err-text" role="alert">{error}</div>
+        </section>
+    )
+}

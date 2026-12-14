@@ -1,0 +1,150 @@
+/* Message composer with live @peer and /command auto-suggestion tray and binary file upload picker. */
+import { useState, useRef } from "../runtime.upx"
+import { computeSuggestions } from "../api.upx"
+
+export func Composer({ peers, selfPeer, paused, onSelectTarget, onSendText, onSendClip, onUploadFile }) {
+    const [text, setText] = useState("")
+    const [suggest, setSuggest] = useState([])
+    const [suggestIdx, setSuggestIdx] = useState(0)
+    const [tokenStart, setTokenStart] = useState(0)
+    const inputRef = useRef(null)
+    const fileRef = useRef(null)
+
+    const hideSuggestions = () => {
+        setSuggest([])
+        setSuggestIdx(0)
+    }
+
+    const onInput = (e) => {
+        const val = e.target.value
+        setText(val)
+        const res = computeSuggestions(val, e.target.selectionStart, peers, selfPeer)
+        setSuggest(res.items)
+        setSuggestIdx(0)
+        setTokenStart(res.tokenStart)
+    }
+
+    const applySuggestion = (idx) => {
+        const item = suggest[idx]
+        if !item { return }
+        const before = text.slice(0, tokenStart)
+        const nextVal = before + item.insert + (item.space ? " " : "")
+        setText(nextVal)
+        if item.peerTarget {
+            onSelectTarget(item.peerTarget)
+        }
+        hideSuggestions()
+        if inputRef.current { inputRef.current.focus() }
+    }
+
+    const submit = async () => {
+        if paused { return }
+        const trimmed = text.trim()
+        if !trimmed { return }
+        hideSuggestions()
+        if trimmed === "/file" {
+            setText("")
+            if fileRef.current { fileRef.current.click() }
+            return
+        }
+        if trimmed.startsWith("/clip ") {
+            const clipBody = trimmed.slice(6).trim()
+            setText("")
+            await onSendClip(clipBody)
+            return
+        }
+        setText("")
+        await onSendText(trimmed)
+    }
+
+    const onKeyDown = (e) => {
+        if suggest.length > 0 {
+            if e.key === "ArrowDown" {
+                e.preventDefault()
+                setSuggestIdx((suggestIdx + 1) % suggest.length)
+                return
+            }
+            if e.key === "ArrowUp" {
+                e.preventDefault()
+                setSuggestIdx((suggestIdx - 1 + suggest.length) % suggest.length)
+                return
+            }
+            if e.key === "Tab" || e.key === "Enter" {
+                e.preventDefault()
+                applySuggestion(suggestIdx)
+                return
+            }
+            if e.key === "Escape" {
+                e.preventDefault()
+                hideSuggestions()
+                return
+            }
+        }
+        if e.key === "Enter" {
+            e.preventDefault()
+            submit()
+        }
+    }
+
+    const onFileChange = async (e) => {
+        const f = e.target.files && e.target.files[0]
+        if !f { return }
+        await onUploadFile(f)
+        e.target.value = ""
+    }
+
+    return (
+        <>
+            <div className={suggest.length > 0 ? "suggest-tray" : "suggest-tray hidden"} role="listbox" aria-label="Suggestions">
+                {suggest.map((item, i) => (
+                    <button
+                        key={item.insert}
+                        type="button"
+                        className={i === suggestIdx ? "suggest-item active" : "suggest-item"}
+                        role="option"
+                        onMouseDown={(ev) => { ev.preventDefault(); applySuggestion(i) }}
+                    >
+                        <span>{item.insert}</span>
+                        <span className="suggest-hint">{item.hint}</span>
+                    </button>
+                ))}
+            </div>
+            <div className="composer">
+                <input ref={fileRef} type="file" className="hidden" onChange={onFileChange} />
+                <button
+                    className="icon-btn"
+                    type="button"
+                    title="Send file"
+                    aria-label="Send file"
+                    disabled={paused}
+                    onClick={() => { if fileRef.current { fileRef.current.click() } }}
+                >
+                    <i className="ri-attachment-2"></i>
+                </button>
+                <input
+                    ref={inputRef}
+                    id="msgInput"
+                    className="composer-input"
+                    type="text"
+                    placeholder={paused ? "Room paused by host" : "Message"}
+                    autoComplete="off"
+                    disabled={paused}
+                    value={text}
+                    onInput={onInput}
+                    onKeyDown={onKeyDown}
+                />
+                <button
+                    id="sendBtn"
+                    className="send-btn"
+                    type="button"
+                    title="Send"
+                    aria-label="Send"
+                    disabled={paused}
+                    onClick={submit}
+                >
+                    <i className="ri-arrow-up-line"></i>
+                </button>
+            </div>
+        </>
+    )
+}

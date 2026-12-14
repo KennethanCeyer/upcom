@@ -1,0 +1,8 @@
+/* Entry point mounting upcom's .upx Mobile Web UI into #root. */
+import { createRoot } from "./runtime.upx"
+import { App } from "./App.upx"
+
+const rootEl = document.getElementById("root")
+if rootEl != null {
+    createRoot(rootEl).render(<App />)
+}
