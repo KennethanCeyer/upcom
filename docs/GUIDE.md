@@ -1,41 +1,135 @@
-# User and Architecture Guide
+# Step-by-Step User Guide
 
-`upcom` is structured as a layered native `up` application with zero external runtime dependencies beyond the sibling `uplift` web framework used for the optional mobile web bridge.
+This guide walks through everyday `upcom` workflows from a user's perspective, starting with the simplest two-computer setup and expanding to mobile browsers, remote networks, and AI coding agents.
 
-## Clean Architecture Layers
+## 1. Your First Connection Between Two Computers
 
-```mermaid
-flowchart TD
-    CLI["cli (commands, shell, ui)"] --> Session
-    MCP["agent (mcp, plug)"] --> Session
-    Web["web (uplift server, mobile UI)"] --> Session
-    Session["session (hub, client, store)"] --> Transport["transport (tcp_peer, udp_probe)"]
-    Session --> Transfer["transfer (files)"]
-    Session --> Platform["platform (clipboard, firewall)"]
-    Transport --> Core["core (code, crypto_e2ee, protocol)"]
-    Transfer --> Core
-    Web --> Core
+You do not need an account, a relay server, or a configuration file. Start `upcom` on one machine and join from the other.
+
+### On Computer A (Host)
+
+```bash
+upcom host --chat
 ```
 
-Each layer depends strictly downward and can be tested in isolation without spawning external processes.
+`upcom` picks a free port automatically and prints a join code:
 
-- **`src/core/`**: Pure deterministic logic for Short Friendly Code encoding (`code.up`), E2EE handshakes, ChaCha20+HMAC-SHA256 AEAD framing, anti-replay, and per-IP strike rate limiting (`crypto_e2ee.up`), plus wire envelope JSON serialization and peer handle disambiguation (`protocol.up`).
-- **`src/transport/`**: Authenticated E2EE TCP client and server channels built on `up`'s `tcp` and `net` modules (`tcp_peer.up`) alongside signed UDP reachability probes built on `udp` (`udp_probe.up`).
-- **`src/transfer/`**: Binary-safe chunked file reader and reassembler (`files.up`) using `file.readHex` and `file.writeHex` so files with embedded null bytes (`0x00`) transfer losslessly with SHA-256 verification and path-traversal sanitization.
-- **`src/platform/`**: Cross-platform clipboard adapters (`clipboard.up` for macOS `pbcopy`, Linux `wl-copy`, `xclip`, `xsel`, Windows and WSL `clip.exe`, and OSC 52 fallback) and network reachability diagnostics with concise firewall fallback advice (`firewall.up`).
-- **`src/session/`**: Event-driven `GroupHub` (`hub.up`) multiplexing TCP peers, UDP probes, and the optional `uplift` mobile web bridge on a single `asyncio` (`epoll`) event loop, paired with the reactive `GroupClient` (`client.up`) and local JSONL inbox/session store (`store.up`).
-- **`src/web/`**: Mobile-first flat monochrome Web UI (`ui_html.up`) served over `uplift`'s zero-copy HTTP parser, router, and `sendfile(2)` response codec (`server.up`).
-- **`src/agent/`**: Local stdio JSON-RPC 2.0 MCP server (`mcp.up`) and one-line multi-agent installer (`plug.up`).
-- **`src/cli/`**: Minimal monochrome terminal helpers (`ui.up`), interactive chat shell (`shell.up`), and top-level CLI router (`commands.up`).
+```text
+upcom host  studio-mac ready
+────────────────────────────────────────────────────
+  code        461B-78A9-3T9P-8A75-GGSZ-B2G
+  join        upcom join 461B-78A9-3T9P-8A75-GGSZ-B2G
+```
 
-## Event-Driven Lightweight Scheduling
+### On Computer B (Client)
 
-Both `GroupHub` and `GroupClient` avoid busy-wait polling loops. They register socket descriptors on `up`'s `asyncio` event loop (`asyncio.loopNew`, `asyncio.loopAdd`, `asyncio.loopWait`) and sleep inside the kernel until readable network events arrive or a bounded timeout elapses.
+Copy the `upcom join` line and run it on your second computer:
 
-For AI agents connected through `upcom mcp`, `upcom_wait` blocks inside `asyncio.loopWait` until a remote message, file transfer completion, or clipboard event arrives, waking immediately with zero idle CPU usage.
+```bash
+upcom join 461B-78A9-3T9P-8A75-GGSZ-B2G
+```
 
-## Cross-Platform Support
+Join codes use [Crockford Base32](https://en.wikipedia.org/wiki/Base32#Crockford%27s_Base32) and ignore case, spaces, and hyphens, so you can type them comfortably even when reading across desks.
 
-`upcom` compiles directly to native binaries for Linux, macOS, and Windows (`up build -O2 --target x86_64-windows-gnu -o dist/upcom.exe src/main.up`). For iOS and Android devices, enabling `--web` on the host exposes the monochrome mobile web UI on the local network or over a VPN address such as Tailscale or WireGuard.
+![Interactive chat demo](./assets/demo_chat_dark.svg#gh-dark-mode-only)
+![Interactive chat demo](./assets/demo_chat_light.svg#gh-light-mode-only)
 
-Proceed to [Protocol and Security Spec](./PROTOCOL.md) for the exact wire format and cryptographic guarantees.
+### Everyday Chat, File, and Clipboard Actions
+
+Once inside the interactive shell, every common action takes a short command:
+
+- **Message everyone:** type your message and press Enter.
+- **Message one machine:** `@studio-mac Build finished on main`.
+- **Check who is in the group:** `/peers`.
+- **Send any binary file:** `/send ./dist/app.bin @studio-mac`. Files are sent in 16 KiB encrypted chunks, verified with [SHA-256](https://en.wikipedia.org/wiki/SHA-2), and saved under `~/.upcom/received/`.
+- **Push your clipboard:** `/clip @studio-mac` copies your local clipboard straight into `studio-mac`'s system clipboard. You can also push inline text with `/clip @studio-mac https://example.com`.
+- **Leave cleanly:** `/quit` or press `Ctrl+D`.
+
+## 2. Quick One-Line Transfers Outside the Chat Shell
+
+You do not need to stay inside the interactive chat shell to transfer a snippet or file. `upcom` remembers your active session in `~/.upcom/session.json`, so you can run short commands from any terminal tab or build script:
+
+```bash
+upcom peers
+upcom send studio-mac "Tests passed"
+upcom file studio-mac ./release-notes.txt
+upcom clip studio-mac
+upcom inbox
+```
+
+![Quick CLI transfer demo](./assets/demo_dark.svg#gh-dark-mode-only)
+![Quick CLI transfer demo](./assets/demo_light.svg#gh-light-mode-only)
+
+If you want to send to a different group without changing your saved session, pass `--code <CODE>`.
+
+## 3. Sharing with iOS and Android Phones
+
+To send photos, links, or text between your phone and your computers without installing a mobile app, start the host with `--web`:
+
+```bash
+upcom host --web
+```
+
+`upcom` starts an embedded `uplift` HTTP bridge on a free port and prints a local link:
+
+```text
+  mobile web  http://192.168.0.10:43993/#code=461B-78A9-3T9P-8A75-GGSZ-B2G
+```
+
+Open that URL in Safari on iOS or Chrome on Android while connected to the same Wi-Fi or VPN network:
+
+1. The join code pre-fills automatically from the [URL fragment](https://en.wikipedia.org/wiki/URI_fragment) (`#code=...`), which browsers never transmit in HTTP request URLs or proxy logs.
+2. Enter a short handle such as `iphone` and tap **Connect**.
+3. Tap a peer pill at the top (`@all`, `@studio-mac`, `@laptop`) to direct messages, files, or clipboard updates to a specific computer.
+4. Tap the attachment icon to upload any photo or binary file, or tap **Download** on received files to save them directly to your phone.
+
+## 4. Working Across Routers, VPNs, and Firewalls
+
+Because `upcom` connects peers directly, firewalls or strict router [NAT](https://en.wikipedia.org/wiki/Network_address_translation) policies can occasionally block inbound ports. Run `upcom doctor` on the host or `upcom doctor <CODE>` from the joining machine to inspect reachability immediately.
+
+![Firewall fallback demo](./assets/demo_fallback_dark.svg#gh-dark-mode-only)
+![Firewall fallback demo](./assets/demo_fallback_light.svg#gh-light-mode-only)
+
+Three proven options work when machines are not on the same subnet:
+
+1. **Mesh VPN such as Tailscale or WireGuard (easiest):** Pass your VPN IPv4 address when hosting so the join code points straight to your encrypted tunnel:
+   ```bash
+   upcom host --ip 100.64.0.1 --port 41234 --web
+   ```
+2. **Router port forwarding:** Forward TCP and UDP port `41234` on your router to the host LAN IP, then host with `upcom host --ip <wan-ip> --port 41234 --pass <extra-secret>`.
+3. **Zero router changes via [SSH tunneling](https://en.wikipedia.org/wiki/Tunneling_protocol#Secure_Shell_tunneling):** Bind locally on the remote host (`upcom host --bind 127.0.0.1 --ip 127.0.0.1 --port 41234`), forward the port from your laptop, and join:
+   ```bash
+   ssh -N -L 41234:127.0.0.1:41234 user@remote-host
+   upcom join <CODE>
+   ```
+
+Platform-specific firewall rules (Linux UFW, macOS, Windows PowerShell, and WSL2) are listed in [Troubleshooting and Firewalls](./TROUBLESHOOTING.md).
+
+## 5. Letting AI Coding Agents Talk Across Computers
+
+Run `upcom plug` on each machine to install the bundled `upcom` skill and local stdio MCP server across Claude Code, Antigravity/Gemini, Codex CLI, Cursor, GitHub Copilot, and OpenCode without overwriting existing MCP servers:
+
+```bash
+upcom plug
+```
+
+![Agent MCP demo](./assets/demo_agent_dark.svg#gh-dark-mode-only)
+![Agent MCP demo](./assets/demo_agent_light.svg#gh-light-mode-only)
+
+Once attached, you can drive multi-machine workflows in plain language:
+
+- On **Computer A**, tell your agent: "Start an `upcom` group and wait for messages from the Linux machine." The agent calls `upcom_host` and blocks in `upcom_wait`, sleeping on [epoll](https://en.wikipedia.org/wiki/Epoll) with near-zero CPU until a message arrives.
+- On **Computer B**, give your agent the join code and tell it: "Join `upcom`, run the build, and send the log file to `agent-mac`." The agent calls `upcom_join`, `upcom_send_file`, and `upcom_send`.
+- Computer A's agent wakes immediately, reads the file from `~/.upcom/received/`, and replies to the exact sender handle.
+
+See [Agent and MCP Guide](./AGENTS.md) for the full list of ten MCP tools and manual configuration snippets.
+
+## 6. Multiple Devices in One Group
+
+Any number of computers, phones, and AI agents can join the same group using the same join code:
+
+- Every peer receives a unique handle (`studio-mac`, `laptop`, `iphone`, `agent-linux`).
+- If two peers request the same handle, `upcom` automatically assigns a numeric suffix (`laptop-2`, `laptop-3`) so direct addressing stays unambiguous.
+- Add `--pass <secret>` on both host and clients whenever you want an extra out-of-band passphrase mixed into the [ChaCha20](https://en.wikipedia.org/wiki/Salsa20#ChaCha_variant) + [HMAC-SHA256](https://en.wikipedia.org/wiki/HMAC) room key.
+
+For a complete table of CLI flags and slash commands, continue to [Command Reference](./COMMANDS.md).

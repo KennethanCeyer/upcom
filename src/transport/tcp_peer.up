@@ -105,8 +105,8 @@ func peerReadHandshakeLine(fd: int, maxBytes: int) -> str {
     return ""
 }
 
-## Connects as a client to a host using a Short Friendly Code, performing mutual zero-leak authentication.
-## @param codeStr Short Friendly Code issued by the host.
+## Connects as a client to a host using a join code, performing mutual zero-leak authentication.
+## @param codeStr join code issued by the host.
 ## @param peerName Desired display name for this client.
 ## @param passphrase Optional shared passphrase.
 ## @param timeoutMs Connection and handshake timeout in milliseconds.

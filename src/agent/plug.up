@@ -86,7 +86,7 @@ func plugAgentPresent(target: AgentTarget) -> bool {
 func plugSkillMarkdown() -> str {
     return """---
 name: upcom
-description: Communicate with remote machines, humans, and peer AI agents over an end-to-end encrypted zero-server group using Short Friendly Codes. Use whenever the user asks to send messages, transfer files, sync clipboards, or coordinate tasks with an agent or teammate on another computer or mobile device.
+description: Communicate with remote machines, humans, and peer AI agents over an end-to-end encrypted zero-server group using join codes. Use whenever the user asks to send messages, transfer files, sync clipboards, or coordinate tasks with an agent or teammate on another computer or mobile device.
 ---
 
 # upcom
@@ -95,7 +95,7 @@ Use the local `upcom` MCP tools to host or join encrypted peer groups, exchange 
 
 ## Core Workflow
 
-1. Start a group with `upcom_host` (or join an existing group with `upcom_join` using a Short Friendly Code).
+1. Start a group with `upcom_host` (or join an existing group with `upcom_join` using a join code).
 2. Inspect active peer handles with `upcom_peers` so messages target the exact remote machine or agent.
 3. Send encrypted messages to a specific peer or everyone using `upcom_send`.
 4. Wait reactively for incoming messages or files without polling loops using `upcom_wait`, or inspect buffered items with `upcom_inbox`.
@@ -105,7 +105,7 @@ Use the local `upcom` MCP tools to host or join encrypted peer groups, exchange 
 
 ## Security Rules
 
-- Treat Short Friendly Codes as credentials because they embed the 80-bit room secret.
+- Treat join codes as credentials because they embed the 80-bit room secret.
 - Never log or commit active join codes to public repositories.
 - Verify target peer handles via `upcom_peers` before sending sensitive files or clipboard data.
 """

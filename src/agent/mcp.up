@@ -86,14 +86,14 @@ func mcpBuildTools() -> Json {
     pHost.set("ip", mcpProp("string", "Optional IPv4 address encoded in the join code"))
     pHost.set("passphrase", mcpProp("string", "Optional extra shared passphrase"))
     pHost.set("web", mcpProp("boolean", "Enable uplift-powered Mobile Web UI bridge"))
-    tools.push(mcpMakeTool("upcom_host", "Start an encrypted zero-server peer group and return its Short Friendly Code", pHost, list<str>()))
+    tools.push(mcpMakeTool("upcom_host", "Start an encrypted zero-server peer group and return its join code", pHost, list<str>()))
 
     pJoin = json.object()
-    pJoin.set("code", mcpProp("string", "Short Friendly Code issued by the host"))
+    pJoin.set("code", mcpProp("string", "join code issued by the host"))
     pJoin.set("name", mcpProp("string", "Display peer handle for this agent or machine"))
     pJoin.set("passphrase", mcpProp("string", "Optional shared passphrase if required by host"))
     pJoin.set("timeoutMs", mcpProp("integer", "Connection timeout in milliseconds (default: 2500)"))
-    tools.push(mcpMakeTool("upcom_join", "Join an encrypted peer group using a Short Friendly Code", pJoin, ["code"]))
+    tools.push(mcpMakeTool("upcom_join", "Join an encrypted peer group using a join code", pJoin, ["code"]))
 
     tools.push(mcpMakeTool("upcom_peers", "List distinct peer handles currently in the active group", json.object(), list<str>()))
 

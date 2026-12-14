@@ -86,7 +86,7 @@ Constructs a GroupHub before binding sockets.
 | --- | --- |
 | `hostName` | Display handle for the host peer. |
 | `bindHost` | Local bind address (`"0.0.0.0"` or `"127.0.0.1"`). |
-| `advertisedHost` | IPv4 encoded inside the Short Friendly Code. |
+| `advertisedHost` | IPv4 encoded inside the join code. |
 | `port` | Requested TCP port (0 picks a free ephemeral port). |
 | `passphrase` | Optional extra passphrase. |
 | `webEnabled` | True to start the uplift Mobile Web Bridge. |

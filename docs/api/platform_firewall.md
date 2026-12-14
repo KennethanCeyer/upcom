@@ -79,7 +79,7 @@ Runs a fast local and optional remote reachability diagnostic check.
 
 | Parameter | Description |
 | --- | --- |
-| `optionalCode` | Optional Short Friendly Code to probe for TCP reachability. |
+| `optionalCode` | Optional join code to probe for TCP reachability. |
 | `timeoutMs` | Probe timeout in milliseconds. |
 
 **Returns:** Populated DoctorReport.

@@ -184,7 +184,7 @@ Derives the master pre-shared room key from the 80-bit code secret and optional 
 
 | Parameter | Description |
 | --- | --- |
-| `secretHex` | 20-char hex room secret from the friendly code. |
+| `secretHex` | 20-char hex room secret from the join code. |
 | `passphrase` | Optional additional shared passphrase (empty if unused). |
 
 **Returns:** 64-char hex master room key.

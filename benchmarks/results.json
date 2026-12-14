@@ -1,0 +1,31 @@
+[
+  {
+    "name": "upcom",
+    "startup_ms": 4.35,
+    "msg_us": 365.8,
+    "file_ms": 41.07,
+    "rss_mb": 3.83,
+    "handshake_us": 402
+  },
+  {
+    "name": "go",
+    "startup_ms": 8.06,
+    "msg_us": 159.3,
+    "file_ms": 1.1,
+    "rss_mb": 7.32
+  },
+  {
+    "name": "node",
+    "startup_ms": 54.37,
+    "msg_us": 251.8,
+    "file_ms": 2.74,
+    "rss_mb": 55.72
+  },
+  {
+    "name": "python",
+    "startup_ms": 91.08,
+    "msg_us": 257.9,
+    "file_ms": 99.9,
+    "rss_mb": 22.81
+  }
+]

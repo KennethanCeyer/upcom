@@ -1,61 +1,58 @@
 # Command Reference
 
-Every `upcom` workflow is available both as a one-line terminal command and inside the interactive chat shell. Pass `--no-color` (or set `NO_COLOR=1`) to disable ANSI styling in scripts or logs.
+Every `upcom` workflow works both as a short terminal command and inside the interactive chat shell. Pass `--no-color` (or set `NO_COLOR=1`) to disable ANSI styling in scripts or logs.
 
 ## Top-Level Commands
 
-| Command | Description |
-| --- | --- |
-| `upcom host [flags]` | Start an encrypted group host and print its Short Friendly Code |
-| `upcom join <code> [flags]` | Join a group using a Short Friendly Code and open the interactive chat shell |
-| `upcom send <peer\|all> <message>` | Send a one-shot encrypted text message |
-| `upcom file <peer\|all> <path>` | Send a local binary file in verified E2EE chunks |
-| `upcom clip <peer\|all> [text]` | Push text or the local system clipboard to remote peer(s) |
-| `upcom peers [--code C]` | List distinct active peer handles in the group |
-| `upcom inbox [--clear]` | Show (and optionally clear) persisted received messages and files |
-| `upcom code [<code>]` | Inspect the active session code or decode a provided join code |
-| `upcom doctor [<code>]` | Run local socket, clipboard, and optional remote reachability diagnostics |
-| `upcom plug [agent\|all]` | Attach the bundled skill and local MCP server to detected AI coding agents |
-| `upcom unplug [agent\|all]` | Detach `upcom` from agents without touching other MCP servers |
-| `upcom mcp` | Start the local stdio JSON-RPC 2.0 MCP server |
-| `upcom version` | Print version information |
+| Command | Everyday Example | Description |
+| --- | --- | --- |
+| `upcom host` | `upcom host --web` | Start an encrypted group host and print its join code |
+| `upcom join <CODE>` | `upcom join 461B-78A9-...` | Join a group and open the interactive chat shell |
+| `upcom send <peer\|all> <msg>` | `upcom send studio-mac "done"` | Send a one-shot encrypted text message |
+| `upcom file <peer\|all> <path>` | `upcom file studio-mac ./app.bin` | Send a binary file in [SHA-256](https://en.wikipedia.org/wiki/SHA-2) verified encrypted chunks |
+| `upcom clip <peer\|all> [text]` | `upcom clip studio-mac` | Push text or your local clipboard to remote peer(s) |
+| `upcom peers` | `upcom peers` | List distinct active peer handles in the group |
+| `upcom inbox` | `upcom inbox --clear` | Show (and optionally clear) received messages and files |
+| `upcom code [CODE]` | `upcom code` | Inspect the active session code or decode a provided join code |
+| `upcom doctor [CODE]` | `upcom doctor` | Run socket, clipboard, and optional remote reachability diagnostics |
+| `upcom plug [agent\|all]` | `upcom plug` | Attach the bundled skill and MCP server to detected AI coding agents |
+| `upcom unplug [agent\|all]` | `upcom unplug claude` | Detach `upcom` from agents without touching other MCP servers |
+| `upcom mcp` | `upcom mcp` | Start the local stdio [JSON-RPC 2.0](https://en.wikipedia.org/wiki/JSON-RPC) MCP server |
+| `upcom version` | `upcom version` | Print version information |
 
-## Host Flags
+## Host Options
 
-```bash
-upcom host \
-  --name studio-mac \
-  --bind 0.0.0.0 \
-  --ip 192.168.1.42 \
-  --port 0 \
-  --pass optional-extra-secret \
-  --web \
-  --web-port 0 \
-  --chat
-```
+Most users only need `upcom host`, `upcom host --chat`, or `upcom host --web`. Add extra flags only when you need custom binding, fixed ports, or an extra passphrase.
 
-- `--name <handle>`: Peer handle advertised for the host (default: system hostname).
-- `--bind <ip>`: Local interface address to bind (default: `0.0.0.0`).
-- `--ip <ip>`: Explicit IPv4 address encoded inside the join code (useful for Tailscale, WireGuard, or router WAN forwarding).
-- `--port <port>`: TCP port to listen on (`0` picks a free port automatically).
-- `--pass <secret>`: Mixes an optional shared passphrase into the master room key.
-- `--web`: Enables the `uplift`-powered mobile web bridge on a free port.
-- `--web-port <port>`: Enables the mobile web bridge on a specific port.
-- `--chat`: Opens the interactive chat shell directly on the host terminal.
+| Flag | Default | Purpose |
+| --- | --- | --- |
+| `--web` | off | Enable the `uplift`-powered mobile web UI on a free port |
+| `--web-port <port>` | `0` (auto) | Enable the mobile web UI on a specific TCP port |
+| `--chat` | off | Open the interactive chat shell directly on the host terminal |
+| `--name <handle>` | system hostname | Peer handle advertised for the host |
+| `--port <port>` | `0` (auto) | TCP and UDP port to listen on |
+| `--ip <ipv4>` | auto LAN IPv4 | IPv4 address encoded inside the join code (for VPN or router WAN forwarding) |
+| `--bind <ipv4>` | `0.0.0.0` | Local interface address to bind |
+| `--pass <secret>` | none | Mix an optional shared passphrase into the master room key |
 
-## Join Flags
+Example with custom VPN IP and passphrase:
 
 ```bash
-upcom join 4650-YW2D-0ATQ-D8N1-V6FF-A1R --name linux-box --pass optional-extra-secret --timeout 2500
+upcom host --ip 100.64.0.1 --port 41234 --pass my-secret --web --chat
 ```
 
-- `--name <handle>`: Requested peer handle (automatically disambiguated if already taken).
-- `--pass <secret>`: Shared passphrase if the host enabled `--pass`.
-- `--timeout <ms>`: Bounded connection and handshake timeout in milliseconds (default `2500`).
+## Join and One-Shot Transfer Options
 
-## Interactive Chat Shell Slash Commands
+| Flag | Default | Purpose |
+| --- | --- | --- |
+| `--name <handle>` | system hostname | Requested peer handle (automatically disambiguated if taken) |
+| `--pass <secret>` | none | Shared passphrase if the host enabled `--pass` |
+| `--code <CODE>` | saved session | Explicit join code for `send`, `file`, `clip`, or `peers` |
+| `--timeout <ms>` | `2500` | Bounded connection and handshake timeout in milliseconds (`join`, `doctor`) |
 
-When running `upcom host --chat` or `upcom join <code>`, type plain text to broadcast to all peers or use any command below:
+## Interactive Chat Shell Commands
+
+Inside `upcom host --chat` or `upcom join <CODE>`, type plain text to broadcast to everyone or use any slash command below:
 
 | Input | Action |
 | --- | --- |
@@ -63,8 +60,8 @@ When running `upcom host --chat` or `upcom join <code>`, type plain text to broa
 | `@<peer> <text>` | Send a direct encrypted message to `<peer>` |
 | `/to <peer> <text>` | Explicit form of direct messaging to `<peer>` |
 | `/peers` | Display all active peer handles in the group |
-| `/send <path> [@peer]` | Transfer a local file in verified binary-safe chunks |
-| `/clip [text] [@peer]` | Push text or the local system clipboard to `<peer>` or all peers |
+| `/send <path> [@peer]` | Transfer a local binary file in verified encrypted chunks |
+| `/clip [text] [@peer]` | Push inline text or your system clipboard to `<peer>` or all peers |
 | `/code` | Display the current join code (and mobile web URL when `--web` is active) |
 | `/doctor` | Run local IP and clipboard diagnostics |
 | `/clear` | Clear the terminal screen |

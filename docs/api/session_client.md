@@ -42,11 +42,11 @@ Initializes a disconnected GroupClient.
 func connect(codeStr: str, peerName: str, passphrase: str, timeoutMs: int) -> bool
 ```
 
-Connects to a group host using a Short Friendly Code and registers the socket on an `asyncio` loop.
+Connects to a group host using a join code and registers the socket on an `asyncio` loop.
 
 | Parameter | Description |
 | --- | --- |
-| `codeStr` | Short Friendly Code issued by the host. |
+| `codeStr` | join code issued by the host. |
 | `peerName` | Desired peer handle. |
 | `passphrase` | Optional shared passphrase. |
 | `timeoutMs` | Connection timeout in milliseconds. |

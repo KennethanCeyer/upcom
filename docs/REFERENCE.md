@@ -520,6 +520,78 @@ Source: `src/cli/shell.up`
 
 Minimalist interactive chat and transfer shell for hosted or joined upcom groups.
 
+## Classes
+
+### `ShellPrompt`
+
+```up
+class ShellPrompt
+```
+
+Minimalist raw-mode line editor that redraws cleanly around incoming chat messages.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `prompt` | `prompt: str` |
+| `buf` | `buf: str` |
+| `histIdx` | `histIdx: int` |
+| `shown` | `shown: bool` |
+
+#### `init`
+
+```up
+func init(prompt: str)
+```
+
+Creates a prompt editor with the given prefix string.
+
+| Parameter | Description |
+| --- | --- |
+| `prompt` | Rendered prompt prefix. |
+
+#### `redraw`
+
+```up
+func redraw()
+```
+
+Redraws the current prompt and edit buffer on the active line.
+
+#### `suspend`
+
+```up
+func suspend()
+```
+
+Clears the prompt line before printing asynchronous incoming messages.
+
+#### `feedKey`
+
+```up
+func feedKey(k: int) -> str
+```
+
+Applies one key code from `term.readKey()`.
+Returns `"line"` when Enter is pressed, `"eof"` on Ctrl+D/Ctrl+C/EOF, or `""` otherwise.
+
+| Parameter | Description |
+| --- | --- |
+| `k` | Key code returned by `term.readKey()`. |
+
+**Returns:** Event tag (`"line"`, `"eof"`, or `""`).
+
+#### `takeLine`
+
+```up
+func takeLine() -> str
+```
+
+Takes the completed buffer and resets it for the next line.
+
+**Returns:** Completed input string.
+
 ## Functions
 
 ### `shellSplit`
@@ -579,7 +651,7 @@ Processes one chat line while acting as a joined client; returns `-1` to quit, `
 ### `shellFlushHostInbox`
 
 ```up
-func shellFlushHostInbox(hub: GroupHub)
+func shellFlushHostInbox(hub: GroupHub, ed: ShellPrompt)
 ```
 
 Prints any buffered host inbox items and clears them.
@@ -587,11 +659,12 @@ Prints any buffered host inbox items and clears them.
 | Parameter | Description |
 | --- | --- |
 | `hub` | Active GroupHub. |
+| `ed` | Optional active prompt editor to suspend and redraw around output. |
 
 ### `shellFlushClientInbox`
 
 ```up
-func shellFlushClientInbox(client: GroupClient)
+func shellFlushClientInbox(client: GroupClient, ed: ShellPrompt)
 ```
 
 Prints any buffered client inbox items and clears them.
@@ -599,6 +672,7 @@ Prints any buffered client inbox items and clears them.
 | Parameter | Description |
 | --- | --- |
 | `client` | Active GroupClient. |
+| `ed` | Active prompt editor to suspend and redraw around output. |
 
 ### `shellRunHost`
 
@@ -762,7 +836,7 @@ Formats a compact chat or event message line.
 
 Source: `src/core/code.up`
 
-Zero-server Short Friendly Code codec encoding IPv4 endpoint, port, flags, 80-bit CSPRNG room secret, and CRC-8 checksum in Crockford Base32.
+Zero-server join code codec encoding IPv4 endpoint, port, flags, 80-bit CSPRNG room secret, and CRC-8 checksum in Crockford Base32.
 
 ## Classes
 
@@ -772,7 +846,7 @@ Zero-server Short Friendly Code codec encoding IPv4 endpoint, port, flags, 80-bi
 class JoinCode
 ```
 
-Decoded peer endpoint and room secret parsed from a Short Friendly Code.
+Decoded peer endpoint and room secret parsed from a join code.
 
 #### Fields
 
@@ -824,7 +898,7 @@ Parses a dotted IPv4 address into four integer octets, or empty list if invalid.
 
 | Parameter | Description |
 | --- | --- |
-| `ip` | Dotted IPv4 string such as `192.168.1.24`. |
+| `ip` | Dotted IPv4 string such as `192.168.0.10`. |
 
 **Returns:** Four octets `[a, b, c, d]` or empty list on parse error.
 
@@ -932,7 +1006,7 @@ Decodes a hyphenated or spaced Crockford Base32 string into raw bytes.
 func codeEncode(host: str, port: int, secretHex: str, webEnabled: bool, wanHint: bool, hasPassphrase: bool) -> str
 ```
 
-Encodes an IPv4 host, port, flags, and 10-byte (80-bit) secret hex into a zero-server Short Friendly Code.
+Encodes an IPv4 host, port, flags, and 10-byte (80-bit) secret hex into a zero-server join code.
 
 | Parameter | Description |
 | --- | --- |
@@ -951,11 +1025,11 @@ Encodes an IPv4 host, port, flags, and 10-byte (80-bit) secret hex into a zero-s
 func codeDecode(codeStr: str) -> JoinCode
 ```
 
-Decodes and validates a Short Friendly Code into a JoinCode structure.
+Decodes and validates a join code into a JoinCode structure.
 
 | Parameter | Description |
 | --- | --- |
-| `codeStr` | User-entered friendly code (case-insensitive, spaces/hyphens ignored). |
+| `codeStr` | User-entered join code (case-insensitive, spaces/hyphens ignored). |
 
 **Returns:** Decoded JoinCode with `valid=true` or descriptive `err`.
 
@@ -1147,7 +1221,7 @@ Derives the master pre-shared room key from the 80-bit code secret and optional 
 
 | Parameter | Description |
 | --- | --- |
-| `secretHex` | 20-char hex room secret from the friendly code. |
+| `secretHex` | 20-char hex room secret from the join code. |
 | `passphrase` | Optional additional shared passphrase (empty if unused). |
 
 **Returns:** 64-char hex master room key.
@@ -1663,7 +1737,7 @@ Runs a fast local and optional remote reachability diagnostic check.
 
 | Parameter | Description |
 | --- | --- |
-| `optionalCode` | Optional Short Friendly Code to probe for TCP reachability. |
+| `optionalCode` | Optional join code to probe for TCP reachability. |
 | `timeoutMs` | Probe timeout in milliseconds. |
 
 **Returns:** Populated DoctorReport.
@@ -1714,11 +1788,11 @@ Initializes a disconnected GroupClient.
 func connect(codeStr: str, peerName: str, passphrase: str, timeoutMs: int) -> bool
 ```
 
-Connects to a group host using a Short Friendly Code and registers the socket on an `asyncio` loop.
+Connects to a group host using a join code and registers the socket on an `asyncio` loop.
 
 | Parameter | Description |
 | --- | --- |
-| `codeStr` | Short Friendly Code issued by the host. |
+| `codeStr` | join code issued by the host. |
 | `peerName` | Desired peer handle. |
 | `passphrase` | Optional shared passphrase. |
 | `timeoutMs` | Connection timeout in milliseconds. |
@@ -1902,7 +1976,7 @@ Constructs a GroupHub before binding sockets.
 | --- | --- |
 | `hostName` | Display handle for the host peer. |
 | `bindHost` | Local bind address (`"0.0.0.0"` or `"127.0.0.1"`). |
-| `advertisedHost` | IPv4 encoded inside the Short Friendly Code. |
+| `advertisedHost` | IPv4 encoded inside the join code. |
 | `port` | Requested TCP port (0 picks a free ephemeral port). |
 | `passphrase` | Optional extra passphrase. |
 | `webEnabled` | True to start the uplift Mobile Web Bridge. |
@@ -2433,11 +2507,11 @@ Reads a single bounded handshake line from a raw socket descriptor before authen
 func peerDialCode(codeStr: str, peerName: str, passphrase: str, timeoutMs: int) -> PeerChannel
 ```
 
-Connects as a client to a host using a Short Friendly Code, performing mutual zero-leak authentication.
+Connects as a client to a host using a join code, performing mutual zero-leak authentication.
 
 | Parameter | Description |
 | --- | --- |
-| `codeStr` | Short Friendly Code issued by the host. |
+| `codeStr` | join code issued by the host. |
 | `peerName` | Desired display name for this client. |
 | `passphrase` | Optional shared passphrase. |
 | `timeoutMs` | Connection and handshake timeout in milliseconds. |

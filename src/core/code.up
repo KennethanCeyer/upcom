@@ -1,8 +1,8 @@
-##! Zero-server Short Friendly Code codec encoding IPv4 endpoint, port, flags, 80-bit CSPRNG room secret, and CRC-8 checksum in Crockford Base32.
+##! Zero-server join code codec encoding IPv4 endpoint, port, flags, 80-bit CSPRNG room secret, and CRC-8 checksum in Crockford Base32.
 
 import crypto
 
-## Decoded peer endpoint and room secret parsed from a Short Friendly Code.
+## Decoded peer endpoint and room secret parsed from a join code.
 class JoinCode {
     valid: bool
     err: str
@@ -51,7 +51,7 @@ func codeCrc8(data: list<int>) -> int {
 }
 
 ## Parses a dotted IPv4 address into four integer octets, or empty list if invalid.
-## @param ip Dotted IPv4 string such as `192.168.1.24`.
+## @param ip Dotted IPv4 string such as `192.168.0.10`.
 ## @returns Four octets `[a, b, c, d]` or empty list on parse error.
 func codeParseIpv4(ip: str) -> list<int> {
     out = list<int>()
@@ -189,7 +189,7 @@ func codeB32Decode(text: str) -> list<int> {
     return out
 }
 
-## Encodes an IPv4 host, port, flags, and 10-byte (80-bit) secret hex into a zero-server Short Friendly Code.
+## Encodes an IPv4 host, port, flags, and 10-byte (80-bit) secret hex into a zero-server join code.
 ## @param host Dotted IPv4 address.
 ## @param port TCP port in range 1..65535.
 ## @param secretHex 20-char hex string (80-bit CSPRNG secret); generated automatically if empty.
@@ -249,8 +249,8 @@ func codeEncode(host: str, port: int, secretHex: str, webEnabled: bool, wanHint:
     return codeB32EncodeGrouped(raw)
 }
 
-## Decodes and validates a Short Friendly Code into a JoinCode structure.
-## @param codeStr User-entered friendly code (case-insensitive, spaces/hyphens ignored).
+## Decodes and validates a join code into a JoinCode structure.
+## @param codeStr User-entered join code (case-insensitive, spaces/hyphens ignored).
 ## @returns Decoded JoinCode with `valid=true` or descriptive `err`.
 func codeDecode(codeStr: str) -> JoinCode {
     jc = JoinCode()

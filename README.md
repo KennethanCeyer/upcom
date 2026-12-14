@@ -1,10 +1,13 @@
 <p align="center">
-  <img src="./docs/assets/logo_dark.svg#gh-dark-mode-only" width="440" alt="upcom logo" />
-  <img src="./docs/assets/logo_light.svg#gh-light-mode-only" width="440" alt="upcom logo" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/logo_dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/logo_light.svg">
+    <img src="./docs/assets/logo_light.svg" alt="upcom logo" width="380">
+  </picture>
 </p>
 
 <p align="center">
-  End-to-end encrypted, zero-server peer messaging, binary file transfer, clipboard sync, mobile web bridge, and MCP agent communication written in <a href="https://github.com/KennethanCeyer/up">up</a>.
+  Direct, end-to-end encrypted messaging, binary file transfer, clipboard sync, mobile web access, and MCP agent communication with no central server, built with <a href="https://github.com/KennethanCeyer/up">up</a>.
 </p>
 
 <p align="center">
@@ -14,148 +17,304 @@
   <a href="https://github.com/KennethanCeyer/up"><img src="https://img.shields.io/badge/built%20with-up-555555?style=flat&labelColor=222222" alt="Built with up" /></a>
 </p>
 
-`upcom` connects computers, mobile browsers, and AI coding agents directly over a free TCP and UDP port without routing data through a central relay server. One machine starts a group and prints a Short Friendly Code that encodes its IPv4 address, port, flags, 80-bit room secret, and [CRC-8](https://en.wikipedia.org/wiki/Cyclic_redundancy_check) checksum. Any peer that joins with that code receives a distinct handle so humans and AI agents can send targeted messages, transfer binary files with [SHA-256](https://en.wikipedia.org/wiki/SHA-2) verification, and push clipboard contents across machines.
+`upcom` links computers, phones, and AI coding agents directly over a free [TCP](https://en.wikipedia.org/wiki/Transmission_Control_Protocol) and [UDP](https://en.wikipedia.org/wiki/User_Datagram_Protocol) port using a single join code. Each join code packs the host IPv4 address, port, feature flags, an 80-bit [CSPRNG](https://en.wikipedia.org/wiki/Cryptographically_secure_pseudorandom_number_generator) room secret, and a [CRC-8](https://en.wikipedia.org/wiki/Cyclic_redundancy_check) checksum in [Crockford Base32](https://en.wikipedia.org/wiki/Base32#Crockford%27s_Base32), so peers connect straight to each other without accounts or relay servers.
 
-![upcom demo](./docs/assets/demo_dark.svg#gh-dark-mode-only)
-![upcom demo](./docs/assets/demo_light.svg#gh-light-mode-only)
+Every participant in the group gets a distinct peer handle so you or an AI agent can address one machine (`@studio-mac`) or broadcast to everyone (`all`).
 
-## Installation
+![upcom quick start demo](./docs/assets/demo_dark.svg#gh-dark-mode-only)
+![upcom quick start demo](./docs/assets/demo_light.svg#gh-light-mode-only)
 
-Install `upcom` with one command, or attach it directly to your AI coding agents as a local MCP server and skill.
+## Quick Start
 
-### 1. Build and Install the Binary
+Most sessions take three short commands with zero extra flags.
 
-Install `upcom` in one command with `curl` or `wget`. The installer fetches `KennethanCeyer/upcom` and its sibling [`uplift`](https://github.com/KennethanCeyer/uplift) dependency, compiles an optimized binary with [`up`](https://github.com/KennethanCeyer/up), and installs it to `~/.local/bin/upcom`.
+### 1. Install
+
+Build and install `upcom` to `~/.local/bin/upcom` (requires the `up` compiler):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | sh
+./install.sh
 ```
 
-With `wget`:
+Or build manually from source:
 
 ```bash
-wget -qO- https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | sh
-```
-
-To choose a custom install directory or pin a release tag, set `UPCOM_INSTALL_DIR` or `UPCOM_REF` (for example `curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | UPCOM_REF=v0.1.0 sh`).
-
-You can also clone `uplift` and `upcom` side by side and compile from source manually:
-
-```bash
-git clone https://github.com/KennethanCeyer/uplift.git
-git clone https://github.com/KennethanCeyer/upcom.git
-cd upcom
 up build -O2 -o ~/.local/bin/upcom src/main.up
 ```
 
-Once the binary is installed, verify local TCP binding, UDP probing, local IPv4 detection, and clipboard availability.
+### 2. Start a Group on Computer A
+
+Run `upcom host` on your first computer. It picks a free port automatically and prints a join code.
 
 ```bash
-upcom doctor
+upcom host
 ```
 
-### 2. Attach to AI Coding Agents
+```text
+upcom host  studio-mac ready
+────────────────────────────────────────────────────
+  code        461B-78A9-3T9P-8A75-GGSZ-B2G
+  join        upcom join 461B-78A9-3T9P-8A75-GGSZ-B2G
+```
 
-Register the bundled `upcom` skill and local `upcom mcp` [MCP](https://github.com/modelcontextprotocol/modelcontextprotocol) server across every detected agent ([Claude Code](https://github.com/anthropics/claude-code), Antigravity/[Gemini CLI](https://github.com/google-gemini/gemini-cli), [Codex CLI](https://github.com/openai/codex), [Cursor](https://cursor.com/), [GitHub Copilot](https://github.com/features/copilot), and [OpenCode](https://github.com/anomalyco/opencode)) without overwriting existing MCP servers.
+Want to connect a phone browser as well? Add `--web`:
+
+```bash
+upcom host --web
+```
+
+### 3. Join from Computer B
+
+Paste the join command on your second machine. Join codes are case-insensitive and ignore spaces and hyphens.
+
+```bash
+upcom join 461B-78A9-3T9P-8A75-GGSZ-B2G
+```
+
+That drops you straight into the interactive terminal shell. If you prefer quick one-line commands from another terminal tab, `upcom` remembers your active session automatically:
+
+```bash
+upcom send studio-mac "Build green. Ready to deploy."
+upcom file studio-mac ./release-notes.txt
+upcom clip studio-mac
+upcom peers
+upcom inbox
+```
+
+## Interactive Chat, Files, and Clipboard
+
+Inside the interactive shell (`upcom join <CODE>` or `upcom host --chat`), type plain text to message the group, `@handle` to target one peer, `/send` for binary-safe file transfer verified with [SHA-256](https://en.wikipedia.org/wiki/SHA-2), or `/clip` to push text straight into the remote clipboard.
+
+![upcom interactive chat demo](./docs/assets/demo_chat_dark.svg#gh-dark-mode-only)
+![upcom interactive chat demo](./docs/assets/demo_chat_light.svg#gh-light-mode-only)
+
+Received files are saved to `~/.upcom/received/`. Received clipboard items are written directly to the local clipboard (`pbcopy` on macOS, `clip.exe` on Windows and WSL, `wl-copy` or `xclip`/`xsel` on Linux, and [ANSI OSC 52](https://en.wikipedia.org/wiki/ANSI_escape_code) over SSH).
+
+## Connecting AI Coding Agents Over MCP
+
+`upcom` ships with a local stdio [JSON-RPC 2.0](https://en.wikipedia.org/wiki/JSON-RPC) MCP server (`upcom mcp`), a bundled skill (`skills/upcom/SKILL.md`), and plugin manifests (`plugins/`). Register it across all detected local agents (Claude Code, Antigravity/Gemini, Codex CLI, Cursor, GitHub Copilot, and OpenCode) with one command:
 
 ```bash
 upcom plug
 ```
 
-To target a single agent or detach later, pass the agent identifier.
+![upcom MCP and agent plug demo](./docs/assets/demo_agent_dark.svg#gh-dark-mode-only)
+![upcom MCP and agent plug demo](./docs/assets/demo_agent_light.svg#gh-light-mode-only)
+
+Once attached, an agent on Computer A can start a group (`upcom_host`) and wait reactively on [epoll](https://en.wikipedia.org/wiki/Epoll) (`upcom_wait`) while an agent on Computer B joins (`upcom_join`), exchanges messages (`upcom_send`), and transfers artifacts (`upcom_send_file`). Existing entries in your agent configuration files are preserved untouched. Run `upcom unplug` to detach at any time.
+
+## Firewalls and Network Diagnostics
+
+Because peers connect directly without a central relay, a local firewall or strict router [NAT](https://en.wikipedia.org/wiki/Network_address_translation) can block inbound connections. When that happens, `upcom` times out cleanly and prints three concise recovery steps tailored to your operating system.
+
+![upcom firewall fallback demo](./docs/assets/demo_fallback_dark.svg#gh-dark-mode-only)
+![upcom firewall fallback demo](./docs/assets/demo_fallback_light.svg#gh-light-mode-only)
+
+Run `upcom doctor` on the host or `upcom doctor <CODE>` from a joining computer to diagnose socket binding, clipboard availability, and reachability. Detailed recipes for Linux, macOS, Windows, WSL2, Tailscale, WireGuard, and [SSH tunneling](https://en.wikipedia.org/wiki/Tunneling_protocol#Secure_Shell_tunneling) live in [docs/TROUBLESHOOTING.md](./docs/TROUBLESHOOTING.md).
+
+## Use Cases
+
+Expand any workflow below to see exact commands for common setups.
+
+<details>
+<summary><strong>1. Two computers on the same desk (macOS, Linux, Windows)</strong></summary>
+
+Start a host on Machine A and join from Machine B on the same Wi-Fi or LAN:
 
 ```bash
-upcom plug claude
-upcom unplug claude
+# Machine A
+upcom host --chat
+
+# Machine B
+upcom join <CODE>
 ```
 
-See the [Agent and MCP Guide](./docs/AGENTS.md) for manual plugin manifests and all ten MCP tools.
-
-## Hosting and Joining a Group
-
-Start a group on any machine. `upcom` opens a free TCP port, binds an authenticated UDP probe socket, and prints a Short Friendly Code.
-
-```bash
-upcom host --name studio-mac --chat
-```
-
-On another computer, join the group with the printed code.
-
-```bash
-upcom join 4650-YW2D-0ATQ-D8N1-V6FF-A1R --name linux-box
-```
-
-Each joining machine receives a distinct handle (duplicate names are automatically disambiguated as `linux-box-2`, `linux-box-3`, and so on). Inside the interactive chat shell, type plain text to broadcast to everyone or target one peer directly.
+From Machine B, push a build artifact or copy a command straight to Machine A's clipboard:
 
 ```text
-@linux-box run the integration suite on branch main
-/send ./build/report.pdf @linux-box
-/clip @linux-box
-/peers
-/doctor
-/quit
+/send ./dist/app.tar.gz @studio-mac
+/clip @studio-mac
 ```
 
-If you prefer non-interactive one-line commands for scripts or quick transfers, send messages, files, or clipboard contents directly from the terminal.
+</details>
+
+<details>
+<summary><strong>2. Phone-to-desktop transfer from iOS or Android with no app install</strong></summary>
+
+Enable the built-in [`uplift`](https://github.com/KennethanCeyer/uplift)-powered mobile web bridge on the host:
 
 ```bash
-upcom send linux-box "tests passed, ready to deploy"
-upcom file linux-box ./dist/archive.tar.gz
-upcom clip linux-box
-upcom peers
-upcom inbox
+upcom host --web
 ```
 
-Every one-shot command reuses the last active session code stored under `~/.upcom/session.json`, or you can override it explicitly with `--code <code>`.
+`upcom` prints a local address such as `http://192.168.0.10:43993/#code=...`. Open it in Safari or Chrome on the same Wi-Fi or VPN network. Tap a peer pill (`@all`, `@studio-mac`, `@laptop`) to send text, upload photos or files from your phone, download received files, or copy clipboard snippets with one tap. Because the join code lives inside the [URL fragment](https://en.wikipedia.org/wiki/URI_fragment) (`#code=...`), browsers never transmit it in HTTP request paths or server logs.
 
-## Accessing from iOS and Android
+</details>
 
-Enable the built-in mobile web bridge when hosting so phones and tablets can join over any browser without installing a native app.
+<details>
+<summary><strong>3. Two AI coding agents collaborating across separate machines</strong></summary>
+
+Run `upcom plug` on both machines, then prompt each agent normally:
+
+- **Agent A (macOS):** "Start an `upcom` group and wait for the Linux agent to send test logs."
+- **Agent B (Linux):** "Join `upcom` with `<CODE>`, run the test suite, and send the failing log file to `agent-mac`."
+
+Agent A calls `upcom_host` and blocks in `upcom_wait` with near-zero idle CPU. The instant Agent B calls `upcom_send` or `upcom_send_file`, Agent A wakes up, reads the payload, and replies.
+
+</details>
+
+<details>
+<summary><strong>4. Connecting across different networks via Tailscale, WireGuard, or SSH</strong></summary>
+
+With a mesh VPN such as Tailscale or WireGuard, pass your VPN IPv4 address when starting the host so the join code points straight through the encrypted tunnel:
 
 ```bash
-upcom host --name studio-mac --web
+upcom host --ip 100.64.0.1 --port 41234 --web
 ```
 
-`upcom` serves the mobile interface using [`uplift`](https://github.com/KennethanCeyer/uplift) and prints a link carrying the join code in the URL fragment (`/#code=...`). Because URL fragments are never sent in HTTP request paths, the join code stays off proxy and server access logs while pre-filling the browser login form.
+Without a VPN or router access, forward a single port over an [SSH tunnel](https://en.wikipedia.org/wiki/Tunneling_protocol#Secure_Shell_tunneling):
 
-The mobile interface adapts automatically to Light and Dark themes, supports targeting specific peers (`@all`, `@studio-mac`, `@agent-a`), uploads and downloads binary files losslessly via zero-copy [`sendfile(2)`](https://man7.org/linux/man-pages/man2/sendfile.2.html), and syncs text with the [Web Clipboard API](https://developer.mozilla.org/en-US/docs/Web/API/Clipboard_API).
+```bash
+# On remote host
+upcom host --bind 127.0.0.1 --ip 127.0.0.1 --port 41234
 
-## Security Model
+# On your local machine
+ssh -N -L 41234:127.0.0.1:41234 user@remote-host
+upcom join <CODE>
+```
 
-Every peer connection protects data in transit and hides protocol metadata from port scanners.
+</details>
 
-- **Client-first silent drop:** When a TCP socket connects, the host sends zero bytes until the client presents a valid [HMAC-SHA256](https://en.wikipedia.org/wiki/HMAC) knock proving possession of the room key. Scanners sending HTTP probes, SSH banners, or invalid tags receive silence and an immediate close.
-- **Per-IP rate limiting:** Repeated failed knocks trigger escalating silent lockouts per source IP address.
-- **Mutual authentication and AEAD encryption:** After verifying the client knock in [constant time](https://en.wikipedia.org/wiki/Timing_attack), the host returns a signed welcome tag. Both sides derive separate directional keys (`c2s` and `s2c`) and wrap every frame in [ChaCha20](https://en.wikipedia.org/wiki/Salsa20#ChaCha_variant) plus HMAC-SHA256 [AEAD](https://en.wikipedia.org/wiki/Authenticated_encryption) bound to a strictly monotonic sequence counter to prevent replay and tampering.
-- **Opaque web bridge endpoints:** Every `/api/*` endpoint on the optional mobile web bridge requires a constant-time verified HMAC session token and returns an opaque `404` for unauthenticated requests.
+<details>
+<summary><strong>5. Scripted one-line transfers from CI or shell pipelines</strong></summary>
 
-Read the full cryptographic and wire specification in [docs/PROTOCOL.md](./docs/PROTOCOL.md).
+Once a session is active, shell scripts can push notifications, build files, or URLs without entering the chat shell:
 
-## Security and Limitations
+```bash
+make build && upcom file studio-mac ./build/release.bin
+upcom send studio-mac "Release artifact uploaded and verified"
+```
 
-> [!WARNING]
-> **Unaudited experimental crypto and autonomous agent access.** `upcom` is built on the experimental `up` toolchain and has not undergone a formal third-party security or cryptographic audit.
+Pass `--pass <secret>` on both host and client if you want an additional passphrase mixed into the derived room key.
 
-Keep the following operational boundaries in mind when running `upcom`:
+</details>
 
-- **Transport and cryptographic scope:** While `upcom` uses ChaCha20 and HMAC-SHA256 authenticated encryption with client-first silent drop, do not rely on it alone for regulated or high-assurance secrets without an additional audited transport layer (such as WireGuard, Tailscale, or SSH tunneling).
-- **Join code confidentiality:** Anyone who possesses a room's Short Friendly Code (and optional passphrase) can join and send messages or files. Share codes only over trusted channels, use `--passphrase` on shared networks, and close sessions when finished.
-- **AI agent execution (`upcom mcp` / `upcom plug`):** Connected AI coding agents can autonomously send messages, transfer local files, and update clipboards. Agents can make mistakes or misinterpret prompts; supervise automated workflows and restrict access to sensitive files.
-- **Environment responsibility and liability:** Security depends on your host firewall, router NAT configuration, file permissions, and operational management. `upcom` is provided as-is without warranty or liability for unintended data transfer, agent errors, or network exposure.
+## Common Options
 
-## Router and Firewall Fallbacks
+Default settings cover most everyday sessions. When you need custom hostnames, fixed ports, passphrases, or VPN binding, add only the options you need:
 
-If a direct connection cannot reach the host because of a local firewall or strict router [NAT](https://en.wikipedia.org/wiki/Network_address_translation), `upcom join` fails quickly after the bounded connect timeout instead of hanging, then prints three concise fallback steps tailored to your operating system:
+| Option | Command | Default | Purpose |
+| --- | --- | --- | --- |
+| `--web` | `host` | off | Enable the `uplift`-powered mobile web UI on a free port |
+| `--chat` | `host` | off | Open the interactive chat shell directly on the host terminal |
+| `--name <handle>` | `host`, `join`, `send`, `file`, `clip` | system hostname | Set a custom peer handle in the group |
+| `--port <n>` | `host` | `0` (auto) | Bind a specific TCP and UDP port instead of choosing a free port |
+| `--ip <ipv4>` | `host` | auto LAN IPv4 | Override the IPv4 address encoded inside the join code (VPN or WAN) |
+| `--bind <ipv4>` | `host` | `0.0.0.0` | Restrict which local network interface accepts connections |
+| `--pass <secret>` | `host`, `join`, `send`, `file`, `clip` | none | Mix an extra shared passphrase into the master room key |
+| `--code <CODE>` | `send`, `file`, `clip`, `peers` | saved session | Target a specific join code instead of `~/.upcom/session.json` |
+| `--timeout <ms>` | `join`, `doctor` | `2500` | Bound connection and handshake timeout in milliseconds |
+| `--no-color` | all | auto TTY | Disable ANSI color output (also respects `NO_COLOR=1`) |
 
-1. Allow the host TCP port on the local firewall (`ufw`, macOS Firewall, or Windows `netsh`).
-2. Forward the port on the router or host on a [WireGuard](https://github.com/WireGuard) or [Tailscale](https://github.com/tailscale/tailscale) address via `upcom host --ip <vpn-ip>`.
-3. Open a single [SSH local port forward](https://en.wikipedia.org/wiki/Tunneling_protocol#Secure_Shell_tunneling) (`ssh -N -L <port>:127.0.0.1:<port> <user>@<host>`) and join `127.0.0.1`.
+See [docs/COMMANDS.md](./docs/COMMANDS.md) for the complete CLI and slash-command reference.
 
-Run `upcom doctor <code>` at any time to verify reachability and display tailored guidance. Full platform steps are listed in [docs/TROUBLESHOOTING.md](./docs/TROUBLESHOOTING.md).
+## Benchmarks
+
+> [!NOTE]
+> **Benchmark environment:** Measured locally on **AMD Ryzen 9 3900X (12-Core / 24-Thread), 31 GiB RAM, Linux 5.15 WSL2** with all binaries and scripts executed on native tmpfs (`/tmp`). Reproducible sources and the runner live in [benchmarks/run_benchmarks.py](./benchmarks/run_benchmarks.py) and [benchmarks/bench_upcom.up](./benchmarks/bench_upcom.up).
+
+`upcom` (537 KB native LLVM 18 `-O2` binary) is compared against equivalent encrypted peer-to-peer and stdio MCP servers written in **Go** (`crypto/aes` GCM), **Node.js v24** (`node:crypto` AES-256-GCM), and **Python 3.13** (`asyncio` + `hmac`).
+
+![upcom performance benchmarks](./docs/assets/bench_overview_dark.svg#gh-dark-mode-only)
+![upcom performance benchmarks](./docs/assets/bench_overview_light.svg#gh-light-mode-only)
+
+<details>
+<summary><strong>Raw benchmark numbers and methodology</strong></summary>
+
+| Stack | Cold MCP Startup (ms) | E2EE Msg Latency (us) | 256 KiB E2EE File (ms) | Peak Host RSS (MB) | Notes |
+| --- | ---: | ---: | ---: | ---: | --- |
+| **upcom** | **4.35** | **365.8** | **41.07** | **3.83** | 537 KB binary, 0.40 ms zero-banner handshake, pure-SW ChaCha20+HMAC-SHA256 + JSON envelope + SHA-256 + disk write |
+| go | 8.06 | 159.3 | 1.10 | 7.32 | AES-NI hardware GCM over raw binary frames in memory |
+| node | 54.37 | 251.8 | 2.74 | 55.72 | OpenSSL AES-NI GCM over raw binary frames in memory |
+| python | 91.08 | 257.9 | 99.90 | 22.81 | Pure stdlib `asyncio` + `hmac` in memory |
+
+- **Cold MCP startup:** Median of 20 runs spawning the MCP process, answering `initialize` over stdio, and exiting cleanly.
+- **E2EE message latency:** Average end-to-end delivery time across 300 messages (`peer A -> host -> peer B`) over loopback TCP with `TCP_NODELAY`.
+- **256 KiB binary transfer:** End-to-end encrypted 16 KiB chunked transfer plus [SHA-256](https://en.wikipedia.org/wiki/SHA-2) integrity check (`upcom` additionally hex-encodes JSON envelopes and writes the verified binary file to disk).
+- **Peak host memory:** Kernel `VmHWM` from `/proc/<pid>/status` during the full workload.
+
+</details>
+
+## Frequently Asked Questions
+
+<details>
+<summary><strong>What happens if a port scanner (Nmap, Shodan, curl) hits an open upcom port?</strong></summary>
+
+The host sends zero bytes until the connecting client proves knowledge of the room key with a valid [HMAC-SHA256](https://en.wikipedia.org/wiki/HMAC) knock frame. Unauthenticated probes for HTTP, SSH, or protocol banners receive complete silence and an immediate socket close. Repeated invalid knocks from the same IP trigger an exponential strike lockout so brute-force scanning is dropped silently.
+
+</details>
+
+<details>
+<summary><strong>The join code contains the room secret. What if someone sees it?</strong></summary>
+
+Treat a join code like a temporary password: anyone who holds it can join that active host session. For sensitive sessions or port-forwarded hosts, pass `--pass <secret>` on both host and clients so the master key requires both the join code and the out-of-band passphrase. Closing the host immediately invalidates the code because every new host generates a fresh 80-bit [CSPRNG](https://en.wikipedia.org/wiki/Cryptographically_secure_pseudorandom_number_generator) secret.
+
+</details>
+
+<details>
+<summary><strong>Why does upcom use ChaCha20 + HMAC-SHA256 instead of TLS certificates?</strong></summary>
+
+Peer-to-peer sessions on dynamic LAN IPv4 addresses cannot obtain public certificate-authority [TLS](https://en.wikipedia.org/wiki/Transport_Layer_Security) certificates without a central server or manual trust-store setup. Instead, the join code acts as an out-of-band pre-shared secret: both sides exchange fresh 128-bit random nonces, mutually verify [HMAC-SHA256](https://en.wikipedia.org/wiki/HMAC) proofs, derive separate client-to-host and host-to-client encryption and MAC keys, and seal every frame with [ChaCha20](https://en.wikipedia.org/wiki/Salsa20#ChaCha_variant) + [HMAC-SHA256](https://en.wikipedia.org/wiki/HMAC) ([AEAD](https://en.wikipedia.org/wiki/Authenticated_encryption)) bound to strictly increasing sequence counters to block snooping, tampering, and [replay attacks](https://en.wikipedia.org/wiki/Replay_attack).
+
+</details>
+
+<details>
+<summary><strong>Is the --web mobile bridge safe if the URL includes the join code?</strong></summary>
+
+The printed link puts the join code inside the [URL fragment](https://en.wikipedia.org/wiki/URI_fragment) (`/#code=...`). Browsers never include fragments in HTTP request lines or proxy logs; the page reads the fragment locally to pre-fill the connect form, authenticates over `POST /api/auth`, and attaches a constant-time HMAC session token to every `/api/*` request. Unauthenticated probes to `/api/*` receive an opaque `404` response. Because plain HTTP on untrusted Wi-Fi can still be observed on the wire, use `--web` on trusted home/office networks or over Tailscale/WireGuard.
+
+</details>
+
+<details>
+<summary><strong>Why does upcom start so fast and use under 4 MB of RAM?</strong></summary>
+
+`upcom` is written in `up` and compiled ahead of time to a 537 KB native LLVM 18 executable with scope-based memory reclamation and no garbage collector or scripting runtime. The mobile web bridge dogfoods `uplift` with kernel [sendfile](https://en.wikipedia.org/wiki/Zero-copy) for file downloads, keeping peak host memory under 4 MB even while serving peers.
+
+</details>
+
+<details>
+<summary><strong>Why is 256 KiB binary transfer slower than raw Go or Node.js AES-GCM in the benchmark?</strong></summary>
+
+The Go and Node.js baselines use CPU [AES-NI](https://en.wikipedia.org/wiki/AES_instruction_set) hardware instructions on raw binary frames in memory. `upcom` runs portable software [ChaCha20](https://en.wikipedia.org/wiki/Salsa20#ChaCha_variant) + [HMAC-SHA256](https://en.wikipedia.org/wiki/HMAC), wraps chunks in hex-encoded JSON envelopes (so arbitrary `0x00` bytes never truncate strings), verifies [SHA-256](https://en.wikipedia.org/wiki/SHA-2), and persists the reassembled binary file to disk. That delivers roughly 6.2 MiB/s end-to-end, which transfers typical build logs, screenshots, and binaries in milliseconds while keeping the protocol simple and portable across OSes.
+
+</details>
+
+<details>
+<summary><strong>How much CPU does an AI agent consume while waiting for messages?</strong></summary>
+
+Near zero. `upcom_wait` blocks inside the Linux [epoll](https://en.wikipedia.org/wiki/Epoll) event loop (`asyncio.loopWait`) rather than polling in a sleep loop. The waiting process sleeps in the kernel until encrypted bytes arrive on the socket and wakes within a fraction of a millisecond.
+
+</details>
+
+<details>
+<summary><strong>Can upcom connect across different home routers without a central server?</strong></summary>
+
+Yes, in three ways: bind `--ip` to your Tailscale or WireGuard IPv4 address (zero router setup), forward one TCP/UDP port on your router and pass `--ip <wan-ip>`, or open a one-line [SSH tunnel](https://en.wikipedia.org/wiki/Tunneling_protocol#Secure_Shell_tunneling) (`ssh -N -L <port>:127.0.0.1:<port> user@host`). See [docs/TROUBLESHOOTING.md](./docs/TROUBLESHOOTING.md) for copy-pasteable commands per OS.
+
+</details>
+
+## Documentation
+
+| Guide | What You Will Learn |
+| --- | --- |
+| [Step-by-Step User Guide](./docs/GUIDE.md) | Everyday walkthroughs for multi-PC transfer, phone access, remote VPNs, and agent teams |
+| [Command Reference](./docs/COMMANDS.md) | Every CLI command, flag, and interactive chat slash command with examples |
+| [Agent and MCP Guide](./docs/AGENTS.md) | Attaching Claude Code, Gemini, Codex, Cursor, Copilot, and OpenCode plus all ten MCP tools |
+| [Troubleshooting and Firewalls](./docs/TROUBLESHOOTING.md) | Fixes for Linux, macOS, Windows, WSL2, routers, clipboards, and mobile browsers |
+| [Protocol and Security Spec](./docs/PROTOCOL.md) | Join code bit layout, zero-banner knock, AEAD framing, anti-replay, and file verification |
+| [API Reference](./docs/REFERENCE.md) | Generated module and function documentation from `up doc` |
 
 ## Quality Gates and Cross-Platform Builds
-
-Run tests with line coverage, static linting, reference documentation checks, and Windows [PE32+](https://en.wikipedia.org/wiki/Portable_Executable) cross-compilation directly through `up`.
 
 ```bash
 up test --coverage tests/
@@ -163,17 +322,6 @@ up lint src/ tests/
 up doc src/ -o docs/api --single docs/REFERENCE.md --check --min-coverage 95
 up build -O2 --target x86_64-windows-gnu -o dist/upcom.exe src/main.up
 ```
-
-## Documentation
-
-| Document | Contents |
-| --- | --- |
-| [User and Architecture Guide](./docs/GUIDE.md) | Layered architecture, event-driven `asyncio` loop, and cross-platform design |
-| [Protocol and Security Spec](./docs/PROTOCOL.md) | Short Friendly Code bit layout, zero-banner knock, E2EE AEAD, and file integrity |
-| [Command Reference](./docs/COMMANDS.md) | Complete CLI flags and interactive chat slash commands |
-| [Agent and MCP Guide](./docs/AGENTS.md) | All ten MCP tools, bundled skill, and multi-agent plugin integration |
-| [Troubleshooting and Firewalls](./docs/TROUBLESHOOTING.md) | NAT, router, Windows/macOS/Linux firewall rules, and mobile setup |
-| [API Reference](./docs/REFERENCE.md) | Auto-generated module and symbol reference from `up doc` |
 
 ## License
 

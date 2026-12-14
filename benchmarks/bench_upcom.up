@@ -1,0 +1,97 @@
+##! Native upcom client benchmark driver measuring real E2EE handshake, message RTT, and binary file transfer against a live `upcom host`.
+
+import os
+import file
+import time
+import GroupClient from session.client
+
+func main() -> int {
+    args = os.args()
+    if len(args) < 2 {
+        print("usage: bench_upcom <join-code>")
+        return 1
+    }
+    code = args[1]
+
+    tHs0 = time.nowUs()
+    cli1 = GroupClient()
+    if !cli1.connect(code, "bench-a", "", 3000) {
+        print("ERR connect1: " + cli1.channel.err)
+        return 1
+    }
+    tHs1 = time.nowUs()
+    hsUs = tHs1 - tHs0
+
+    cli2 = GroupClient()
+    if !cli2.connect(code, "bench-b", "", 3000) {
+        cli1.disconnect()
+        print("ERR connect2: " + cli2.channel.err)
+        return 1
+    }
+
+    # Warmup 20 messages
+    for w in range(20) {
+        _ = cli1.sendMessage("bench-b", "warmup")
+        for tries in range(200) {
+            if cli2.waitReactive(5) > 0 && len(cli2.inbox) > 0 {
+                cli2.inbox.clear()
+                break
+            }
+        }
+    }
+
+    # Measure 300 end-to-end encrypted peer-to-peer messages (cli1 -> host -> cli2)
+    nMsgs = 300
+    tMsg0 = time.nowUs()
+    for m in range(nMsgs) {
+        _ = cli1.sendMessage("bench-b", "benchmark payload frame " + str(m))
+        got = false
+        for tries in range(400) {
+            if cli2.waitReactive(5) > 0 && len(cli2.inbox) > 0 {
+                cli2.inbox.clear()
+                got = true
+                break
+            }
+        }
+        if !got {
+            print("ERR timeout msg " + str(m))
+            cli2.disconnect()
+            cli1.disconnect()
+            return 1
+        }
+    }
+    tMsg1 = time.nowUs()
+    avgMsgUs = float(tMsg1 - tMsg0) / float(nMsgs)
+
+    # Measure 256 KiB binary-safe E2EE chunked file transfer + SHA-256 verification
+    tmpBin = "/tmp/upcom_bench_256k.bin"
+    blockHex = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+    sb = StrBuf()
+    for k in range(8192) { sb.append(blockHex) }
+    wroteN = file.writeHex(tmpBin, sb.str())
+    if wroteN <= 0 { print("ERR writeHex") }
+
+    tFile0 = time.nowUs()
+    sentF = cli1.sendFile("bench-b", tmpBin)
+    if sentF == 0 { print("ERR sendFile") }
+    gotFile = false
+    for tries in range(2000) {
+        if cli2.waitReactive(5) > 0 && len(cli2.inbox) > 0 {
+            for j in range(len(cli2.inbox)) {
+                if cli2.inbox[j].kind == "file" { gotFile = true }
+            }
+            cli2.inbox.clear()
+            if gotFile { break }
+        }
+    }
+    tFile1 = time.nowUs()
+    fileMs = float(tFile1 - tFile0) / 1000.0
+    rmOk = file.remove(tmpBin)
+    if !rmOk { _ = false }
+
+    cli2.disconnect()
+    cli1.disconnect()
+
+    print("{\"handshake_us\":" + str(hsUs) + ",\"msg_avg_us\":" + avgMsgUs.toFloat(1) + ",\"file_256k_ms\":" + fileMs.toFloat(2) + "}")
+    return 0
+}

@@ -1,5 +1,6 @@
 ##! Minimalist interactive chat and transfer shell for hosted or joined upcom groups.
 
+import io
 import term
 import time
 import crypto
@@ -272,10 +273,118 @@ func shellExecClientLine(client: GroupClient, raw: str) -> int {
     return 0
 }
 
+## Minimalist raw-mode line editor that redraws cleanly around incoming chat messages.
+class ShellPrompt {
+    prompt: str
+    buf: str
+    histIdx: int
+    shown: bool
+
+    ## Creates a prompt editor with the given prefix string.
+    ## @param prompt Rendered prompt prefix.
+    func init(prompt: str) -> nil {
+        this.prompt = prompt
+        this.buf = ""
+        this.histIdx = -1
+        this.shown = false
+    }
+
+    ## Redraws the current prompt and edit buffer on the active line.
+    func redraw() -> nil {
+        io.print("\r\x1b[2K" + this.prompt + this.buf)
+        this.shown = true
+    }
+
+    ## Clears the prompt line before printing asynchronous incoming messages.
+    func suspend() -> nil {
+        if this.shown {
+            io.print("\r\x1b[2K")
+            this.shown = false
+        }
+    }
+
+    ## Applies one key code from `term.readKey()`.
+    ## Returns `"line"` when Enter is pressed, `"eof"` on Ctrl+D/Ctrl+C/EOF, or `""` otherwise.
+    ## @param k Key code returned by `term.readKey()`.
+    ## @returns Event tag (`"line"`, `"eof"`, or `""`).
+    func feedKey(k: int) -> str {
+        if k < 0 || k == 3 {
+            this.suspend()
+            return "eof"
+        }
+        if k == 4 && this.buf == "" {
+            this.suspend()
+            return "eof"
+        }
+        if k == 13 || k == 10 {
+            io.print("\n")
+            this.shown = false
+            this.histIdx = -1
+            return "line"
+        }
+        if k == 127 || k == 8 {
+            if len(this.buf) > 0 {
+                this.buf = this.buf.slice(0, len(this.buf) - 1)
+                this.redraw()
+            }
+            return ""
+        }
+        if k == 21 {
+            this.buf = ""
+            this.redraw()
+            return ""
+        }
+        if k == 1001 {
+            hlen = term.historyLen()
+            if hlen > 0 {
+                if this.histIdx < 0 {
+                    this.histIdx = hlen - 1
+                } else if this.histIdx > 0 {
+                    this.histIdx -= 1
+                }
+                this.buf = term.historyGet(this.histIdx)
+                this.redraw()
+            }
+            return ""
+        }
+        if k == 1002 {
+            hlen = term.historyLen()
+            if this.histIdx >= 0 {
+                if this.histIdx + 1 < hlen {
+                    this.histIdx += 1
+                    this.buf = term.historyGet(this.histIdx)
+                } else {
+                    this.histIdx = -1
+                    this.buf = ""
+                }
+                this.redraw()
+            }
+            return ""
+        }
+        if k >= 32 && k < 256 {
+            sb = StrBuf()
+            sb.appendByte(byte(k))
+            this.buf += sb.str()
+            this.redraw()
+        }
+        return ""
+    }
+
+    ## Takes the completed buffer and resets it for the next line.
+    ## @returns Completed input string.
+    func takeLine() -> str {
+        out = this.buf.slice(0, len(this.buf))
+        this.buf = ""
+        return out
+    }
+}
+
 ## Prints any buffered host inbox items and clears them.
 ## @param hub Active GroupHub.
-func shellFlushHostInbox(hub: GroupHub) -> nil {
+## @param ed Optional active prompt editor to suspend and redraw around output.
+func shellFlushHostInbox(hub: GroupHub, ed: ShellPrompt) -> nil {
     if len(hub.hostInbox) == 0 { return }
+    ed.suspend()
     for i in range(len(hub.hostInbox)) {
         m = hub.hostInbox[i]
         if m.kind == "file" {
@@ -289,8 +398,10 @@ func shellFlushHostInbox(hub: GroupHub) -> nil {
 
 ## Prints any buffered client inbox items and clears them.
 ## @param client Active GroupClient.
-func shellFlushClientInbox(client: GroupClient) -> nil {
+## @param ed Active prompt editor to suspend and redraw around output.
+func shellFlushClientInbox(client: GroupClient, ed: ShellPrompt) -> nil {
     if len(client.inbox) == 0 { return }
+    ed.suspend()
     for i in range(len(client.inbox)) {
         m = client.inbox[i]
         if m.kind == "file" {
@@ -309,16 +420,31 @@ func shellRunHost(hub: GroupHub) -> int {
     hist = storeHistoryFile()
     term.historyLoad(hist)
     prompt = term.bold(term.cyan(hub.hostName)) + term.dim(" > ")
+    ed = ShellPrompt(prompt)
+    useRaw = term.isStdinTty() && term.rawMode(true)
+    if useRaw { ed.redraw() }
     while hub.running {
         hub.step(20)
-        shellFlushHostInbox(hub)
-        if term.stdinReady(40) {
+        shellFlushHostInbox(hub, ed)
+        if useRaw && !ed.shown { ed.redraw() }
+        if !term.stdinReady(40) { continue }
+        if !useRaw {
             raw = term.readLinePrompt(prompt)
             if term.eof() && raw == "" { break }
             if raw.trim() != "" { term.historyAdd(raw.trim()) }
             if shellExecHostLine(hub, raw) < 0 { break }
+            continue
+        }
+        ev = ed.feedKey(term.readKey())
+        if ev == "eof" { break }
+        if ev == "line" {
+            raw = ed.takeLine()
+            if raw.trim() != "" { term.historyAdd(raw.trim()) }
+            if shellExecHostLine(hub, raw) < 0 { break }
+            ed.redraw()
         }
     }
+    if useRaw { term.rawMode(false) }
     term.historySave(hist)
     return 0
 }
@@ -330,16 +456,31 @@ func shellRunClient(client: GroupClient) -> int {
     hist = storeHistoryFile()
     term.historyLoad(hist)
     prompt = term.bold(term.cyan(client.channel.peerId)) + term.dim(" > ")
+    ed = ShellPrompt(prompt)
+    useRaw = term.isStdinTty() && term.rawMode(true)
+    if useRaw { ed.redraw() }
     while client.isConnected() {
         client.waitReactive(20)
-        shellFlushClientInbox(client)
-        if term.stdinReady(40) {
+        shellFlushClientInbox(client, ed)
+        if useRaw && !ed.shown { ed.redraw() }
+        if !term.stdinReady(40) { continue }
+        if !useRaw {
             raw = term.readLinePrompt(prompt)
             if term.eof() && raw == "" { break }
             if raw.trim() != "" { term.historyAdd(raw.trim()) }
             if shellExecClientLine(client, raw) < 0 { break }
+            continue
+        }
+        ev = ed.feedKey(term.readKey())
+        if ev == "eof" { break }
+        if ev == "line" {
+            raw = ed.takeLine()
+            if raw.trim() != "" { term.historyAdd(raw.trim()) }
+            if shellExecClientLine(client, raw) < 0 { break }
+            ed.redraw()
         }
     }
+    if useRaw { term.rawMode(false) }
     term.historySave(hist)
     return 0
 }

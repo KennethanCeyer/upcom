@@ -78,7 +78,8 @@ func bgCliHub(stopAtom: int, readyAtom: int, baseDir: str) -> int {
     while atomic.load(stopAtom) == 0 && time.nowMs() < deadline {
         hub.step(10)
     }
-    shellFlushHostInbox(hub)
+    bgEd = ShellPrompt("sh-host > ")
+    shellFlushHostInbox(hub, bgEd)
     hub.stop()
     return 1
 }
@@ -325,7 +326,9 @@ test "interactive shell commands and top-level CLI dispatch" {
     fEnv.body = tf
     localHub.hostInbox.push(fEnv)
     localHub.hostInbox.push(protoMakeMsg("alice", "all", "hello", 1))
-    shellFlushHostInbox(localHub)
+    hostEd = ShellPrompt("sh-local > ")
+    hostEd.redraw()
+    shellFlushHostInbox(localHub, hostEd)
     localHub.stop()
 
     # Background hub for live client shell + one-shot CLI commands
@@ -365,7 +368,9 @@ test "interactive shell commands and top-level CLI dispatch" {
     cfEnv.body = tf
     cli.inbox.push(cfEnv)
     cli.inbox.push(protoMakeMsg("sh-host", "all", "back", 2))
-    shellFlushClientInbox(cli)
+    cliEd = ShellPrompt("sh-cli > ")
+    cliEd.redraw()
+    shellFlushClientInbox(cli, cliEd)
     cli.disconnect()
 
     # Live join CLI command (exits cleanly on EOF) + one-shot send, file, clip, peers, doctor, inbox
@@ -393,4 +398,43 @@ test "interactive shell commands and top-level CLI dispatch" {
     atomic.free(stopA)
     atomic.free(readyA)
     file.remove(tf)
+}
+
+test "ShellPrompt raw-mode line editing and history" {
+    term.historyClear()
+    term.historyAdd("/peers")
+    term.historyAdd("/help")
+
+    ed = ShellPrompt("laptop > ")
+    ed.redraw()
+    assertTrue(ed.shown)
+
+    # Type "hi!", backspace, then submit
+    assertEq(ed.feedKey(104), "")
+    assertEq(ed.feedKey(105), "")
+    assertEq(ed.feedKey(33), "")
+    assertEq(ed.feedKey(127), "")
+    assertEq(ed.feedKey(13), "line")
+    assertEq(ed.takeLine(), "hi")
+    assertEq(ed.buf, "")
+
+    # Ctrl+U clears buffer
+    assertEq(ed.feedKey(97), "")
+    assertEq(ed.feedKey(21), "")
+    assertEq(ed.buf, "")
+
+    # Up/down history navigation
+    assertEq(ed.feedKey(1001), "")
+    assertEq(ed.buf, "/help")
+    assertEq(ed.feedKey(1001), "")
+    assertEq(ed.buf, "/peers")
+    assertEq(ed.feedKey(1002), "")
+    assertEq(ed.buf, "/help")
+    assertEq(ed.feedKey(1002), "")
+    assertEq(ed.buf, "")
+
+    # Ctrl+D on empty buffer and Ctrl+C signal EOF
+    assertEq(ed.feedKey(4), "eof")
+    assertEq(ed.feedKey(3), "eof")
+    assertEq(ed.feedKey(-1), "eof")
 }

@@ -102,11 +102,11 @@ Reads a single bounded handshake line from a raw socket descriptor before authen
 func peerDialCode(codeStr: str, peerName: str, passphrase: str, timeoutMs: int) -> PeerChannel
 ```
 
-Connects as a client to a host using a Short Friendly Code, performing mutual zero-leak authentication.
+Connects as a client to a host using a join code, performing mutual zero-leak authentication.
 
 | Parameter | Description |
 | --- | --- |
-| `codeStr` | Short Friendly Code issued by the host. |
+| `codeStr` | join code issued by the host. |
 | `peerName` | Desired display name for this client. |
 | `passphrase` | Optional shared passphrase. |
 | `timeoutMs` | Connection and handshake timeout in milliseconds. |

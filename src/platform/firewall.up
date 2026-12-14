@@ -72,7 +72,7 @@ func fwFallbackSteps(host: str, port: int, errKind: str) -> list<str> {
 }
 
 ## Runs a fast local and optional remote reachability diagnostic check.
-## @param optionalCode Optional Short Friendly Code to probe for TCP reachability.
+## @param optionalCode Optional join code to probe for TCP reachability.
 ## @param timeoutMs Probe timeout in milliseconds.
 ## @returns Populated DoctorReport.
 func fwRunDoctor(optionalCode: str, timeoutMs: int) -> DoctorReport {

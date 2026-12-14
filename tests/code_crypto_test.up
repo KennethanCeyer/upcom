@@ -1,9 +1,9 @@
-##! Unit tests for Short Friendly Code codec, E2EE AEAD channel cryptography, anti-replay, web tokens, and per-IP rate limiting.
+##! Unit tests for join code codec, E2EE AEAD channel cryptography, anti-replay, web tokens, and per-IP rate limiting.
 
 import core.code
 import core.crypto_e2ee
 
-test "short friendly code encodes and decodes all four IPv4 modes and flags" {
+test "join code encodes and decodes all four IPv4 modes and flags" {
     sec = "0123456789abcdef0123"
 
     # Mode 0: loopback 127.0.0.1
@@ -57,7 +57,7 @@ test "short friendly code encodes and decodes all four IPv4 modes and flags" {
     assertEq(jt.secretHex, sec)
 }
 
-test "short friendly code rejects invalid inputs and tampered checksums" {
+test "join code rejects invalid inputs and tampered checksums" {
     assertEq(codeEncode("not-an-ip", 8080, "", false, false, false), "")
     assertEq(codeEncode("999.1.1.1", 8080, "", false, false, false), "")
     assertEq(codeEncode("127.0.0.a", 8080, "", false, false, false), "")

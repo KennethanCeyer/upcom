@@ -35,8 +35,8 @@ class GroupClient {
         this.passphrase = ""
     }
 
-    ## Connects to a group host using a Short Friendly Code and registers the socket on an `asyncio` loop.
-    ## @param codeStr Short Friendly Code issued by the host.
+    ## Connects to a group host using a join code and registers the socket on an `asyncio` loop.
+    ## @param codeStr join code issued by the host.
     ## @param peerName Desired peer handle.
     ## @param passphrase Optional shared passphrase.
     ## @param timeoutMs Connection timeout in milliseconds.
