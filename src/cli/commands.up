@@ -23,7 +23,7 @@ func cmdPrintHelp() -> nil {
     print(uiHeader("upcom 0.1.0", "encrypted zero-server peer & agent communication"))
     print("""
 Usage:
-  upcom host [--name N] [--port P] [--ip IP] [--pass S] [--web] [--web-port P] [--chat]
+  upcom host [--name N] [--port P] [--ip IP] [--pass S] [--web-port P] [--no-web] [--chat]
   upcom join <code> [--name N] [--pass S] [--timeout MS]
   upcom send [peer] <message> [--code C] [--name N]
   upcom file [peer] <path> [--code C] [--name N]
@@ -47,7 +47,7 @@ func cmdHost(args: list<str>) -> int {
     advIp = ""
     port = 0
     passphrase = ""
-    webOn = false
+    webOn = true
     webPort = 0
     chatMode = false
     onceMs = 0
@@ -61,6 +61,7 @@ func cmdHost(args: list<str>) -> int {
         else if a == "--port" && i + 1 < len(args) { i += 1; port = args[i].toInt() }
         else if a == "--pass" && i + 1 < len(args) { i += 1; passphrase = args[i] }
         else if a == "--web" { webOn = true }
+        else if a == "--no-web" { webOn = false }
         else if a == "--web-port" && i + 1 < len(args) { i += 1; webOn = true; webPort = args[i].toInt() }
         else if a == "--chat" { chatMode = true }
         else if a == "--serve-ms" && i + 1 < len(args) { i += 1; onceMs = args[i].toInt() }

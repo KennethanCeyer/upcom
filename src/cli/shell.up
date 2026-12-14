@@ -63,6 +63,18 @@ func shellHelpText() -> str {
   /quit              leave group"""
 }
 
+## Formats the interactive host help block including moderation and room-control commands.
+## @returns Compact host help block.
+func shellHostHelpText() -> str {
+    return shellHelpText() + """
+  /kick <peer>       disconnect a peer from the group
+  /ban <peer|ip>     disconnect and block a peer or IP
+  /deny [peer|ip]    block a peer or IP (no args lists denied entries)
+  /unban <peer|ip>   remove a peer or IP from the deny list
+  /pause             pause new joins and incoming peer traffic
+  /resume            resume joins and peer traffic"""
+}
+
 ## Processes one chat line while acting as host; returns `-1` to quit, `0` to continue.
 ## @param hub Active GroupHub.
 ## @param raw User input line.
@@ -78,7 +90,64 @@ func shellExecHostLine(hub: GroupHub, raw: str) -> int {
         return 0
     }
     if line == "/help" {
-        print(shellHelpText())
+        print(shellHostHelpText())
+        return 0
+    }
+    if line == "/pause" {
+        hub.setPaused(true)
+        print(uiWarn("room paused (joins and incoming traffic suspended; run /resume to reopen)"))
+        return 0
+    }
+    if line == "/resume" {
+        hub.setPaused(false)
+        print(uiOk("room resumed"))
+        return 0
+    }
+    if line == "/kick" || line.startsWith("/kick ") {
+        toks = shellSplit(line)
+        if len(toks) < 2 {
+            print(uiErr("usage: /kick <peer>"))
+            return 0
+        }
+        tgt = toks[1].stripPrefix("@")
+        if hub.kickPeer(tgt) {
+            print(uiOk("kicked " + tgt))
+        } else {
+            print(uiWarn("peer not connected: " + tgt))
+        }
+        return 0
+    }
+    if line == "/ban" || line.startsWith("/ban ") || line == "/deny" || line.startsWith("/deny ") {
+        toks = shellSplit(line)
+        if len(toks) < 2 {
+            ds = hub.deniedList()
+            if len(ds) == 0 {
+                print(uiInfo("denied list is empty (usage: /ban <peer|ip> or /deny <peer|ip>)"))
+            } else {
+                print(uiInfo("denied (" + str(len(ds)) + "): " + ds.join(", ")))
+            }
+            return 0
+        }
+        tgt = toks[1].stripPrefix("@")
+        if hub.banPeer(tgt) {
+            print(uiOk("denied " + tgt))
+        } else {
+            print(uiErr("cannot deny target: " + tgt))
+        }
+        return 0
+    }
+    if line == "/unban" || line.startsWith("/unban ") {
+        toks = shellSplit(line)
+        if len(toks) < 2 {
+            print(uiErr("usage: /unban <peer|ip>"))
+            return 0
+        }
+        tgt = toks[1].stripPrefix("@")
+        if hub.unbanPeer(tgt) {
+            print(uiOk("unbanned " + tgt))
+        } else {
+            print(uiWarn("not in deny list: " + tgt))
+        }
         return 0
     }
     if line == "/peers" {

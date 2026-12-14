@@ -24,6 +24,8 @@ class WebBridgeState {
     webPeers: list<str>
     messages: list<str>
     outboundQueue: list<str>
+    bannedPeers: Map<str, int>
+    paused: bool
 
     ## Initializes a WebBridgeState bound to `roomKey` and `hostPeer`.
     ## @param roomKey Master room key derived from the host join code.
@@ -40,6 +42,33 @@ class WebBridgeState {
         this.webPeers = list<str>()
         this.messages = list<str>()
         this.outboundQueue = list<str>()
+        this.bannedPeers = Map<str, int>()
+        this.paused = false
+    }
+
+    ## Removes a web peer handle from `webPeers` and `peers` when kicked or banned.
+    ## @param peerHandle Sanitized peer handle to evict.
+    ## @returns True if the web peer existed and was removed.
+    func removeWebPeer(peerHandle: str) -> bool {
+        removed = false
+        i = 0
+        while i < len(this.webPeers) {
+            if this.webPeers[i] == peerHandle {
+                this.webPeers.remove(i)
+                removed = true
+            } else {
+                i += 1
+            }
+        }
+        j = 0
+        while j < len(this.peers) {
+            if this.peers[j] == peerHandle {
+                this.peers.remove(j)
+            } else {
+                j += 1
+            }
+        }
+        return removed
     }
 
     ## Records an envelope into the visible message feed (bounded to last 100 items).
@@ -121,9 +150,16 @@ func webHandleRequest(req: HttpRequest, router: Router, state: WebBridgeState) -
         if !crypto.constEq(candKey, state.roomKey) {
             return HttpResponse().status(404).setKeepAlive(false).text("not found")
         }
+        if state.paused {
+            return HttpResponse().status(403).setKeepAlive(false).json("{\"error\":\"room paused\"}")
+        }
         reqName = "mobile"
         if doc.has("name") && doc.get("name").asStr().trim() != "" {
             reqName = doc.get("name").asStr()
+        }
+        cleanReq = protoSanitizePeerName(reqName)
+        if state.bannedPeers.has(cleanReq) {
+            return HttpResponse().status(403).setKeepAlive(false).json("{\"error\":\"peer denied\"}")
         }
         assigned = protoUniquePeerName(reqName, state.peers)
         state.webPeers.push(assigned)
@@ -140,9 +176,20 @@ func webHandleRequest(req: HttpRequest, router: Router, state: WebBridgeState) -
     if authPeer == "" {
         return HttpResponse().status(404).setKeepAlive(false).text("not found")
     }
+    if state.bannedPeers.has(authPeer) {
+        return HttpResponse().status(403).setKeepAlive(false).json("{\"error\":\"peer denied\"}")
+    }
+    inWeb = false
+    for wi in range(len(state.webPeers)) {
+        if state.webPeers[wi] == authPeer { inWeb = true }
+    }
+    if !inWeb && authPeer != state.hostPeer {
+        return HttpResponse().status(403).setKeepAlive(false).json("{\"error\":\"peer removed\"}")
+    }
 
     if hid == 3 {
         out = json.object()
+        out.setBool("paused", state.paused)
         pArr = json.array()
         for i in range(len(state.peers)) {
             pArr.pushStr(state.peers[i])
@@ -165,6 +212,9 @@ func webHandleRequest(req: HttpRequest, router: Router, state: WebBridgeState) -
     }
 
     if hid == 4 {
+        if state.paused {
+            return HttpResponse().status(423).setKeepAlive(req.keepAlive).json("{\"error\":\"room paused\"}")
+        }
         doc = json.parse(req.body)
         if !doc.isValid() || !doc.has("body") {
             return HttpResponse().status(400).setKeepAlive(req.keepAlive).json("{\"error\":\"missing body\"}")
@@ -179,6 +229,9 @@ func webHandleRequest(req: HttpRequest, router: Router, state: WebBridgeState) -
     }
 
     if hid == 5 {
+        if state.paused {
+            return HttpResponse().status(423).setKeepAlive(req.keepAlive).json("{\"error\":\"room paused\"}")
+        }
         doc = json.parse(req.body)
         if !doc.isValid() || !doc.has("body") {
             return HttpResponse().status(400).setKeepAlive(req.keepAlive).json("{\"error\":\"missing body\"}")
@@ -193,6 +246,9 @@ func webHandleRequest(req: HttpRequest, router: Router, state: WebBridgeState) -
     }
 
     if hid == 6 {
+        if state.paused {
+            return HttpResponse().status(423).setKeepAlive(req.keepAlive).json("{\"error\":\"room paused\"}")
+        }
         doc = json.parse(req.body)
         if !doc.isValid() || !doc.has("fileName") || !doc.has("dataHex") {
             return HttpResponse().status(400).setKeepAlive(req.keepAlive).json("{\"error\":\"missing file payload\"}")

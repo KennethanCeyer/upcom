@@ -86,7 +86,7 @@ func mcpBuildTools() -> Json {
     pHost.set("bind", mcpProp("string", "Bind address (default: 0.0.0.0)"))
     pHost.set("ip", mcpProp("string", "Optional IPv4 address encoded in the join code"))
     pHost.set("passphrase", mcpProp("string", "Optional extra shared passphrase"))
-    pHost.set("web", mcpProp("boolean", "Enable uplift-powered Mobile Web UI bridge"))
+    pHost.set("web", mcpProp("boolean", "Enable uplift-powered Mobile Web UI bridge (default: true)"))
     tools.push(mcpMakeTool("upcom_host", "Start an encrypted zero-server peer group and return its join code", pHost, list<str>()))
 
     pJoin = json.object()
@@ -179,7 +179,7 @@ func mcpDispatchTool(state: McpSessionState, name: str, args: Json) -> Json {
         if args.has("port") { port = args.get("port").asInt() }
         passphrase = ""
         if args.has("passphrase") { passphrase = args.get("passphrase").asStr() }
-        webOn = false
+        webOn = true
         if args.has("web") { webOn = args.get("web").asBool() }
 
         state.hub.configure(hostName, bindHost, advIp, port, passphrase, webOn, 0)

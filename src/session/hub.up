@@ -65,6 +65,9 @@ class GroupHub {
     webState: WebBridgeState
     running: bool
     autoClip: bool
+    paused: bool
+    bannedPeers: Map<str, int>
+    bannedIps: Map<str, int>
 
     ## Constructs a GroupHub before binding sockets.
     ## @param hostName Display handle for the host peer.
@@ -99,6 +102,9 @@ class GroupHub {
         this.webState = WebBridgeState(this.roomKey, passphrase, this.hostName, this.receivedDir)
         this.running = false
         this.autoClip = true
+        this.paused = false
+        this.bannedPeers = Map<str, int>()
+        this.bannedIps = Map<str, int>()
     }
 
     ## Reconfigures this GroupHub in place before calling `start()`, preserving handle ownership.
@@ -132,6 +138,11 @@ class GroupHub {
         this.webState.webPeers.clear()
         this.webState.messages.clear()
         this.webState.outboundQueue.clear()
+        this.paused = false
+        this.webState.paused = false
+        this.bannedPeers = Map<str, int>()
+        this.bannedIps = Map<str, int>()
+        this.webState.bannedPeers = Map<str, int>()
     }
 
     ## Binds TCP, UDP, and optional uplift Web Bridge sockets and registers them on the `asyncio` event loop.
@@ -247,6 +258,124 @@ class GroupHub {
         return sent
     }
 
+    ## Checks whether `peerName` or `remoteIp` is currently blocked by `/ban` or `/deny`.
+    ## @param peerName Peer handle to check.
+    ## @param remoteIp Remote IPv4 string to check.
+    ## @returns True if denied.
+    func isDenied(peerName: str, remoteIp: str) -> bool {
+        clean = protoSanitizePeerName(peerName)
+        if this.bannedPeers.has(clean) { return true }
+        if remoteIp != "" && this.bannedIps.has(remoteIp) { return true }
+        return false
+    }
+
+    ## Pauses or resumes accepting new peer joins and incoming peer traffic.
+    ## @param state True to pause the room, false to resume.
+    func setPaused(state: bool) -> nil {
+        this.paused = state
+        this.webState.paused = state
+    }
+
+    ## Disconnects an active TCP or Web peer by handle without adding them to the deny list.
+    ## @param target Peer handle (with or without leading `@`).
+    ## @returns True if at least one matching peer was removed.
+    func kickPeer(target: str) -> bool {
+        clean = protoSanitizePeerName(target.stripPrefix("@"))
+        if clean == this.hostName { return false }
+        kicked = false
+        i = 0
+        while i < len(this.peers) {
+            if this.peers[i].name == clean {
+                fd = this.peers[i].fd
+                if this.loopId != 0 { asyncio.loopDel(this.loopId, fd) }
+                net.closeFd(fd)
+                this.peers.remove(i)
+                kicked = true
+            } else {
+                i += 1
+            }
+        }
+        if this.webState.removeWebPeer(clean) {
+            kicked = true
+        }
+        if kicked {
+            this.broadcastPeers()
+        }
+        return kicked
+    }
+
+    ## Bans/denies a peer handle or IPv4 address from joining or sending, and disconnects any active matching session.
+    ## @param target Peer handle (with or without `@`) or IPv4 address.
+    ## @returns True when the entry was recorded (false if attempting to ban self).
+    func banPeer(target: str) -> bool {
+        raw = target.trim().stripPrefix("@")
+        if raw == "" { return false }
+        clean = protoSanitizePeerName(raw)
+        if clean == this.hostName { return false }
+        this.bannedPeers[clean] = 1
+        this.webState.bannedPeers[clean] = 1
+        if raw.contains(".") {
+            this.bannedIps[raw] = 1
+        }
+        i = 0
+        dropped = false
+        while i < len(this.peers) {
+            p = this.peers[i]
+            if p.name == clean || p.remoteHost == raw {
+                if p.remoteHost != "" && p.remoteHost != "127.0.0.1" {
+                    this.bannedIps[p.remoteHost] = 1
+                }
+                if this.loopId != 0 { asyncio.loopDel(this.loopId, p.fd) }
+                net.closeFd(p.fd)
+                this.peers.remove(i)
+                dropped = true
+            } else {
+                i += 1
+            }
+        }
+        if this.webState.removeWebPeer(clean) {
+            dropped = true
+        }
+        if dropped {
+            this.broadcastPeers()
+        }
+        return true
+    }
+
+    ## Removes a peer handle or IPv4 address from the deny list so it can join again.
+    ## @param target Peer handle or IPv4 address.
+    ## @returns True if an entry was removed.
+    func unbanPeer(target: str) -> bool {
+        raw = target.trim().stripPrefix("@")
+        if raw == "" { return false }
+        clean = protoSanitizePeerName(raw)
+        found = false
+        if this.bannedPeers.has(clean) {
+            this.bannedPeers.delete(clean)
+            found = true
+        }
+        if this.webState.bannedPeers.has(clean) {
+            this.webState.bannedPeers.delete(clean)
+            found = true
+        }
+        if this.bannedIps.has(raw) {
+            this.bannedIps.delete(raw)
+            found = true
+        }
+        return found
+    }
+
+    ## Returns the list of currently denied peer handles and IPv4 addresses.
+    ## @returns Sorted list of denied targets.
+    func deniedList() -> list<str> {
+        out = list<str>()
+        ks = this.bannedPeers.keys()
+        for i in range(len(ks)) { out.push(ks[i]) }
+        iks = this.bannedIps.keys()
+        for i in range(len(iks)) { out.push(iks[i]) }
+        return out
+    }
+
     ## Routes an incoming authenticated envelope from `senderName` to target peer(s) and host inbox.
     ## @param senderName Verified peer handle of the sender.
     ## @param env Decrypted WireEnvelope.
@@ -257,6 +386,12 @@ class GroupHub {
         }
         if env.kind == "peers_req" {
             this.broadcastPeers()
+            return
+        }
+        if this.paused && senderName != this.hostName {
+            return
+        }
+        if this.bannedPeers.has(protoSanitizePeerName(senderName)) {
             return
         }
 
@@ -326,12 +461,20 @@ class GroupHub {
         }
     }
 
-    ## Accepts one incoming TCP connection, enforces zero-banner knock auth, and registers on the event loop.
+    ## Accepts one incoming TCP connection, enforces zero-banner knock auth, pause state, and deny list.
     func handleTcpAccept() -> nil {
         cfd = net.acceptNb(this.tcpListenFd)
         if cfd < 0 { return }
+        if this.paused {
+            net.closeFd(cfd)
+            return
+        }
         ch = peerAcceptAuth(cfd, this.roomKey, this.hostName, this.peerNames(), this.limiter, 2000)
         if !ch.ok {
+            return
+        }
+        if this.isDenied(ch.remotePeer, ch.remoteHost) {
+            net.closeFd(ch.fd)
             return
         }
         net.setNonBlocking(ch.fd, true)

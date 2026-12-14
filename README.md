@@ -54,7 +54,7 @@ up build -O2 -o ~/.local/bin/upcom src/main.up
 
 ### 2. Start a Group on Computer A
 
-Run `upcom host` on your first computer. It picks a free port automatically and prints a join code.
+Run `upcom host` on your first computer. It picks free ports automatically and starts both the encrypted CLI endpoint and the built-in Mobile Web UI together so PCs can join from the terminal while phones connect straight from a browser.
 
 ```bash
 upcom host
@@ -65,13 +65,10 @@ upcom host studio-mac ready
 ────────────────────────────────────────────────────
   code        461B-78A9-3T9P-8A75-GGSZ-B2G
   join        upcom join 461B-78A9-3T9P-8A75-GGSZ-B2G
+  mobile web  http://192.168.0.10:43993/#code=461B-78A9-3T9P-8A75-GGSZ-B2G
 ```
 
-Want to connect a phone browser as well? Add `--web`:
-
-```bash
-upcom host --web
-```
+Pass `--no-web` only when you want to disable the Mobile Web UI.
 
 ### 3. Join from Computer B
 
@@ -91,9 +88,18 @@ upcom peers
 upcom inbox
 ```
 
+## Mobile Web UI and Host Controls
+
+Every `upcom host` session automatically exposes the built-in [`uplift`](https://github.com/KennethanCeyer/uplift)-powered flat monochrome Web UI alongside the CLI socket. Open the printed `mobile web` URL on iOS, Android, or any desktop browser: the join code is read locally from the `#code=...` URL fragment and never sent in HTTP request paths.
+
+![upcom CLI host and Mobile Web UI live sync demo](./docs/assets/demo_web_dark.svg#gh-dark-mode-only)
+![upcom CLI host and Mobile Web UI live sync demo](./docs/assets/demo_web_light.svg#gh-light-mode-only)
+
+Hosts using `upcom host --chat` can moderate the live group across both TCP CLI peers and Mobile Web clients with `/kick <peer>`, `/ban <peer|ip>`, `/deny [peer|ip]`, `/unban <peer|ip>`, `/pause`, and `/resume`.
+
 ## Multi-Peer Group Chat, Files, and Clipboard
 
-Inside the interactive shell (`upcom join <CODE>` or `upcom host --chat`), any number of devices can join the same room with distinct handles. Type plain text to broadcast to everyone, `@handle` to address one peer directly, `/send` for binary-safe file transfer verified with [SHA-256](https://en.wikipedia.org/wiki/SHA-2), or `/clip` to push text straight into a remote clipboard. Typing `@`, `/`, or `/send ` shows live inline auto-suggestions with fuzzy matching and recency ranking (press `Tab` to complete or cycle candidates, or `Right Arrow` to accept; the `--web` UI provides the same `@peer` and `/` suggestion tray on desktop and mobile).
+Inside the interactive shell (`upcom join <CODE>` or `upcom host --chat`), any number of devices can join the same room with distinct handles. Type plain text to broadcast to everyone, `@handle` to address one peer directly, `/send` for binary-safe file transfer verified with [SHA-256](https://en.wikipedia.org/wiki/SHA-2), or `/clip` to push text straight into a remote clipboard. Typing `@`, `/`, `/kick `, `/ban `, `/deny `, or `/send ` shows live inline auto-suggestions with fuzzy matching and recency ranking (press `Tab` to complete or cycle candidates, or `Right Arrow` to accept; the Web UI provides the same `@peer` and `/` suggestion tray on desktop and mobile).
 
 ![upcom 3-peer compound split-view demo](./docs/assets/demo_chat_dark.svg#gh-dark-mode-only)
 ![upcom 3-peer compound split-view demo](./docs/assets/demo_chat_light.svg#gh-light-mode-only)
@@ -151,10 +157,10 @@ From Machine B, push a build artifact or copy a command straight to Machine A's 
 <details>
 <summary><strong>2. Phone-to-desktop transfer from iOS or Android with no app install</strong></summary>
 
-Enable the built-in [`uplift`](https://github.com/KennethanCeyer/uplift)-powered mobile web bridge on the host:
+Start the host (the built-in [`uplift`](https://github.com/KennethanCeyer/uplift)-powered mobile web bridge is enabled automatically):
 
 ```bash
-upcom host --web
+upcom host
 ```
 
 `upcom` prints a local address such as `http://192.168.0.10:43993/#code=...`. Open it in Safari or Chrome on the same Wi-Fi or VPN network. Tap a peer pill (`@all`, `@studio-mac`, `@laptop`) to send text, upload photos or files from your phone, download received files, or copy clipboard snippets with one tap. Because the join code lives inside the [URL fragment](https://en.wikipedia.org/wiki/URI_fragment) (`#code=...`), browsers never transmit it in HTTP request paths or server logs.
@@ -179,7 +185,7 @@ Agent A calls `upcom_host` and blocks in `upcom_wait` with near-zero idle CPU. T
 With a mesh VPN such as Tailscale or WireGuard, pass your VPN IPv4 address when starting the host so the join code points straight through the encrypted tunnel:
 
 ```bash
-upcom host --ip 100.64.0.1 --port 41234 --web
+upcom host --ip 100.64.0.1 --port 41234
 ```
 
 Without a VPN or router access, forward a single port over an [SSH tunnel](https://en.wikipedia.org/wiki/Tunneling_protocol#Secure_Shell_tunneling):
@@ -215,9 +221,10 @@ Default settings cover most everyday sessions. When you need custom hostnames, f
 
 | Option | Command | Default | Purpose |
 | --- | --- | --- | --- |
-| `--web` | `host` | off | Enable the `uplift`-powered mobile web UI on a free port |
+| `--web-port <n>` | `host` | `0` (auto) | Bind the built-in mobile web UI to a specific TCP port |
+| `--no-web` | `host` | off | Disable the built-in mobile web UI (CLI-only host) |
 | `--chat` | `host` | off | Open the interactive chat shell directly on the host terminal |
-| `--name <handle>` | `host`, `join`, `send`, `file`, `clip` | system hostname | Set a custom peer handle in the group |
+| `--name <handle>` | `host`, `join`, `send`, `file`, `clip` | hostname or local IP | Set a custom peer handle in the group |
 | `--port <n>` | `host` | `0` (auto) | Bind a specific TCP and UDP port instead of choosing a free port |
 | `--ip <ipv4>` | `host` | auto LAN IPv4 | Override the IPv4 address encoded inside the join code (VPN or WAN) |
 | `--bind <ipv4>` | `host` | `0.0.0.0` | Restrict which local network interface accepts connections |

@@ -41,7 +41,7 @@ When connecting across separate home or office networks without opening router p
 
 1. **Tailscale or WireGuard (recommended):** Start the host using your mesh VPN IPv4 address so the generated join code points directly to the encrypted tunnel:
    ```bash
-   upcom host --ip 100.64.0.1 --port 41234 --web
+   upcom host --ip 100.64.0.1 --port 41234
    ```
 2. **Router port forwarding:** Forward TCP and UDP port `P` on your router to the host LAN IPv4 address (`192.168.0.10`), then pass your WAN IPv4 and an optional passphrase via `upcom host --ip <wan-ip> --port P --pass <secret>`.
 3. **[SSH tunnel](https://en.wikipedia.org/wiki/Tunneling_protocol#Secure_Shell_tunneling) fallback:** If you have SSH access to the host machine, bind locally (`upcom host --bind 127.0.0.1 --ip 127.0.0.1 --port 41234`), forward the port from your laptop, and join:
@@ -63,7 +63,7 @@ When connecting across separate home or office networks without opening router p
 
 ## Mobile Web UI Tips (iOS and Android)
 
-- Open the `mobile web` URL printed by `upcom host --web` on your phone while connected to the same Wi-Fi or Tailscale network.
+- Open the `mobile web` URL printed by `upcom host` on your phone while connected to the same Wi-Fi or Tailscale network.
 - The `#code=...` [URL fragment](https://en.wikipedia.org/wiki/URI_fragment) pre-fills the join code locally without sending it in HTTP request paths.
 - Tap any peer pill (`@all`, `@studio-mac`, `@agent-linux`) at the top of the screen to target a specific computer or AI agent.
 - Tap the attachment icon to upload any binary file, or tap **Download** on received files to save them directly to your device.

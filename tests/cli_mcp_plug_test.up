@@ -289,10 +289,12 @@ test "interactive shell commands and top-level CLI dispatch" {
     assertEq(cmdDispatch(["file", "onlyone"]), 1)
     assertEq(cmdDispatch(["code", "BAD"]), 1)
 
-    # Short-lived host CLI command with --web-port, --chat (exits on EOF), and --pass flags
+    # Short-lived host CLI command with default web-on, --no-web, --web-port, --chat (exits on EOF), and --pass flags
     assertEq(cmdDispatch(["host", "--bind", "127.0.0.1", "--ip", "127.0.0.1", "--port", "0", "--pass", "pw", "--web-port", "0", "--name", "cli-host", "--chat"]), 0)
+    assertEq(cmdDispatch(["host", "--bind", "127.0.0.1", "--ip", "127.0.0.1", "--port", "0", "--no-web", "--serve-ms", "20"]), 0)
     assertEq(cmdDispatch(["host", "--bind", "127.0.0.1", "--ip", "127.0.0.1", "--port", "0", "--pass", "pw", "--web", "--name", "cli-host", "--serve-ms", "40"]), 0)
     assertEq(cmdDispatch(["code"]), 0)
+    assertTrue(storeLoadSession().webPort > 0)
     assertEq(cmdDispatch(["doctor", storeLoadSession().code]), 0)
 
     # Interactive shell host line execution locally (including error & empty-clip branches)
@@ -318,6 +320,21 @@ test "interactive shell commands and top-level CLI dispatch" {
     assertEq(shellExecHostLine(localHub, "@all direct-hi"), 0)
     assertEq(shellExecHostLine(localHub, "/to all slash-hi"), 0)
     assertEq(shellExecHostLine(localHub, "broadcast-hi"), 0)
+    assertEq(shellExecHostLine(localHub, "/pause"), 0)
+    assertTrue(localHub.paused)
+    assertEq(shellExecHostLine(localHub, "/resume"), 0)
+    assertFalse(localHub.paused)
+    assertEq(shellExecHostLine(localHub, "/kick"), 0)
+    assertEq(shellExecHostLine(localHub, "/kick ghost"), 0)
+    assertEq(shellExecHostLine(localHub, "/deny"), 0)
+    assertEq(shellExecHostLine(localHub, "/ban sh-local"), 0)
+    assertEq(shellExecHostLine(localHub, "/deny rogue"), 0)
+    assertTrue(localHub.isDenied("rogue", ""))
+    assertEq(shellExecHostLine(localHub, "/deny"), 0)
+    assertEq(shellExecHostLine(localHub, "/unban"), 0)
+    assertEq(shellExecHostLine(localHub, "/unban nobody"), 0)
+    assertEq(shellExecHostLine(localHub, "/unban rogue"), 0)
+    assertFalse(localHub.isDenied("rogue", ""))
     assertEq(shellExecHostLine(localHub, "/quit"), -1)
     # Exercise shellFlushHostInbox with both file and msg envelopes
     fEnv = WireEnvelope()
@@ -448,6 +465,13 @@ test "context-aware auto-suggestion for @peers, slash commands, file paths, hist
     term.historyAdd("@studio-mac deploy v0.2.0")
 
     # 1. Bare `@` boosts recent peer to #1 and excludes self handle by default
+    rMod = suggestAnalyze("/ki", peers, "studio-mac", "laptop")
+    assertEq(rMod.candidates[0], "/kick")
+    rModPeer = suggestAnalyze("/kick la", peers, "studio-mac", "laptop")
+    assertEq(rModPeer.candidates[0], "laptop")
+    rPause = suggestAnalyze("/pau", peers, "studio-mac", "laptop")
+    assertEq(rPause.candidates[0], "/pause")
+    assertFalse(rPause.appendSpace)
     rBare = suggestAnalyze("@", peers, "laptop", "build-box")
     assertEq(rBare.kind, "peer")
     assertEq(rBare.candidates[0], "@build-box")

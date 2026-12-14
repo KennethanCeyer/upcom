@@ -166,8 +166,8 @@ func suggestSlashCommands(rawPrefix: str) -> SuggestResult {
     res.prefix = rawPrefix
     res.appendSpace = true
 
-    cmds = ["/send", "/clip", "/peers", "/to", "/code", "/doctor", "/clear", "/help", "/quit"]
-    descs = ["send file", "push clipboard", "list peers", "direct msg", "show code", "network check", "clear screen", "commands", "leave"]
+    cmds = ["/send", "/clip", "/peers", "/to", "/kick", "/ban", "/deny", "/unban", "/pause", "/resume", "/code", "/doctor", "/clear", "/help", "/quit"]
+    descs = ["send file", "push clipboard", "list peers", "direct msg", "kick peer", "ban peer/ip", "deny peer/ip", "unban peer/ip", "pause room", "resume room", "show code", "network check", "clear screen", "commands", "leave"]
     q = rawPrefix.stripPrefix("/").toLower()
     scores = list<int>()
     for i in range(len(cmds)) {
@@ -179,7 +179,7 @@ func suggestSlashCommands(rawPrefix: str) -> SuggestResult {
     }
     if len(res.candidates) > 0 {
         top = res.candidates[0]
-        if top == "/peers" || top == "/code" || top == "/doctor" || top == "/clear" || top == "/help" || top == "/quit" {
+        if top == "/peers" || top == "/code" || top == "/doctor" || top == "/clear" || top == "/help" || top == "/quit" || top == "/pause" || top == "/resume" {
             res.appendSpace = false
         }
     }
@@ -294,10 +294,10 @@ func suggestAnalyze(buf: str, peers: list<str>, selfPeer: str, recentPeer: str) 
         return suggestSlashCommands(tok)
     }
 
-    # 3. `/to <peer>` bare handle completion for the second token
-    if buf.startsWith("/to ") {
+    # 3. `/to`, `/kick`, `/ban`, `/deny`, `/unban` bare peer handle completion for the second token
+    if buf.startsWith("/to ") || buf.startsWith("/kick ") || buf.startsWith("/ban ") || buf.startsWith("/deny ") || buf.startsWith("/unban ") {
         pre = buf.readN(0, tokStart).toStr().trim()
-        if pre == "/to" {
+        if pre == "/to" || pre == "/kick" || pre == "/ban" || pre == "/deny" || pre == "/unban" {
             return suggestPeers(tok, peers, selfPeer, recentPeer, false, tokStart, tok)
         }
     }

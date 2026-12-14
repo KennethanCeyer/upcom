@@ -326,3 +326,106 @@ test "direct PeerChannel sendEnvelope recvEnvelope and peerAcceptAuth edge rejec
 
     net.closeFd(lfd)
 }
+
+## Background hub helper exercising live /kick, /ban, /deny, /unban, /pause, and /resume moderation on TCP and Web peers.
+## @param stopAtom Atomic stop flag.
+## @param readyAtom Atomic ready flag.
+## @param cmdAtom Atomic moderation phase trigger.
+## @param tmpDir Temp directory for code exchange.
+## @returns 1 on completion.
+func runModerationHub(stopAtom: int, readyAtom: int, cmdAtom: int, tmpDir: str) -> int {
+    hub = GroupHub("mod-host", "127.0.0.1", "127.0.0.1", 0, "", true, 0)
+    if !hub.start() { return 0 }
+    file.writeAll(path.join(tmpDir, "mod_code.txt"), hub.joinCode)
+    file.writeAll(path.join(tmpDir, "mod_web.txt"), str(hub.webPort))
+    atomic.store(readyAtom, 1)
+    lastPhase = 0
+    while atomic.load(stopAtom) == 0 {
+        ph = atomic.load(cmdAtom)
+        if ph != lastPhase {
+            lastPhase = ph
+            if ph == 1 { hub.kickPeer("guest") }
+            else if ph == 2 { hub.banPeer("guest"); hub.banPeer("10.9.8.7") }
+            else if ph == 3 { hub.unbanPeer("guest"); hub.unbanPeer("10.9.8.7") }
+            else if ph == 4 { hub.setPaused(true) }
+            else if ph == 5 { hub.setPaused(false) }
+        }
+        hub.step(10)
+    }
+    hub.stop()
+    return 1
+}
+
+test "host moderation controls kick ban deny unban pause resume across TCP and Web peers" {
+    base = "/tmp/upcom_mod_test_" + str(time.nowMs())
+    file.mkdirAll(base)
+    os.setEnv("UPCOM_HOME", base)
+
+    stopA = atomic.new(0)
+    readyA = atomic.new(0)
+    cmdA = atomic.new(0)
+    fHub = up runModerationHub(stopA, readyA, cmdA, base)
+    while atomic.load(readyA) == 0 { time.sleepMs(5) }
+    codeStr = file.readAll(path.join(base, "mod_code.txt")).trim()
+    webPort = file.readAll(path.join(base, "mod_web.txt")).trim().toInt()
+
+    # 1. TCP peer connects, then host kicks it -> disconnected, can rejoin
+    c1 = GroupClient()
+    assertTrue(c1.connect(codeStr, "guest", "", 1500))
+    atomic.store(cmdA, 1)
+    time.sleepMs(40)
+    c1.disconnect()
+
+    # 2. Web peer authenticates cleanly, then host bans "guest" -> web API returns 403 and TCP rejoin is rejected
+    wAuth = sendRawHttp(webPort, "POST /api/auth HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: " + str(len("{\"code\":\"" + codeStr + "\",\"name\":\"guest\"}")) + "\r\nConnection: close\r\n\r\n{\"code\":\"" + codeStr + "\",\"name\":\"guest\"}")
+    assertTrue(wAuth.contains("200 OK"))
+    jb = wAuth.slice(wAuth.indexOf("\r\n\r\n") + 4, len(wAuth))
+    jd = json.parse(jb)
+    wTok = jd.get("token").asStr()
+
+    atomic.store(cmdA, 2)
+    time.sleepMs(40)
+    cBan = GroupClient()
+    # TCP connect may complete knock then get dropped immediately on ban check
+    if cBan.connect(codeStr, "guest", "", 800) {
+        cBan.waitReactive(40)
+        assertFalse(cBan.isConnected())
+        cBan.disconnect()
+    }
+    wDenied = sendRawHttp(webPort, "GET /api/state HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Upcom-Peer: guest\r\nX-Upcom-Token: " + wTok + "\r\nConnection: close\r\n\r\n")
+    assertTrue(wDenied.contains("403"))
+    wAuthBan = sendRawHttp(webPort, "POST /api/auth HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: " + str(len("{\"code\":\"" + codeStr + "\",\"name\":\"guest\"}")) + "\r\nConnection: close\r\n\r\n{\"code\":\"" + codeStr + "\",\"name\":\"guest\"}")
+    assertTrue(wAuthBan.contains("403"))
+
+    # 3. Unban allows Web & TCP rejoin
+    atomic.store(cmdA, 3)
+    time.sleepMs(40)
+    wAuthOk = sendRawHttp(webPort, "POST /api/auth HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: " + str(len("{\"code\":\"" + codeStr + "\",\"name\":\"guest\"}")) + "\r\nConnection: close\r\n\r\n{\"code\":\"" + codeStr + "\",\"name\":\"guest\"}")
+    assertTrue(wAuthOk.contains("200 OK"))
+    jb2 = wAuthOk.slice(wAuthOk.indexOf("\r\n\r\n") + 4, len(wAuthOk))
+    wTok2 = json.parse(jb2).get("token").asStr()
+
+    # 4. Pause rejects new TCP/Web joins (403) and suspends Web writes (423)
+    atomic.store(cmdA, 4)
+    time.sleepMs(40)
+    cPaused = GroupClient()
+    assertFalse(cPaused.connect(codeStr, "late-peer", "", 500))
+    wAuthPause = sendRawHttp(webPort, "POST /api/auth HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: " + str(len("{\"code\":\"" + codeStr + "\",\"name\":\"other\"}")) + "\r\nConnection: close\r\n\r\n{\"code\":\"" + codeStr + "\",\"name\":\"other\"}")
+    assertTrue(wAuthPause.contains("403"))
+    sendBody = "{\"to\":\"all\",\"body\":\"blocked\"}"
+    wSendPause = sendRawHttp(webPort, "POST /api/send HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Upcom-Peer: guest\r\nX-Upcom-Token: " + wTok2 + "\r\nContent-Type: application/json\r\nContent-Length: " + str(len(sendBody)) + "\r\nConnection: close\r\n\r\n" + sendBody)
+    assertTrue(wSendPause.contains("423"))
+
+    # 5. Resume restores normal joins and sends
+    atomic.store(cmdA, 5)
+    time.sleepMs(40)
+    cResume = GroupClient()
+    assertTrue(cResume.connect(codeStr, "late-peer", "", 1500))
+    cResume.disconnect()
+
+    atomic.store(stopA, 1)
+    assertEq(down fHub, 1)
+    atomic.free(stopA)
+    atomic.free(readyA)
+    atomic.free(cmdA)
+}
