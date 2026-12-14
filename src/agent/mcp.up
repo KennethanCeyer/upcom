@@ -18,12 +18,18 @@ class McpSessionState {
     mode: str
     hub: GroupHub
     client: GroupClient
+    hubPin: GroupHub
+    clientPin: GroupClient
 
     ## Initializes an idle McpSessionState.
     func init() {
         this.mode = "idle"
-        this.hub = GroupHub("host", "127.0.0.1", "127.0.0.1", 0, "", false, 0)
-        this.client = GroupClient()
+        h = GroupHub("host", "127.0.0.1", "127.0.0.1", 0, "", false, 0)
+        c = GroupClient()
+        this.hub = h
+        this.hubPin = h
+        this.client = c
+        this.clientPin = c
     }
 
     ## Tears down any active hosted group or client connection cleanly.

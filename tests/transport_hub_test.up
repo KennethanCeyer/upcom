@@ -216,7 +216,13 @@ test "end-to-end encrypted group messaging file transfer clipboard udp probe and
 
     alice.disconnect()
     aliceDup.disconnect()
-    time.sleepMs(30)
+    time.sleepMs(40)
+
+    # Disconnected TCP peers are removed cleanly from /api/state peer roster
+    stAfter = sendRawHttp(webPort, stReq)
+    assertFalse(stAfter.contains("\"alice\""))
+    assertFalse(stAfter.contains("\"alice-2\""))
+    assertTrue(stAfter.contains("\"iphone\""))
 
     atomic.store(stopA, 1)
     hostMsgs = down fHub

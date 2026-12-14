@@ -23,6 +23,7 @@ Shared in-memory bridge state connecting the uplift HTTP API with the active gro
 | `hostPeer` | `hostPeer: str` |
 | `receivedDir` | `receivedDir: str` |
 | `peers` | `peers: list<str>` |
+| `webPeers` | `webPeers: list<str>` |
 | `messages` | `messages: list<str>` |
 | `outboundQueue` | `outboundQueue: list<str>` |
 

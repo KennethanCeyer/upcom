@@ -25,6 +25,8 @@ Stateful runtime held by the MCP server across JSON-RPC tool invocations.
 | `mode` | `mode: str` |
 | `hub` | `hub: GroupHub` |
 | `client` | `client: GroupClient` |
+| `hubPin` | `hubPin: GroupHub` |
+| `clientPin` | `clientPin: GroupClient` |
 
 #### `init`
 
@@ -2561,6 +2563,7 @@ Shared in-memory bridge state connecting the uplift HTTP API with the active gro
 | `hostPeer` | `hostPeer: str` |
 | `receivedDir` | `receivedDir: str` |
 | `peers` | `peers: list<str>` |
+| `webPeers` | `webPeers: list<str>` |
 | `messages` | `messages: list<str>` |
 | `outboundQueue` | `outboundQueue: list<str>` |
 

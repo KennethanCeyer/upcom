@@ -129,6 +129,7 @@ class GroupHub {
         this.webState.hostPeer = this.hostName
         this.webState.peers.clear()
         this.webState.peers.push(this.hostName)
+        this.webState.webPeers.clear()
         this.webState.messages.clear()
         this.webState.outboundQueue.clear()
     }
@@ -205,8 +206,8 @@ class GroupHub {
         for i in range(len(this.peers)) {
             names.push(this.peers[i].name)
         }
-        for i in range(len(this.webState.peers)) {
-            wp = this.webState.peers[i]
+        for i in range(len(this.webState.webPeers)) {
+            wp = this.webState.webPeers[i]
             found = false
             for j in range(len(names)) {
                 if names[j] == wp { found = true }

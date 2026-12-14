@@ -21,6 +21,8 @@ Stateful runtime held by the MCP server across JSON-RPC tool invocations.
 | `mode` | `mode: str` |
 | `hub` | `hub: GroupHub` |
 | `client` | `client: GroupClient` |
+| `hubPin` | `hubPin: GroupHub` |
+| `clientPin` | `clientPin: GroupClient` |
 
 #### `init`
 

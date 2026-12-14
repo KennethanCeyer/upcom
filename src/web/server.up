@@ -21,6 +21,7 @@ class WebBridgeState {
     hostPeer: str
     receivedDir: str
     peers: list<str>
+    webPeers: list<str>
     messages: list<str>
     outboundQueue: list<str>
 
@@ -36,6 +37,7 @@ class WebBridgeState {
         this.receivedDir = receivedDir
         this.peers = list<str>()
         this.peers.push(hostPeer)
+        this.webPeers = list<str>()
         this.messages = list<str>()
         this.outboundQueue = list<str>()
     }
@@ -124,6 +126,7 @@ func webHandleRequest(req: HttpRequest, router: Router, state: WebBridgeState) -
             reqName = doc.get("name").asStr()
         }
         assigned = protoUniquePeerName(reqName, state.peers)
+        state.webPeers.push(assigned)
         state.peers.push(assigned)
         tok = e2eeWebSessionToken(state.roomKey, assigned)
         out = json.object()
