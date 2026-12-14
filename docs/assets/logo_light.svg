@@ -1,18 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 100" width="380" height="100" role="img" aria-label="upcom logo">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 148" width="580" height="148" role="img" aria-label="upcom logo">
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;700&amp;display=swap');
-    .b { font-family: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; font-weight: 500; fill: #71717a; white-space: pre; }
-    .a { font-family: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; font-weight: 700; fill: #09090b; white-space: pre; }
-    .w { font-family: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 34px; font-weight: 700; letter-spacing: -0.6px; fill: #09090b; }
+    .m { font-family: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; font-weight: 500; white-space: pre; }
+    .a { font-family: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; font-weight: 500; white-space: pre; }
   </style>
-  <rect x="1" y="1" width="378" height="98" rx="18" ry="18" fill="#ffffff" stroke="#e4e4e7" stroke-width="1.5"/>
-  <g id="lockup" transform="translate(6, 0)">
-    <text x="56" y="40.0" class="b" xml:space="preserve">╭───╮     ╭───╮</text>
-    <text x="56" y="40.0" class="a" xml:space="preserve">      ──▸      </text>
-    <text x="56" y="55.2" class="b" xml:space="preserve">│   │     │   │</text>
-    <text x="56" y="55.2" class="a" xml:space="preserve">  &gt;         &lt;  </text>
-    <text x="56" y="70.4" class="b" xml:space="preserve">╰───╯     ╰───╯</text>
-    <text x="56" y="70.4" class="a" xml:space="preserve">      ◂──      </text>
-    <text x="218" y="61.0" class="w">upcom</text>
-  </g>
+  <rect x="1" y="1" width="578" height="146" rx="20" ry="20" fill="#ffffff" stroke="#e4e4e7" stroke-width="1.5"/>
+  <text x="42" y="71.3" class="a" fill="#52525b" text-anchor="middle" xml:space="preserve">──▸</text>
+  <text x="42" y="94.8" class="a" fill="#9ca3af" text-anchor="middle" xml:space="preserve">◂──</text>
+  <text x="538" y="71.3" class="a" fill="#9ca3af" text-anchor="middle" xml:space="preserve">──▸</text>
+  <text x="538" y="94.8" class="a" fill="#52525b" text-anchor="middle" xml:space="preserve">◂──</text>
+  <text x="290.0" y="46.5" class="m" fill="#9ca3af" text-anchor="middle" xml:space="preserve">  ╗     ╗       ╗         ╗        ╗     ╗      ╗</text>
+  <text x="290.0" y="46.5" class="m" fill="#09090b" text-anchor="middle" xml:space="preserve">██    ██  ██████    ██████   ██████   ███    ███ </text>
+  <text x="290.0" y="60.3" class="m" fill="#9ca3af" text-anchor="middle" xml:space="preserve">  ║     ║   ╔══  ╗   ╔════╝   ╔═══  ╗     ╗     ║</text>
+  <text x="290.0" y="60.3" class="m" fill="#09090b" text-anchor="middle" xml:space="preserve">██    ██  ██   ██  ██       ██    ██  ████  ████ </text>
+  <text x="290.0" y="74.1" class="m" fill="#9ca3af" text-anchor="middle" xml:space="preserve">  ║     ║       ╔╝   ║        ║     ║   ╔    ╔  ║</text>
+  <text x="290.0" y="74.1" class="m" fill="#09090b" text-anchor="middle" xml:space="preserve">██    ██  ██████   ██       ██    ██  ██ ████ ██ </text>
+  <text x="290.0" y="87.9" class="m" fill="#9ca3af" text-anchor="middle" xml:space="preserve">  ║     ║   ╔═══╝    ║        ║     ║   ║╚  ╔╝  ║</text>
+  <text x="290.0" y="87.9" class="m" fill="#09090b" text-anchor="middle" xml:space="preserve">██    ██  ██       ██       ██    ██  ██  ██  ██ </text>
+  <text x="290.0" y="101.7" class="m" fill="#9ca3af" text-anchor="middle" xml:space="preserve">╚      ╔╝   ║      ╚      ╗ ╚      ╔╝   ║ ╚═╝   ║</text>
+  <text x="290.0" y="101.7" class="m" fill="#09090b" text-anchor="middle" xml:space="preserve"> ██████   ██        ██████   ██████   ██      ██ </text>
+  <text x="290.0" y="115.5" class="m" fill="#9ca3af" text-anchor="middle" xml:space="preserve"> ╚═════╝  ╚═╝       ╚═════╝  ╚═════╝  ╚═╝     ╚═╝</text>
+  <text x="290.0" y="115.5" class="m" fill="#09090b" text-anchor="middle" xml:space="preserve">                                                 </text>
 </svg>

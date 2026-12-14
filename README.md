@@ -1,9 +1,6 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/logo_dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/logo_light.svg">
-    <img src="./docs/assets/logo_light.svg" alt="upcom logo" width="380">
-  </picture>
+  <img src="./docs/assets/logo_dark.svg#gh-dark-mode-only" width="520" alt="upcom logo" />
+  <img src="./docs/assets/logo_light.svg#gh-light-mode-only" width="520" alt="upcom logo" />
 </p>
 
 <p align="center">
