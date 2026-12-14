@@ -4,10 +4,10 @@
 </p>
 
 <p align="center">
-  End-to-end encrypted, zero-server peer messaging, binary file transfer, clipboard sync, mobile web bridge, and MCP agent communication written in up.
+  End-to-end encrypted, zero-server peer messaging, binary file transfer, clipboard sync, mobile web bridge, and MCP agent communication written in <a href="https://github.com/KennethanCeyer/up">up</a>.
 </p>
 
-`upcom` connects computers, mobile browsers, and AI coding agents directly over a free TCP and UDP port without routing data through a central relay server. One machine starts a group and prints a Short Friendly Code that encodes its IPv4 address, port, flags, 80-bit room secret, and CRC-8 checksum. Any peer that joins with that code receives a distinct handle so humans and AI agents can send targeted messages, transfer binary files with SHA-256 verification, and push clipboard contents across machines.
+`upcom` connects computers, mobile browsers, and AI coding agents directly over a free TCP and UDP port without routing data through a central relay server. One machine starts a group and prints a Short Friendly Code that encodes its IPv4 address, port, flags, 80-bit room secret, and [CRC-8](https://en.wikipedia.org/wiki/Cyclic_redundancy_check) checksum. Any peer that joins with that code receives a distinct handle so humans and AI agents can send targeted messages, transfer binary files with [SHA-256](https://en.wikipedia.org/wiki/SHA-2) verification, and push clipboard contents across machines.
 
 ![upcom demo](./docs/assets/demo_dark.svg#gh-dark-mode-only)
 ![upcom demo](./docs/assets/demo_light.svg#gh-light-mode-only)
@@ -18,7 +18,7 @@ Install `upcom` with one command, or attach it directly to your AI coding agents
 
 ### 1. Build and Install the Binary
 
-Install `upcom` in one command with `curl` or `wget`. The installer fetches `KennethanCeyer/upcom` and its sibling `uplift` dependency, compiles an optimized binary with `up`, and installs it to `~/.local/bin/upcom`.
+Install `upcom` in one command with `curl` or `wget`. The installer fetches `KennethanCeyer/upcom` and its sibling [`uplift`](https://github.com/KennethanCeyer/uplift) dependency, compiles an optimized binary with [`up`](https://github.com/KennethanCeyer/up), and installs it to `~/.local/bin/upcom`.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | sh
@@ -49,7 +49,7 @@ upcom doctor
 
 ### 2. Attach to AI Coding Agents
 
-Register the bundled `upcom` skill and local `upcom mcp` server across every detected agent (Claude Code, Antigravity/Gemini, Codex CLI, Cursor, GitHub Copilot, and OpenCode) without overwriting existing MCP servers.
+Register the bundled `upcom` skill and local `upcom mcp` [MCP](https://github.com/modelcontextprotocol/modelcontextprotocol) server across every detected agent ([Claude Code](https://github.com/anthropics/claude-code), Antigravity/[Gemini CLI](https://github.com/google-gemini/gemini-cli), [Codex CLI](https://github.com/openai/codex), [Cursor](https://cursor.com/), [GitHub Copilot](https://github.com/features/copilot), and [OpenCode](https://github.com/anomalyco/opencode)) without overwriting existing MCP servers.
 
 ```bash
 upcom plug
@@ -109,17 +109,17 @@ Enable the built-in mobile web bridge when hosting so phones and tablets can joi
 upcom host --name studio-mac --web
 ```
 
-`upcom` serves the mobile interface using `uplift` and prints a link carrying the join code in the URL fragment (`/#code=...`). Because URL fragments are never sent in HTTP request paths, the join code stays off proxy and server access logs while pre-filling the browser login form.
+`upcom` serves the mobile interface using [`uplift`](https://github.com/KennethanCeyer/uplift) and prints a link carrying the join code in the URL fragment (`/#code=...`). Because URL fragments are never sent in HTTP request paths, the join code stays off proxy and server access logs while pre-filling the browser login form.
 
-The mobile interface adapts automatically to Light and Dark themes, supports targeting specific peers (`@all`, `@studio-mac`, `@agent-a`), uploads and downloads binary files losslessly via zero-copy `sendfile(2)`, and syncs text with the Web Clipboard API.
+The mobile interface adapts automatically to Light and Dark themes, supports targeting specific peers (`@all`, `@studio-mac`, `@agent-a`), uploads and downloads binary files losslessly via zero-copy [`sendfile(2)`](https://man7.org/linux/man-pages/man2/sendfile.2.html), and syncs text with the [Web Clipboard API](https://developer.mozilla.org/en-US/docs/Web/API/Clipboard_API).
 
 ## Security Model
 
 Every peer connection protects data in transit and hides protocol metadata from port scanners.
 
-- **Client-first silent drop:** When a TCP socket connects, the host sends zero bytes until the client presents a valid HMAC-SHA256 knock proving possession of the room key. Scanners sending HTTP probes, SSH banners, or invalid tags receive silence and an immediate close.
+- **Client-first silent drop:** When a TCP socket connects, the host sends zero bytes until the client presents a valid [HMAC-SHA256](https://en.wikipedia.org/wiki/HMAC) knock proving possession of the room key. Scanners sending HTTP probes, SSH banners, or invalid tags receive silence and an immediate close.
 - **Per-IP rate limiting:** Repeated failed knocks trigger escalating silent lockouts per source IP address.
-- **Mutual authentication and AEAD encryption:** After verifying the client knock in constant time, the host returns a signed welcome tag. Both sides derive separate directional keys (`c2s` and `s2c`) and wrap every frame in ChaCha20 plus HMAC-SHA256 authenticated encryption bound to a strictly monotonic sequence counter to prevent replay and tampering.
+- **Mutual authentication and AEAD encryption:** After verifying the client knock in [constant time](https://en.wikipedia.org/wiki/Timing_attack), the host returns a signed welcome tag. Both sides derive separate directional keys (`c2s` and `s2c`) and wrap every frame in [ChaCha20](https://en.wikipedia.org/wiki/Salsa20#ChaCha_variant) plus HMAC-SHA256 [AEAD](https://en.wikipedia.org/wiki/Authenticated_encryption) bound to a strictly monotonic sequence counter to prevent replay and tampering.
 - **Opaque web bridge endpoints:** Every `/api/*` endpoint on the optional mobile web bridge requires a constant-time verified HMAC session token and returns an opaque `404` for unauthenticated requests.
 
 Read the full cryptographic and wire specification in [docs/PROTOCOL.md](./docs/PROTOCOL.md).
@@ -138,17 +138,17 @@ Keep the following operational boundaries in mind when running `upcom`:
 
 ## Router and Firewall Fallbacks
 
-If a direct connection cannot reach the host because of a local firewall or strict router NAT, `upcom join` fails quickly after the bounded connect timeout instead of hanging, then prints three concise fallback steps tailored to your operating system:
+If a direct connection cannot reach the host because of a local firewall or strict router [NAT](https://en.wikipedia.org/wiki/Network_address_translation), `upcom join` fails quickly after the bounded connect timeout instead of hanging, then prints three concise fallback steps tailored to your operating system:
 
 1. Allow the host TCP port on the local firewall (`ufw`, macOS Firewall, or Windows `netsh`).
-2. Forward the port on the router or host on a WireGuard or Tailscale address via `upcom host --ip <vpn-ip>`.
-3. Open a single SSH local port forward (`ssh -N -L <port>:127.0.0.1:<port> <user>@<host>`) and join `127.0.0.1`.
+2. Forward the port on the router or host on a [WireGuard](https://github.com/WireGuard) or [Tailscale](https://github.com/tailscale/tailscale) address via `upcom host --ip <vpn-ip>`.
+3. Open a single [SSH local port forward](https://en.wikipedia.org/wiki/Tunneling_protocol#Secure_Shell_tunneling) (`ssh -N -L <port>:127.0.0.1:<port> <user>@<host>`) and join `127.0.0.1`.
 
 Run `upcom doctor <code>` at any time to verify reachability and display tailored guidance. Full platform steps are listed in [docs/TROUBLESHOOTING.md](./docs/TROUBLESHOOTING.md).
 
 ## Quality Gates and Cross-Platform Builds
 
-Run tests with line coverage, static linting, reference documentation checks, and Windows PE32+ cross-compilation directly through `up`.
+Run tests with line coverage, static linting, reference documentation checks, and Windows [PE32+](https://en.wikipedia.org/wiki/Portable_Executable) cross-compilation directly through `up`.
 
 ```bash
 up test --coverage tests/
