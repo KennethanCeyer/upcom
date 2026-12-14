@@ -12,7 +12,7 @@ func uiHeader(title: str, subtitle: str) -> str {
     }
     sub = subtitle
     if !sub.contains("\x1b[") { sub = term.dim(sub) }
-    return term.bold(term.cyan(title)) + "  " + sub + "\n" + term.gray(term.hr(52))
+    return term.bold(term.cyan(title)) + " " + sub + "\n" + term.gray(term.hr(52))
 }
 
 ## Formats a green `ok` status line.

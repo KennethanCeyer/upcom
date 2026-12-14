@@ -27,17 +27,30 @@ Most sessions take three short commands with zero extra flags.
 
 ### 1. Install
 
-Build and install `upcom` to `~/.local/bin/upcom` (requires the `up` compiler):
+Install `upcom` in one line with `curl`:
 
 ```bash
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | sh
 ```
 
-Or build manually from source:
+Or with `wget`:
 
 ```bash
+wget -qO- https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | sh
+```
+
+The installer downloads `upcom`, builds it to `~/.local/bin/upcom`, and prints a confirmation line. To choose a custom directory or pin a release tag, set `UPCOM_INSTALL_DIR` or `UPCOM_REF` (for example `curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | UPCOM_REF=v0.1.0 sh`).
+
+<details>
+<summary>Building manually from a local clone</summary>
+
+```bash
+git clone https://github.com/KennethanCeyer/upcom.git
+cd upcom
 up build -O2 -o ~/.local/bin/upcom src/main.up
 ```
+
+</details>
 
 ### 2. Start a Group on Computer A
 
@@ -48,7 +61,7 @@ upcom host
 ```
 
 ```text
-upcom host  studio-mac ready
+upcom host studio-mac ready
 ────────────────────────────────────────────────────
   code        461B-78A9-3T9P-8A75-GGSZ-B2G
   join        upcom join 461B-78A9-3T9P-8A75-GGSZ-B2G

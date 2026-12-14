@@ -15,7 +15,7 @@ upcom host --chat
 `upcom` picks a free port automatically and prints a join code:
 
 ```text
-upcom host  studio-mac ready
+upcom host studio-mac ready
 ────────────────────────────────────────────────────
   code        461B-78A9-3T9P-8A75-GGSZ-B2G
   join        upcom join 461B-78A9-3T9P-8A75-GGSZ-B2G
