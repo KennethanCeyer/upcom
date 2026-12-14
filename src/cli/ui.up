@@ -1,0 +1,84 @@
+##! Minimal monochrome and semantic ANSI CLI presentation helpers powered by `import term`.
+
+import term
+
+## Renders a clean header with a subtle hairline rule and zero decorative boxes.
+## @param title Primary command or tool name.
+## @param subtitle Concise secondary status label.
+## @returns Formatted header block.
+func uiHeader(title: str, subtitle: str) -> str {
+    if subtitle == "" {
+        return term.bold(term.cyan(title)) + "\n" + term.gray(term.hr(52))
+    }
+    sub = subtitle
+    if !sub.contains("\x1b[") { sub = term.dim(sub) }
+    return term.bold(term.cyan(title)) + "  " + sub + "\n" + term.gray(term.hr(52))
+}
+
+## Formats a green `ok` status line.
+## @param msg Status message.
+## @returns Formatted line.
+func uiOk(msg: str) -> str {
+    return term.bold(term.green("ok")) + "   " + msg
+}
+
+## Formats a yellow `warn` status line.
+## @param msg Warning message.
+## @returns Formatted line.
+func uiWarn(msg: str) -> str {
+    return term.bold(term.yellow("warn")) + " " + msg
+}
+
+## Formats a red `err` status line.
+## @param msg Error message.
+## @returns Formatted line.
+func uiErr(msg: str) -> str {
+    return term.bold(term.red("err")) + "  " + msg
+}
+
+## Formats a cyan `info` status line.
+## @param msg Informational message.
+## @returns Formatted line.
+func uiInfo(msg: str) -> str {
+    return term.bold(term.cyan("info")) + " " + msg
+}
+
+## Pads `s` on the right to visible column `width`, accounting for ANSI escape codes.
+## @param s Input string.
+## @param width Target visible width.
+## @returns Right-padded string.
+func uiPadRight(s: str, width: int) -> str {
+    vis = term.visibleLen(s)
+    if vis >= width { return s }
+    sb = StrBuf()
+    sb.append(s)
+    for i in range(width - vis) {
+        sb.append(" ")
+    }
+    return sb.str()
+}
+
+## Formats a key-value metadata row with dim aligned label.
+## @param label Short field name.
+## @param val Field value.
+## @returns Formatted key-value line.
+func uiKv(label: str, val: str) -> str {
+    return "  " + term.dim(uiPadRight(label, 12)) + val
+}
+
+## Formats a compact chat or event message line.
+## @param fromPeer Sender handle.
+## @param toPeer Target handle or `"all"`.
+## @param kind Message kind (`"msg"`, `"clip"`, `"file"`).
+## @param body Displayed content or filename summary.
+## @returns Formatted line.
+func uiChatLine(fromPeer: str, toPeer: str, kind: str, body: str) -> str {
+    tag = term.bold(term.cyan(fromPeer))
+    if toPeer != "" && toPeer != "all" {
+        tag = tag + term.dim(" -> ") + term.magenta(toPeer)
+    }
+    prefix = ""
+    if kind == "clip" { prefix = term.yellow("[clip] ") }
+    else if kind == "file" { prefix = term.green("[file] ") }
+    return tag + term.dim(" ") + prefix + body
+}

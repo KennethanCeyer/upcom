@@ -1,0 +1,9 @@
+# Build outputs
+upcom
+upcom.exe
+dist/
+*.o
+*.ll
+*.cast
+*.log
+.upcom-tmp/

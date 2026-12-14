@@ -1,0 +1,482 @@
+##! Command-line router for all upcom subcommands with concise minimalist output and firewall fallback guidance.
+
+import os
+import io
+import term
+import signal
+import time
+import JoinCode, codeDecode from core.code
+import WireEnvelope from core.protocol
+import GroupHub from session.hub
+import GroupClient from session.client
+import storeLoadSession, storeReadInbox, storeClearInbox from session.store
+import clipRead from platform.clipboard
+import fwRunDoctor, fwFallbackSteps from platform.firewall
+import plugAttach, plugDetach from agent.plug
+import mcpServeStdio from agent.mcp
+import uiHeader, uiOk, uiWarn, uiErr, uiInfo, uiKv, uiChatLine from cli.ui
+import shellRunHost, shellRunClient from cli.shell
+
+## Prints concise, usage-first help text for the `upcom` CLI.
+func cmdPrintHelp() -> nil {
+    print(uiHeader("upcom 0.1.0", "encrypted zero-server peer & agent communication"))
+    print("""
+Usage:
+  upcom host [--name N] [--port P] [--ip IP] [--pass S] [--web] [--web-port P] [--chat]
+  upcom join <code> [--name N] [--pass S] [--timeout MS]
+  upcom send <peer|all> <message> [--code C] [--name N]
+  upcom file <peer|all> <path> [--code C] [--name N]
+  upcom clip <peer|all> [text] [--code C] [--name N]
+  upcom peers [--code C]
+  upcom inbox [--wait MS] [--clear]
+  upcom code [<code>]
+  upcom doctor [<code>]
+  upcom plug [agent|all]
+  upcom unplug [agent|all]
+  upcom mcp
+  upcom version""")
+}
+
+## Runs `upcom host` to bind TCP/UDP (and optional uplift Web UI) and serve the encrypted group.
+## @param args CLI arguments starting after `host`.
+## @returns Process exit code.
+func cmdHost(args: list<str>) -> int {
+    name = os.hostname()
+    bindHost = "0.0.0.0"
+    advIp = ""
+    port = 0
+    passphrase = ""
+    webOn = false
+    webPort = 0
+    chatMode = false
+    onceMs = 0
+
+    i = 0
+    while i < len(args) {
+        a = args[i]
+        if a == "--name" && i + 1 < len(args) { i += 1; name = args[i] }
+        else if a == "--bind" && i + 1 < len(args) { i += 1; bindHost = args[i] }
+        else if a == "--ip" && i + 1 < len(args) { i += 1; advIp = args[i] }
+        else if a == "--port" && i + 1 < len(args) { i += 1; port = args[i].toInt() }
+        else if a == "--pass" && i + 1 < len(args) { i += 1; passphrase = args[i] }
+        else if a == "--web" { webOn = true }
+        else if a == "--web-port" && i + 1 < len(args) { i += 1; webOn = true; webPort = args[i].toInt() }
+        else if a == "--chat" { chatMode = true }
+        else if a == "--serve-ms" && i + 1 < len(args) { i += 1; onceMs = args[i].toInt() }
+        i += 1
+    }
+
+    hub = GroupHub(name, bindHost, advIp, port, passphrase, webOn, webPort)
+    if !hub.start() {
+        print(uiErr("failed to bind " + bindHost + ":" + str(port)))
+        return 1
+    }
+
+    print(uiHeader("upcom host", hub.hostName + " ready"))
+    print(uiKv("code", term.bold(term.green(hub.joinCode))))
+    print(uiKv("join", "upcom join " + hub.joinCode))
+    if hub.webEnabled {
+        print(uiKv("mobile web", "http://" + hub.advertisedHost + ":" + str(hub.webPort) + "/#code=" + hub.joinCode))
+    }
+    io.flush()
+
+    if onceMs > 0 {
+        endMs = time.nowMs() + onceMs
+        while time.nowMs() < endMs {
+            hub.step(20)
+        }
+        hub.stop()
+        return 0
+    }
+
+    if chatMode {
+        shellRunHost(hub)
+        hub.stop()
+        return 0
+    }
+
+    signal.watch(signal.sigInt())
+    signal.watch(signal.sigTerm())
+    while hub.running {
+        if signal.received(signal.sigInt()) || signal.received(signal.sigTerm()) {
+            break
+        }
+        hub.step(100)
+        if len(hub.hostInbox) > 0 {
+            for hi in range(len(hub.hostInbox)) {
+                m = hub.hostInbox[hi]
+                if m.kind == "file" {
+                    print(uiChatLine(m.fromPeer, m.toPeer, "file", m.fileName + " (" + str(m.fileSize) + " B) -> " + m.body))
+                } else {
+                    print(uiChatLine(m.fromPeer, m.toPeer, m.kind, m.body))
+                }
+                io.flush()
+            }
+            hub.hostInbox.clear()
+        }
+    }
+    hub.stop()
+    return 0
+}
+
+## Runs `upcom join <code>` to connect to a hosted group and open the interactive chat shell.
+## @param args CLI arguments starting after `join`.
+## @returns Process exit code.
+func cmdJoin(args: list<str>) -> int {
+    if len(args) == 0 {
+        print(uiErr("usage: upcom join <code> [--name N] [--pass S]"))
+        return 1
+    }
+    codeStr = args[0]
+    name = os.hostname()
+    passphrase = ""
+    toMs = 2500
+    i = 1
+    while i < len(args) {
+        a = args[i]
+        if a == "--name" && i + 1 < len(args) { i += 1; name = args[i] }
+        else if a == "--pass" && i + 1 < len(args) { i += 1; passphrase = args[i] }
+        else if a == "--timeout" && i + 1 < len(args) { i += 1; toMs = args[i].toInt() }
+        i += 1
+    }
+
+    cli = GroupClient()
+    if !cli.connect(codeStr, name, passphrase, toMs) {
+        print(uiErr(cli.channel.err))
+        jc = codeDecode(codeStr)
+        steps = fwFallbackSteps(jc.host, jc.port, cli.channel.errKind)
+        for s in range(len(steps)) {
+            print("  " + term.dim(steps[s]))
+        }
+        return 1
+    }
+    cli.waitReactive(80)
+    print(uiHeader("upcom", cli.channel.peerId + " connected to " + cli.channel.remotePeer))
+    print(uiKv("peers", cli.peers.join(", ")))
+    shellRunClient(cli)
+    cli.disconnect()
+    return 0
+}
+
+## Resolves an explicit `--code` or falls back to the last persisted session code.
+## @param explicitCode Code passed via CLI flag.
+## @returns Resolved code string (empty if none available).
+func cmdResolveCode(explicitCode: str) -> str {
+    if explicitCode.trim() != "" { return explicitCode.trim() }
+    rec = storeLoadSession()
+    return rec.code
+}
+
+## Runs `upcom send <peer|all> <message>` as a fast one-shot encrypted dispatch.
+## @param args CLI arguments starting after `send`.
+## @returns Process exit code.
+func cmdSend(args: list<str>) -> int {
+    codeStr = ""
+    name = os.hostname()
+    passphrase = ""
+    pos = list<str>()
+    i = 0
+    while i < len(args) {
+        a = args[i]
+        if a == "--code" && i + 1 < len(args) { i += 1; codeStr = args[i] }
+        else if a == "--name" && i + 1 < len(args) { i += 1; name = args[i] }
+        else if a == "--pass" && i + 1 < len(args) { i += 1; passphrase = args[i] }
+        else { pos.push(a) }
+        i += 1
+    }
+    if len(pos) < 2 {
+        print(uiErr("usage: upcom send <peer|all> <message> [--code C]"))
+        return 1
+    }
+    target = pos[0].stripPrefix("@")
+    msgParts = list<str>()
+    for j in range(1, len(pos)) { msgParts.push(pos[j]) }
+    msg = msgParts.join(" ")
+
+    rc = cmdResolveCode(codeStr)
+    if rc == "" {
+        print(uiErr("no active join code; pass --code <code>"))
+        return 1
+    }
+    cli = GroupClient()
+    if !cli.connect(rc, name, passphrase, 2500) {
+        print(uiErr(cli.channel.err))
+        return 1
+    }
+    ok = cli.sendMessage(target, msg)
+    time.sleepMs(20)
+    cli.disconnect()
+    if !ok {
+        print(uiErr("failed to send message"))
+        return 1
+    }
+    print(uiOk("sent -> " + target))
+    return 0
+}
+
+## Runs `upcom file <peer|all> <path>` for binary-safe encrypted chunked transfer.
+## @param args CLI arguments starting after `file`.
+## @returns Process exit code.
+func cmdFile(args: list<str>) -> int {
+    codeStr = ""
+    name = os.hostname()
+    passphrase = ""
+    pos = list<str>()
+    i = 0
+    while i < len(args) {
+        a = args[i]
+        if a == "--code" && i + 1 < len(args) { i += 1; codeStr = args[i] }
+        else if a == "--name" && i + 1 < len(args) { i += 1; name = args[i] }
+        else if a == "--pass" && i + 1 < len(args) { i += 1; passphrase = args[i] }
+        else { pos.push(a) }
+        i += 1
+    }
+    if len(pos) < 2 {
+        print(uiErr("usage: upcom file <peer|all> <path> [--code C]"))
+        return 1
+    }
+    target = pos[0].stripPrefix("@")
+    fp = pos[1]
+    rc = cmdResolveCode(codeStr)
+    if rc == "" {
+        print(uiErr("no active join code; pass --code <code>"))
+        return 1
+    }
+    cli = GroupClient()
+    if !cli.connect(rc, name, passphrase, 2500) {
+        print(uiErr(cli.channel.err))
+        return 1
+    }
+    n = cli.sendFile(target, fp)
+    time.sleepMs(30)
+    cli.disconnect()
+    if n == 0 {
+        print(uiErr("failed to send file: " + fp))
+        return 1
+    }
+    print(uiOk("sent file " + fp + " -> " + target))
+    return 0
+}
+
+## Runs `upcom clip <peer|all> [text]` to push local clipboard or text to remote peer(s).
+## @param args CLI arguments starting after `clip`.
+## @returns Process exit code.
+func cmdClip(args: list<str>) -> int {
+    codeStr = ""
+    name = os.hostname()
+    passphrase = ""
+    pos = list<str>()
+    i = 0
+    while i < len(args) {
+        a = args[i]
+        if a == "--code" && i + 1 < len(args) { i += 1; codeStr = args[i] }
+        else if a == "--name" && i + 1 < len(args) { i += 1; name = args[i] }
+        else if a == "--pass" && i + 1 < len(args) { i += 1; passphrase = args[i] }
+        else { pos.push(a) }
+        i += 1
+    }
+    target = "all"
+    txt = ""
+    if len(pos) >= 1 { target = pos[0].stripPrefix("@") }
+    if len(pos) >= 2 {
+        rest = list<str>()
+        for j in range(1, len(pos)) { rest.push(pos[j]) }
+        txt = rest.join(" ")
+    }
+    if txt == "" { txt = clipRead() }
+    if txt == "" {
+        print(uiWarn("clipboard is empty"))
+        return 1
+    }
+    rc = cmdResolveCode(codeStr)
+    if rc == "" {
+        print(uiErr("no active join code; pass --code <code>"))
+        return 1
+    }
+    cli = GroupClient()
+    if !cli.connect(rc, name, passphrase, 2500) {
+        print(uiErr(cli.channel.err))
+        return 1
+    }
+    ok = cli.sendClipboard(target, txt)
+    time.sleepMs(20)
+    cli.disconnect()
+    if !ok {
+        print(uiErr("failed pushing clipboard"))
+        return 1
+    }
+    print(uiOk("clipboard pushed (" + str(len(txt)) + " B) -> " + target))
+    return 0
+}
+
+## Runs `upcom code [<code>]` to inspect the active code or decode a provided join code.
+## @param args CLI arguments starting after `code`.
+## @returns Process exit code.
+func cmdCode(args: list<str>) -> int {
+    raw = ""
+    if len(args) >= 1 { raw = args[0] }
+    else { raw = cmdResolveCode("") }
+    if raw == "" {
+        print(uiWarn("no active session code"))
+        return 1
+    }
+    jc = codeDecode(raw)
+    if !jc.valid {
+        print(uiErr(jc.err))
+        return 1
+    }
+    print(uiHeader("upcom code", "valid v" + str(jc.version)))
+    print(uiKv("endpoint", jc.host + ":" + str(jc.port)))
+    webStr = "off"
+    if jc.webEnabled { webStr = "on" }
+    print(uiKv("web ui", webStr))
+    passStr = "none"
+    if jc.hasPassphrase { passStr = "required" }
+    print(uiKv("passphrase", passStr))
+    return 0
+}
+
+## Runs `upcom doctor [<code>]` to inspect local network, clipboard, and optional remote reachability.
+## @param args CLI arguments starting after `doctor`.
+## @returns Process exit code.
+func cmdDoctor(args: list<str>) -> int {
+    codeStr = ""
+    if len(args) >= 1 { codeStr = args[0] }
+    rep = fwRunDoctor(codeStr, 1500)
+    print(uiHeader("upcom doctor", "network & firewall check"))
+    print(uiKv("local ip", rep.localIp))
+    if rep.tcpBindOk { print(uiOk("tcp listener bind")) } else { print(uiErr("tcp listener bind")) }
+    if rep.udpBindOk { print(uiOk("udp probe bind")) } else { print(uiErr("udp probe bind")) }
+    print(uiKv("clipboard", rep.clipBackend))
+    if rep.targetChecked {
+        if rep.targetReachable {
+            print(uiOk("reachable " + rep.targetHost + ":" + str(rep.targetPort)))
+        } else {
+            print(uiWarn("unreachable " + rep.targetHost + ":" + str(rep.targetPort)))
+        }
+    }
+    for i in range(len(rep.notes)) {
+        print("  " + term.dim(rep.notes[i]))
+    }
+    return 0
+}
+
+## Runs `upcom inbox [--clear]` to display persisted incoming messages and received files.
+## @param args CLI arguments starting after `inbox`.
+## @returns Process exit code.
+func cmdInbox(args: list<str>) -> int {
+    doClear = false
+    for i in range(len(args)) {
+        if args[i] == "--clear" { doClear = true }
+    }
+    items = storeReadInbox()
+    if len(items) == 0 {
+        print(uiInfo("inbox empty"))
+        return 0
+    }
+    for i in range(len(items)) {
+        m = items[i]
+        print(uiChatLine(m.fromPeer, m.toPeer, m.kind, m.body))
+    }
+    if doClear { storeClearInbox() }
+    return 0
+}
+
+## Runs `upcom peers [--code C]` to inspect active peers in the group.
+## @param args CLI arguments starting after `peers`.
+## @returns Process exit code.
+func cmdPeers(args: list<str>) -> int {
+    codeStr = ""
+    passphrase = ""
+    i = 0
+    while i < len(args) {
+        if args[i] == "--code" && i + 1 < len(args) { i += 1; codeStr = args[i] }
+        else if args[i] == "--pass" && i + 1 < len(args) { i += 1; passphrase = args[i] }
+        i += 1
+    }
+    rc = cmdResolveCode(codeStr)
+    if rc == "" {
+        print(uiErr("no active join code; pass --code <code>"))
+        return 1
+    }
+    cli = GroupClient()
+    if !cli.connect(rc, "probe", passphrase, 2500) {
+        print(uiErr(cli.channel.err))
+        return 1
+    }
+    cli.waitReactive(80)
+    print(uiInfo("peers (" + str(len(cli.peers)) + "): " + cli.peers.join(", ")))
+    cli.disconnect()
+    return 0
+}
+
+## Runs `upcom plug [agent|all]` or `upcom unplug [agent|all]` for one-line AI agent integration.
+## @param detach True for `unplug`, false for `plug`.
+## @param args CLI arguments after `plug`/`unplug`.
+## @returns Process exit code.
+func cmdPlug(detach: bool, args: list<str>) -> int {
+    target = "all"
+    if len(args) >= 1 { target = args[0] }
+    if detach {
+        removed = plugDetach(target)
+        if len(removed) == 0 {
+            print(uiInfo("no attached agents found"))
+            return 0
+        }
+        print(uiOk("detached from " + removed.join(", ")))
+        return 0
+    }
+    res = plugAttach(target)
+    if len(res.agents) == 0 {
+        print(uiWarn("no matching AI agents detected (pass claude, gemini, codex, cursor, copilot, or opencode)"))
+        return 1
+    }
+    print(uiOk("attached upcom skill + MCP to " + res.agents.join(", ")))
+    return 0
+}
+
+## Dispatches top-level `upcom` CLI arguments (excluding argv[0]).
+## @param rawArgs Subcommand and flags.
+## @returns Process exit code.
+func cmdDispatch(rawArgs: list<str>) -> int {
+    args = list<str>()
+    for i in range(len(rawArgs)) {
+        if rawArgs[i] == "--no-color" {
+            term.setColor(false)
+        } else {
+            args.push(rawArgs[i])
+        }
+    }
+    if len(args) == 0 {
+        cmdPrintHelp()
+        return 0
+    }
+    cmd = args[0]
+    rest = list<str>()
+    for i in range(1, len(args)) {
+        rest.push(args[i])
+    }
+    if cmd == "version" || cmd == "-v" || cmd == "--version" {
+        print("upcom 0.1.0")
+        return 0
+    }
+    if cmd == "help" || cmd == "-h" || cmd == "--help" {
+        cmdPrintHelp()
+        return 0
+    }
+    if cmd == "host" { return cmdHost(rest) }
+    if cmd == "join" { return cmdJoin(rest) }
+    if cmd == "send" { return cmdSend(rest) }
+    if cmd == "file" { return cmdFile(rest) }
+    if cmd == "clip" { return cmdClip(rest) }
+    if cmd == "peers" { return cmdPeers(rest) }
+    if cmd == "inbox" { return cmdInbox(rest) }
+    if cmd == "code" { return cmdCode(rest) }
+    if cmd == "doctor" { return cmdDoctor(rest) }
+    if cmd == "plug" { return cmdPlug(false, rest) }
+    if cmd == "unplug" { return cmdPlug(true, rest) }
+    if cmd == "mcp" { return mcpServeStdio() }
+
+    print(uiErr("unknown command: " + cmd))
+    return 1
+}

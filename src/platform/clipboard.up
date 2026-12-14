@@ -1,0 +1,100 @@
+##! Cross-platform clipboard read/write adapters for Linux (Wayland/X11), macOS, Windows/WSL, and OSC 52 terminals.
+
+import os
+import file
+import path
+import crypto
+import process
+
+## Detects the best available system clipboard backend name for a given platform and tool availability.
+## @param plat Platform string (`linux`, `darwin`, `windows`).
+## @param hasClipExe True if `clip.exe` is available (Windows or WSL).
+## @param hasWlCopy True if `wl-copy` is available under Wayland.
+## @param hasXclip True if `xclip` is available.
+## @param hasXsel True if `xsel` is available.
+## @returns Backend identifier (`pbcopy`, `clip.exe`, `wl-copy`, `xclip`, `xsel`, or `osc52`).
+func clipSelectBackend(plat: str, hasClipExe: bool, hasWlCopy: bool, hasXclip: bool, hasXsel: bool) -> str {
+    p = plat.toLower()
+    if p.contains("darwin") || p.contains("mac") { return "pbcopy" }
+    if p.contains("win") || hasClipExe { return "clip.exe" }
+    if hasWlCopy { return "wl-copy" }
+    if hasXclip { return "xclip" }
+    if hasXsel { return "xsel" }
+    return "osc52"
+}
+
+## Detects the best available system clipboard backend on the current machine.
+## @returns Backend name (`"file"`, `"pbcopy"`, `"clip.exe"`, `"wl-copy"`, `"xclip"`, `"xsel"`, or `"osc52"`).
+func clipDetectBackend() -> str {
+    if os.env("UPCOM_CLIP_FILE") != "" { return "file" }
+    hasClip = process.capture("command -v clip.exe 2>/dev/null").trim() != ""
+    hasWl = os.env("WAYLAND_DISPLAY") != "" && process.capture("command -v wl-copy 2>/dev/null").trim() != ""
+    hasXc = process.capture("command -v xclip 2>/dev/null").trim() != ""
+    hasXs = process.capture("command -v xsel 2>/dev/null").trim() != ""
+    return clipSelectBackend(os.platform(), hasClip, hasWl, hasXc, hasXs)
+}
+
+## Returns the OS shell command to write `tmpPath` into the clipboard for `backend`, or `""` for OSC 52.
+## @param backend Backend identifier from `clipDetectBackend`.
+## @param tmpPath Temporary file holding UTF-8 clipboard bytes.
+## @returns Shell command string, or `""` for OSC 52 fallback.
+func clipWriteCommand(backend: str, tmpPath: str) -> str {
+    if backend == "pbcopy" { return "pbcopy < '" + tmpPath + "'" }
+    if backend == "clip.exe" { return "clip.exe < '" + tmpPath + "'" }
+    if backend == "wl-copy" { return "wl-copy < '" + tmpPath + "'" }
+    if backend == "xclip" { return "xclip -selection clipboard < '" + tmpPath + "'" }
+    if backend == "xsel" { return "xsel --clipboard --input < '" + tmpPath + "'" }
+    return ""
+}
+
+## Returns the OS shell command to read the system clipboard for `backend`, or `""` if unsupported.
+## @param backend Backend identifier from `clipDetectBackend`.
+## @returns Shell command string, or `""`.
+func clipReadCommand(backend: str) -> str {
+    if backend == "pbcopy" { return "pbpaste 2>/dev/null" }
+    if backend == "clip.exe" { return "powershell.exe -NoProfile -Command Get-Clipboard 2>/dev/null" }
+    if backend == "wl-copy" { return "wl-paste -n 2>/dev/null" }
+    if backend == "xclip" { return "xclip -selection clipboard -o 2>/dev/null" }
+    if backend == "xsel" { return "xsel --clipboard --output 2>/dev/null" }
+    return ""
+}
+
+## Encodes text as an OSC 52 terminal escape sequence for SSH/remote terminal clipboard sync.
+## @param text UTF-8 text to place in the terminal clipboard.
+## @returns OSC 52 escape sequence string.
+func clipOsc52Sequence(text: str) -> str {
+    b64 = crypto.b64Enc(text)
+    return "\x1b]52;c;" + b64 + "\x07"
+}
+
+## Writes `text` into the local system clipboard using the detected backend (or `UPCOM_CLIP_FILE` in tests).
+## @param text UTF-8 text to copy.
+## @returns True if clipboard write succeeded.
+func clipWrite(text: str) -> bool {
+    mockFile = os.env("UPCOM_CLIP_FILE")
+    if mockFile != "" {
+        file.mkdirAll(path.dir(mockFile))
+        return file.writeAll(mockFile, text) >= 0
+    }
+    backend = clipDetectBackend()
+    tmpP = path.join(file.tempDir(), "upcom_clip_" + str(os.pid()) + ".tmp")
+    file.writeAll(tmpP, text)
+    cmd = clipWriteCommand(backend, tmpP)
+    rc = 0
+    if cmd != "" { rc = process.exec(cmd) }
+    file.remove(tmpP)
+    return rc == 0
+}
+
+## Reads current UTF-8 text from the local system clipboard (or `UPCOM_CLIP_FILE` in tests).
+## @returns Clipboard text string (empty if unavailable).
+func clipRead() -> str {
+    mockFile = os.env("UPCOM_CLIP_FILE")
+    if mockFile != "" {
+        if !file.exists(mockFile) { return "" }
+        return file.readAll(mockFile)
+    }
+    cmd = clipReadCommand(clipDetectBackend())
+    if cmd == "" { return "" }
+    return process.capture(cmd).trimEnd()
+}

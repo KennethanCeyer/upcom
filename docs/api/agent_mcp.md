@@ -1,0 +1,154 @@
+# Module `agent.mcp`
+
+Source: `src/agent/mcp.up`
+
+Built-in local stdio JSON-RPC 2.0 MCP server (`upcom mcp`) enabling lightweight event-driven agent-to-agent and agent-to-human communication across machines.
+
+## Classes
+
+### `McpSessionState`
+
+```up
+class McpSessionState
+```
+
+Stateful runtime held by the MCP server across JSON-RPC tool invocations.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `mode` | `mode: str` |
+| `hub` | `hub: GroupHub` |
+| `client` | `client: GroupClient` |
+
+#### `init`
+
+```up
+func init()
+```
+
+Initializes an idle McpSessionState.
+
+#### `reset`
+
+```up
+func reset()
+```
+
+Tears down any active hosted group or client connection cleanly.
+
+## Functions
+
+### `mcpProp`
+
+```up
+func mcpProp(ty: str, desc: str) -> Json
+```
+
+Helper constructing a JSON Schema property object for MCP tool definitions.
+
+| Parameter | Description |
+| --- | --- |
+| `ty` | JSON Schema primitive type (`"string"`, `"integer"`, `"boolean"`). |
+| `desc` | Concise property description. |
+
+**Returns:** Json schema object.
+
+### `mcpMakeTool`
+
+```up
+func mcpMakeTool(name: str, desc: str, props: Json, required: list<str>) -> Json
+```
+
+Helper constructing an MCP tool definition object.
+
+| Parameter | Description |
+| --- | --- |
+| `name` | Tool identifier. |
+| `desc` | Tool description. |
+| `props` | Input properties Json object. |
+| `required` | List of required property names. |
+
+**Returns:** MCP tool Json object.
+
+### `mcpBuildTools`
+
+```up
+func mcpBuildTools() -> Json
+```
+
+Builds the complete MCP `tools/list` array exposed by `upcom mcp`.
+
+**Returns:** Json array of 10 MCP tool descriptors.
+
+### `mcpTextResult`
+
+```up
+func mcpTextResult(text: str, isErr: bool) -> Json
+```
+
+Wraps text content in a standard MCP tool result Json object.
+
+| Parameter | Description |
+| --- | --- |
+| `text` | Result text payload. |
+| `isErr` | True when reporting a tool error. |
+
+**Returns:** MCP result Json object.
+
+### `mcpFormatEnvelopes`
+
+```up
+func mcpFormatEnvelopes(items: list<WireEnvelope>) -> str
+```
+
+Formats a list of WireEnvelopes into a concise JSON array string for agent consumption.
+
+| Parameter | Description |
+| --- | --- |
+| `items` | Envelopes to serialize. |
+
+**Returns:** JSON array string.
+
+### `mcpDispatchTool`
+
+```up
+func mcpDispatchTool(state: McpSessionState, name: str, args: Json) -> Json
+```
+
+Dispatches a single MCP `tools/call` invocation against `state`.
+
+| Parameter | Description |
+| --- | --- |
+| `state` | Active McpSessionState. |
+| `name` | Tool name. |
+| `args` | Tool argument Json object. |
+
+**Returns:** MCP tool result Json object.
+
+### `mcpHandleLine`
+
+```up
+func mcpHandleLine(state: McpSessionState, line: str) -> str
+```
+
+Handles one JSON-RPC 2.0 request line and returns the JSON-RPC response string (empty for notifications).
+
+| Parameter | Description |
+| --- | --- |
+| `state` | Active McpSessionState. |
+| `line` | Single JSON-RPC 2.0 request line. |
+
+**Returns:** JSON-RPC 2.0 response line, or empty string for notifications.
+
+### `mcpServeStdio`
+
+```up
+func mcpServeStdio() -> int
+```
+
+Runs the stdio JSON-RPC 2.0 MCP server loop until stdin closes.
+
+**Returns:** Process exit code 0.
+

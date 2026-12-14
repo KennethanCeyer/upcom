@@ -1,0 +1,481 @@
+##! Event-driven (`asyncio` epoll) group host multiplexing E2EE TCP peers, authenticated UDP reachability probes, and optional uplift Web bridge.
+
+import net
+import udp
+import asyncio
+import time
+import crypto
+import file
+import path
+import codeEncode from core.code
+import E2eeSession, RateLimiter, e2eeDeriveRoomKey from core.crypto_e2ee
+import WireEnvelope, protoSanitizePeerName, protoOpenEnvelope, protoSealEnvelope, protoMakePeers, protoMakeMsg, protoMakeClip, protoEnvelopeFromJson from core.protocol
+import PeerChannel, peerAcceptAuth from transport.tcp_peer
+import udpHandleProbePacket from transport.udp_probe
+import FileTransferState, fileBeginReceive, fileAcceptChunk, filePrepareEnvelopes from transfer.files
+import clipWrite from platform.clipboard
+import storeReceivedDir, storeAppendInbox, storeSaveSession, SessionRecord from session.store
+import Router from uplift.routing.router
+import WebBridgeState, webBuildRouter, webServeRawRequest from web.server
+
+## Active authenticated TCP peer slot tracked by the GroupHub event loop.
+class HubPeer {
+    fd: int
+    name: str
+    remoteHost: str
+    remotePort: int
+    sess: E2eeSession
+    rxBuf: str
+
+    ## Initializes a HubPeer from an authenticated PeerChannel.
+    ## @param ch Authenticated server-side PeerChannel.
+    func init(ch: PeerChannel) {
+        this.fd = ch.fd
+        this.name = ch.remotePeer
+        this.remoteHost = ch.remoteHost
+        this.remotePort = ch.remotePort
+        this.sess = ch.sess
+        this.rxBuf = ""
+    }
+}
+
+## Multi-peer encrypted group host driven by a single non-blocking `asyncio` event loop.
+class GroupHub {
+    hostName: str
+    bindHost: str
+    advertisedHost: str
+    port: int
+    udpPort: int
+    webPort: int
+    secretHex: str
+    passphrase: str
+    roomKey: str
+    joinCode: str
+    webEnabled: bool
+    tcpListenFd: int
+    udpFd: int
+    webListenFd: int
+    loopId: int
+    limiter: RateLimiter
+    peers: list<HubPeer>
+    transfers: Map<str, FileTransferState>
+    hostInbox: list<WireEnvelope>
+    receivedDir: str
+    webRouter: Router
+    webState: WebBridgeState
+    running: bool
+    autoClip: bool
+
+    ## Constructs a GroupHub before binding sockets.
+    ## @param hostName Display handle for the host peer.
+    ## @param bindHost Local bind address (`"0.0.0.0"` or `"127.0.0.1"`).
+    ## @param advertisedHost IPv4 encoded inside the Short Friendly Code.
+    ## @param port Requested TCP port (0 picks a free ephemeral port).
+    ## @param passphrase Optional extra passphrase.
+    ## @param webEnabled True to start the uplift Mobile Web Bridge.
+    ## @param webPort Requested Web Bridge HTTP port (0 picks a free port).
+    func init(hostName: str, bindHost: str, advertisedHost: str, port: int, passphrase: str, webEnabled: bool, webPort: int) {
+        this.hostName = protoSanitizePeerName(hostName)
+        this.bindHost = bindHost
+        this.advertisedHost = advertisedHost
+        this.port = port
+        this.udpPort = 0
+        this.webPort = webPort
+        this.secretHex = crypto.randomHex(10)
+        this.passphrase = passphrase
+        this.roomKey = e2eeDeriveRoomKey(this.secretHex, passphrase)
+        this.joinCode = ""
+        this.webEnabled = webEnabled
+        this.tcpListenFd = -1
+        this.udpFd = -1
+        this.webListenFd = -1
+        this.loopId = 0
+        this.limiter = RateLimiter(5, 2000)
+        this.peers = list<HubPeer>()
+        this.transfers = Map<str, FileTransferState>()
+        this.hostInbox = list<WireEnvelope>()
+        this.receivedDir = storeReceivedDir()
+        this.webRouter = webBuildRouter()
+        this.webState = WebBridgeState(this.roomKey, passphrase, this.hostName, this.receivedDir)
+        this.running = false
+        this.autoClip = true
+    }
+
+    ## Reconfigures this GroupHub in place before calling `start()`, preserving handle ownership.
+    ## @param hostName Display handle for the host peer.
+    ## @param bindHost Local bind address.
+    ## @param advertisedHost IPv4 encoded in the join code.
+    ## @param port Requested TCP port (0 picks free port).
+    ## @param passphrase Optional shared passphrase.
+    ## @param webEnabled True to enable uplift Mobile Web Bridge.
+    ## @param webPort Requested Web Bridge HTTP port.
+    func configure(hostName: str, bindHost: str, advertisedHost: str, port: int, passphrase: str, webEnabled: bool, webPort: int) -> nil {
+        this.stop()
+        this.hostName = protoSanitizePeerName(hostName)
+        this.bindHost = bindHost
+        this.advertisedHost = advertisedHost
+        this.port = port
+        this.udpPort = 0
+        this.webPort = webPort
+        this.secretHex = crypto.randomHex(10)
+        this.passphrase = passphrase
+        this.roomKey = e2eeDeriveRoomKey(this.secretHex, passphrase)
+        this.joinCode = ""
+        this.webEnabled = webEnabled
+        this.peers.clear()
+        this.hostInbox.clear()
+        this.webState.roomKey = this.roomKey
+        this.webState.passphrase = passphrase
+        this.webState.hostPeer = this.hostName
+        this.webState.peers.clear()
+        this.webState.peers.push(this.hostName)
+        this.webState.messages.clear()
+        this.webState.outboundQueue.clear()
+    }
+
+    ## Binds TCP, UDP, and optional uplift Web Bridge sockets and registers them on the `asyncio` event loop.
+    ## @returns True on successful startup.
+    func start() -> bool {
+        lfd = net.listenReuse(this.bindHost, this.port, 128)
+        if lfd < 0 { return false }
+        this.tcpListenFd = lfd
+        this.port = net.port(lfd)
+
+        # Bind UDP reachability probe on same port if available, otherwise ephemeral
+        ufd = net.udpBind(this.bindHost, this.port)
+        if ufd < 0 {
+            ufd = net.udpBind(this.bindHost, 0)
+        }
+        if ufd >= 0 {
+            net.setNonBlocking(ufd, true)
+            this.udpFd = ufd
+            this.udpPort = net.port(ufd)
+        }
+
+        if this.webEnabled {
+            wfd = net.listenReuse(this.bindHost, this.webPort, 64)
+            if wfd >= 0 {
+                this.webListenFd = wfd
+                this.webPort = net.port(wfd)
+            } else {
+                this.webEnabled = false
+            }
+        }
+
+        adv = this.advertisedHost
+        if adv == "" { adv = net.localIpv4() }
+        if this.bindHost == "127.0.0.1" && this.advertisedHost == "" {
+            adv = "127.0.0.1"
+        }
+        this.advertisedHost = adv
+        this.joinCode = codeEncode(adv, this.port, this.secretHex, this.webEnabled, false, this.passphrase != "")
+
+        lp = asyncio.loopNew(128)
+        if lp == 0 {
+            this.stop()
+            return false
+        }
+        this.loopId = lp
+        asyncio.loopAdd(lp, this.tcpListenFd, 1, 1)
+        if this.udpFd >= 0 {
+            asyncio.loopAdd(lp, this.udpFd, 1, 2)
+        }
+        if this.webListenFd >= 0 {
+            asyncio.loopAdd(lp, this.webListenFd, 1, 3)
+        }
+        this.running = true
+
+        rec = SessionRecord()
+        rec.role = "host"
+        rec.peerName = this.hostName
+        rec.code = this.joinCode
+        rec.passphrase = this.passphrase
+        rec.host = this.advertisedHost
+        rec.port = this.port
+        rec.webPort = this.webPort
+        storeSaveSession(rec)
+        return true
+    }
+
+    ## Returns the current ordered list of active peer handles (host + TCP peers + web peers).
+    ## @returns List of peer handles.
+    func peerNames() -> list<str> {
+        names = list<str>()
+        names.push(this.hostName)
+        for i in range(len(this.peers)) {
+            names.push(this.peers[i].name)
+        }
+        for i in range(len(this.webState.peers)) {
+            wp = this.webState.peers[i]
+            found = false
+            for j in range(len(names)) {
+                if names[j] == wp { found = true }
+            }
+            if !found { names.push(wp) }
+        }
+        return names
+    }
+
+    ## Broadcasts the updated peer roster to all connected TCP peers and updates the Web Bridge state.
+    func broadcastPeers() -> nil {
+        names = this.peerNames()
+        this.webState.setPeers(names)
+        env = protoMakePeers(this.hostName, names, time.nowMs())
+        for i in range(len(this.peers)) {
+            frame = protoSealEnvelope(this.peers[i].sess, env)
+            net.writeAllFd(this.peers[i].fd, frame)
+        }
+    }
+
+    ## Sends an envelope from the host to a specific peer or broadcasts to all connected peers.
+    ## @param env WireEnvelope to deliver.
+    ## @returns Number of TCP peers written to.
+    func sendFromHost(env: WireEnvelope) -> int {
+        env.fromPeer = this.hostName
+        this.webState.recordMessage(env)
+        sent = 0
+        for i in range(len(this.peers)) {
+            p = this.peers[i]
+            if env.toPeer == "all" || env.toPeer == p.name {
+                frame = protoSealEnvelope(p.sess, env)
+                if net.writeAllFd(p.fd, frame) == len(frame) {
+                    sent += 1
+                }
+            }
+        }
+        return sent
+    }
+
+    ## Routes an incoming authenticated envelope from `senderName` to target peer(s) and host inbox.
+    ## @param senderName Verified peer handle of the sender.
+    ## @param env Decrypted WireEnvelope.
+    func routeEnvelope(senderName: str, env: WireEnvelope) -> nil {
+        env.fromPeer = senderName
+        if env.kind == "ping" {
+            return
+        }
+        if env.kind == "peers_req" {
+            this.broadcastPeers()
+            return
+        }
+
+        this.webState.recordMessage(env)
+
+        # Deliver to host if targeted or broadcast
+        forHost = env.toPeer == "all" || env.toPeer == this.hostName
+        if forHost {
+            if env.kind == "file_meta" {
+                st = fileBeginReceive(env)
+                this.transfers[st.transferId] = st
+            } else if env.kind == "file_chunk" {
+                if this.transfers.has(env.msgId) {
+                    st = this.transfers[env.msgId]
+                    done = fileAcceptChunk(st, env, this.receivedDir)
+                    if done {
+                        doneEnv = WireEnvelope()
+                        doneEnv.kind = "file"
+                        doneEnv.fromPeer = senderName
+                        doneEnv.toPeer = env.toPeer
+                        doneEnv.fileName = st.fileName
+                        doneEnv.fileSize = st.expectedSize
+                        doneEnv.fileSha256 = st.expectedSha256
+                        doneEnv.body = st.savedPath
+                        doneEnv.timestampMs = time.nowMs()
+                        this.hostInbox.push(doneEnv)
+                        storeAppendInbox(doneEnv)
+                    }
+                }
+            } else {
+                if env.kind == "clip" && this.autoClip {
+                    clipWrite(env.body)
+                }
+                this.hostInbox.push(env)
+                storeAppendInbox(env)
+            }
+        }
+
+        # Relay to other connected TCP peers
+        for i in range(len(this.peers)) {
+            p = this.peers[i]
+            if p.name == senderName { continue }
+            if env.toPeer == "all" || env.toPeer == p.name {
+                frame = protoSealEnvelope(p.sess, env)
+                net.writeAllFd(p.fd, frame)
+            }
+        }
+    }
+
+    ## Removes and closes a disconnected or misbehaving TCP peer by descriptor.
+    ## @param fd Peer socket descriptor.
+    func dropPeerFd(fd: int) -> nil {
+        if this.loopId != 0 {
+            asyncio.loopDel(this.loopId, fd)
+        }
+        net.closeFd(fd)
+        idx = -1
+        for i in range(len(this.peers)) {
+            if this.peers[i].fd == fd {
+                idx = i
+                break
+            }
+        }
+        if idx >= 0 {
+            this.peers.remove(idx)
+            this.broadcastPeers()
+        }
+    }
+
+    ## Accepts one incoming TCP connection, enforces zero-banner knock auth, and registers on the event loop.
+    func handleTcpAccept() -> nil {
+        cfd = net.acceptNb(this.tcpListenFd)
+        if cfd < 0 { return }
+        ch = peerAcceptAuth(cfd, this.roomKey, this.hostName, this.peerNames(), this.limiter, 2000)
+        if !ch.ok {
+            return
+        }
+        net.setNonBlocking(ch.fd, true)
+        hp = HubPeer(ch)
+        this.peers.push(hp)
+        asyncio.loopAdd(this.loopId, hp.fd, 1, 100 + hp.fd)
+        this.broadcastPeers()
+    }
+
+    ## Handles one incoming UDP reachability probe packet with silent drop on invalid auth.
+    func handleUdpReadable() -> nil {
+        pkt = net.udpRecvFrom(this.udpFd, 1024)
+        if pkt == "" { return }
+        reply = udpHandleProbePacket(this.roomKey, pkt)
+        if reply != "" {
+            ph = net.udpLastPeerHost()
+            pp = net.udpLastPeerPort()
+            if ph != "" && pp > 0 {
+                net.udpSendTo(this.udpFd, ph, pp, reply)
+            }
+        }
+    }
+
+    ## Accepts and serves one HTTP request on the uplift-powered Mobile Web Bridge socket.
+    func handleWebAccept() -> nil {
+        wfd = net.acceptNb(this.webListenFd)
+        if wfd < 0 { return }
+        net.setNonBlocking(wfd, false)
+        net.setTimeout(wfd, 1500, 1500)
+        raw = net.readFd(wfd, 65536)
+        if raw != "" {
+            # Accumulate full body if Content-Length exceeds first packet
+            hEnd = raw.indexOf("\r\n\r\n")
+            if hEnd > 0 {
+                while len(raw) < 4194304 {
+                    parsed = webServeRawRequest(wfd, raw, this.webRouter, this.webState)
+                    if parsed { break }
+                    more = net.readFd(wfd, 65536)
+                    if more == "" { break }
+                    raw = raw + more
+                }
+            }
+        }
+        net.closeFd(wfd)
+
+        # Drain any messages originated from the mobile browser and relay to TCP peers + host inbox
+        if len(this.webState.outboundQueue) > 0 {
+            for qi in range(len(this.webState.outboundQueue)) {
+                outEnv = protoEnvelopeFromJson(this.webState.outboundQueue[qi])
+                if outEnv.kind != "" {
+                    this.routeEnvelope(outEnv.fromPeer, outEnv)
+                }
+            }
+            this.webState.outboundQueue.clear()
+        }
+    }
+
+    ## Reads and processes all complete encrypted frames ready on a connected peer socket.
+    ## @param fd Ready peer socket descriptor.
+    func handlePeerReadable(fd: int) -> nil {
+        idx = -1
+        for i in range(len(this.peers)) {
+            if this.peers[i].fd == fd {
+                idx = i
+                break
+            }
+        }
+        if idx < 0 { return }
+        chunk = net.readFd(fd, 65536)
+        st = net.lastStatus()
+        if chunk == "" {
+            if st == -2 { return }
+            this.dropPeerFd(fd)
+            return
+        }
+        this.peers[idx].rxBuf = this.peers[idx].rxBuf + chunk
+        while true {
+            nl = this.peers[idx].rxBuf.indexOf("\n")
+            if nl < 0 { break }
+            line = this.peers[idx].rxBuf.readN(0, nl).toStr().trim()
+            this.peers[idx].rxBuf = this.peers[idx].rxBuf.readN(nl + 1, len(this.peers[idx].rxBuf) - nl - 1).toStr()
+            if line == "" { continue }
+            env = protoOpenEnvelope(this.peers[idx].sess, line)
+            if env.kind == "" {
+                # Tampered or replayed frame -> drop peer immediately
+                this.dropPeerFd(fd)
+                return
+            }
+            if env.kind == "leave" {
+                this.dropPeerFd(fd)
+                return
+            }
+            this.routeEnvelope(this.peers[idx].name, env)
+        }
+    }
+
+    ## Runs one non-blocking iteration of the `asyncio` event loop bounded by `timeoutMs`.
+    ## @param timeoutMs Maximum wait time in milliseconds (0 returns immediately).
+    ## @returns Number of I/O events dispatched.
+    func step(timeoutMs: int) -> int {
+        if !this.running || this.loopId == 0 { return 0 }
+        n = asyncio.loopWait(this.loopId, timeoutMs)
+        for i in range(n) {
+            tag = asyncio.loopEventTag(this.loopId, i)
+            if tag == 1 {
+                this.handleTcpAccept()
+            } else if tag == 2 {
+                this.handleUdpReadable()
+            } else if tag == 3 {
+                this.handleWebAccept()
+            } else if tag >= 100 {
+                this.handlePeerReadable(tag - 100)
+            }
+        }
+        return n
+    }
+
+    ## Cleanly shuts down all peer sockets, listeners, and the `asyncio` event loop.
+    func stop() -> nil {
+        this.running = false
+        for i in range(len(this.peers)) {
+            if this.loopId != 0 {
+                asyncio.loopDel(this.loopId, this.peers[i].fd)
+            }
+            net.closeFd(this.peers[i].fd)
+        }
+        this.peers = list<HubPeer>()
+        if this.loopId != 0 {
+            if this.tcpListenFd >= 0 { asyncio.loopDel(this.loopId, this.tcpListenFd) }
+            if this.udpFd >= 0 { asyncio.loopDel(this.loopId, this.udpFd) }
+            if this.webListenFd >= 0 { asyncio.loopDel(this.loopId, this.webListenFd) }
+            asyncio.loopClose(this.loopId)
+            this.loopId = 0
+        }
+        if this.tcpListenFd >= 0 {
+            net.closeFd(this.tcpListenFd)
+            this.tcpListenFd = -1
+        }
+        if this.udpFd >= 0 {
+            net.closeFd(this.udpFd)
+            this.udpFd = -1
+        }
+        if this.webListenFd >= 0 {
+            net.closeFd(this.webListenFd)
+            this.webListenFd = -1
+        }
+    }
+}

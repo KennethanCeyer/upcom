@@ -1,0 +1,268 @@
+##! Authenticated E2EE TCP peer channel built on up's first-class `tcp` and `net` modules with silent-drop anti-scanning and bounded timeouts.
+
+import tcp
+import net
+import crypto
+import time
+import JoinCode, codeDecode from core.code
+import E2eeSession, RateLimiter, e2eeDeriveRoomKey, e2eeKnockTag, e2eeVerifyKnock, e2eeWelcomeTag, e2eeVerifyWelcome from core.crypto_e2ee
+import WireEnvelope, protoSanitizePeerName, protoBuildKnockLine, protoBuildWelcomeLine, protoSealEnvelope, protoOpenEnvelope from core.protocol
+
+## Result of a client or server authenticated E2EE TCP connection attempt.
+class PeerChannel {
+    ok: bool
+    err: str
+    errKind: str
+    fd: int
+    peerId: str
+    remotePeer: str
+    remoteHost: str
+    remotePort: int
+    sess: E2eeSession
+    rxBuf: str
+
+    ## Initializes a disconnected PeerChannel.
+    func init() {
+        this.ok = false
+        this.err = ""
+        this.errKind = ""
+        this.fd = -1
+        this.peerId = ""
+        this.remotePeer = ""
+        this.remoteHost = ""
+        this.remotePort = 0
+        this.sess = E2eeSession("init", "0", "0", false)
+        this.rxBuf = ""
+    }
+
+    ## Closes the underlying TCP socket descriptor idempotently.
+    func close() -> nil {
+        if this.fd >= 0 {
+            net.closeFd(this.fd)
+            this.fd = -1
+        }
+        this.ok = false
+    }
+
+    ## Encrypts and sends a WireEnvelope over the authenticated TCP channel.
+    ## @param env Envelope to send.
+    ## @returns True if all bytes were written cleanly.
+    func sendEnvelope(env: WireEnvelope) -> bool {
+        if !this.ok || this.fd < 0 { return false }
+        frame = protoSealEnvelope(this.sess, env)
+        w = net.writeAllFd(this.fd, frame)
+        return w == len(frame)
+    }
+
+    ## Reads and decrypts the next WireEnvelope from the TCP stream (returns empty kind on EOF/timeout/auth failure).
+    ## @returns Decrypted WireEnvelope.
+    func recvEnvelope() -> WireEnvelope {
+        empty = WireEnvelope()
+        if !this.ok || this.fd < 0 { return empty }
+        line = this.readLine()
+        if line == "" { return empty }
+        return protoOpenEnvelope(this.sess, line)
+    }
+
+    ## Reads a single newline-delimited frame line using the internal receive buffer.
+    ## @returns Complete line without trailing newline, or empty string on EOF/error.
+    func readLine() -> str {
+        while true {
+            nl = this.rxBuf.indexOf("\n")
+            if nl >= 0 {
+                line = this.rxBuf.readN(0, nl).toStr().trim()
+                this.rxBuf = this.rxBuf.readN(nl + 1, len(this.rxBuf) - nl - 1).toStr()
+                return line
+            }
+            chunk = net.readFd(this.fd, 16384)
+            if chunk == "" {
+                return ""
+            }
+            this.rxBuf = this.rxBuf + chunk
+            if len(this.rxBuf) > 1048576 {
+                return ""
+            }
+        }
+        return ""
+    }
+}
+
+## Reads a single bounded handshake line from a raw socket descriptor before authentication.
+## @param fd Raw socket descriptor.
+## @param maxBytes Maximum allowed handshake line bytes before silent drop.
+## @returns First line without trailing newline, or empty string on timeout/oversize/EOF.
+func peerReadHandshakeLine(fd: int, maxBytes: int) -> str {
+    buf = ""
+    while len(buf) < maxBytes {
+        chunk = net.readFd(fd, 512)
+        if chunk == "" { return "" }
+        buf = buf + chunk
+        nl = buf.indexOf("\n")
+        if nl >= 0 {
+            return buf.readN(0, nl).toStr().trim()
+        }
+    }
+    return ""
+}
+
+## Connects as a client to a host using a Short Friendly Code, performing mutual zero-leak authentication.
+## @param codeStr Short Friendly Code issued by the host.
+## @param peerName Desired display name for this client.
+## @param passphrase Optional shared passphrase.
+## @param timeoutMs Connection and handshake timeout in milliseconds.
+## @returns Authenticated PeerChannel (`ok=true`) or failure details (`errKind` = `"code"|"connect"|"auth"`).
+func peerDialCode(codeStr: str, peerName: str, passphrase: str, timeoutMs: int) -> PeerChannel {
+    ch = PeerChannel()
+    jc = codeDecode(codeStr)
+    if !jc.valid {
+        ch.err = jc.err
+        ch.errKind = "code"
+        return ch
+    }
+    toMs = timeoutMs
+    if toMs <= 0 { toMs = 2500 }
+
+    fd = net.connectTimeout(jc.host, jc.port, toMs)
+    if fd < 0 {
+        ch.err = "unable to reach " + jc.host + ":" + str(jc.port)
+        ch.errKind = "connect"
+        return ch
+    }
+    net.setTimeout(fd, toMs, toMs)
+    net.setNoDelay(fd, true)
+    net.setKeepAlive(fd, true)
+
+    roomKey = e2eeDeriveRoomKey(jc.secretHex, passphrase)
+    cleanName = protoSanitizePeerName(peerName)
+    clientNonce = crypto.randomHex(16)
+    knockTag = e2eeKnockTag(roomKey, clientNonce, cleanName)
+    knockLine = protoBuildKnockLine(clientNonce, cleanName, knockTag)
+    if net.writeAllFd(fd, knockLine) != len(knockLine) {
+        net.closeFd(fd)
+        ch.err = "failed sending knock frame"
+        ch.errKind = "connect"
+        return ch
+    }
+
+    welcomeLine = peerReadHandshakeLine(fd, 512)
+    if !welcomeLine.startsWith("W|") {
+        net.closeFd(fd)
+        ch.err = "host rejected handshake (wrong code or passphrase)"
+        ch.errKind = "auth"
+        return ch
+    }
+    parts = welcomeLine.split("|")
+    if len(parts) != 5 {
+        net.closeFd(fd)
+        ch.err = "malformed host welcome frame"
+        ch.errKind = "auth"
+        return ch
+    }
+    serverNonce = parts[1]
+    assignedPeer = parts[2]
+    hostPeer = parts[3]
+    welcomeTag = parts[4]
+    if !e2eeVerifyWelcome(roomKey, clientNonce, serverNonce, assignedPeer, welcomeTag) {
+        net.closeFd(fd)
+        ch.err = "host authentication failed"
+        ch.errKind = "auth"
+        return ch
+    }
+
+    ch.ok = true
+    ch.fd = fd
+    ch.peerId = assignedPeer
+    ch.remotePeer = hostPeer
+    ch.remoteHost = jc.host
+    ch.remotePort = jc.port
+    ch.sess = E2eeSession(roomKey, clientNonce, serverNonce, false)
+    return ch
+}
+
+## Authenticates an accepted client TCP descriptor on the host with zero-banner silent drop for scanners.
+## @param fd Accepted client TCP descriptor.
+## @param roomKey Host master room key.
+## @param hostPeer Host peer handle.
+## @param existingPeers Currently connected peer handles for disambiguation.
+## @param limiter Per-IP brute-force rate limiter.
+## @param handshakeTimeoutMs Tight timeout in milliseconds for client-first knock.
+## @returns Authenticated PeerChannel (`ok=true`) or silently closed failed channel (`ok=false`).
+func peerAcceptAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: list<str>, limiter: RateLimiter, handshakeTimeoutMs: int) -> PeerChannel {
+    ch = PeerChannel()
+    nowMs = time.nowMs()
+    remoteIp = net.peerHost(fd)
+    if remoteIp == "" { remoteIp = "unknown" }
+    if limiter.isBlocked(remoteIp, nowMs) {
+        net.closeFd(fd)
+        ch.err = "rate limited"
+        ch.errKind = "ratelimit"
+        return ch
+    }
+
+    toMs = handshakeTimeoutMs
+    if toMs <= 0 { toMs = 2500 }
+    net.setNonBlocking(fd, false)
+    net.setTimeout(fd, toMs, toMs)
+    net.setNoDelay(fd, true)
+
+    # Zero-banner rule: host sends nothing until the client proves knowledge of roomKey.
+    knockLine = peerReadHandshakeLine(fd, 512)
+    if !knockLine.startsWith("K|") {
+        limiter.recordFailure(remoteIp, nowMs)
+        net.closeFd(fd)
+        ch.err = "silent drop: invalid knock"
+        ch.errKind = "scan"
+        return ch
+    }
+    parts = knockLine.split("|")
+    if len(parts) != 4 {
+        limiter.recordFailure(remoteIp, nowMs)
+        net.closeFd(fd)
+        ch.err = "silent drop: malformed knock"
+        ch.errKind = "scan"
+        return ch
+    }
+    clientNonce = parts[1]
+    reqName = parts[2]
+    tagHex = parts[3]
+    if !e2eeVerifyKnock(roomKey, clientNonce, reqName, tagHex) {
+        limiter.recordFailure(remoteIp, nowMs)
+        net.closeFd(fd)
+        ch.err = "silent drop: unauthorized knock"
+        ch.errKind = "auth"
+        return ch
+    }
+
+    limiter.recordSuccess(remoteIp)
+    assigned = protoSanitizePeerName(reqName)
+    taken = Map<str, int>()
+    for i in range(len(existingPeers)) {
+        taken[existingPeers[i]] = 1
+    }
+    if taken.has(assigned) {
+        suf = 2
+        while taken.has(assigned + "-" + str(suf)) {
+            suf += 1
+        }
+        assigned = assigned + "-" + str(suf)
+    }
+
+    serverNonce = crypto.randomHex(16)
+    wTag = e2eeWelcomeTag(roomKey, clientNonce, serverNonce, assigned)
+    wLine = protoBuildWelcomeLine(serverNonce, assigned, hostPeer, wTag)
+    if net.writeAllFd(fd, wLine) != len(wLine) {
+        net.closeFd(fd)
+        ch.err = "failed writing welcome"
+        ch.errKind = "io"
+        return ch
+    }
+
+    ch.ok = true
+    ch.fd = fd
+    ch.peerId = hostPeer
+    ch.remotePeer = assigned
+    ch.remoteHost = remoteIp
+    ch.remotePort = net.peerPort(fd)
+    ch.sess = E2eeSession(roomKey, clientNonce, serverNonce, true)
+    return ch
+}

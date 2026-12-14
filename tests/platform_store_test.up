@@ -1,0 +1,142 @@
+##! Unit tests for clipboard adapters, firewall fallback diagnostics, and persistent local session/inbox store.
+
+import os
+import file
+import path
+import core.code
+import core.protocol
+import platform.clipboard
+import platform.firewall
+import session.store
+
+test "clipboard backend detection OSC 52 sequence and write/read roundtrip" {
+    base = "/tmp/upcom_plat_test"
+    file.mkdirAll(base)
+    cfile = path.join(base, "clip_store.txt")
+    if file.exists(cfile) { file.remove(cfile) }
+
+    os.setEnv("UPCOM_CLIP_FILE", cfile)
+    assertEq(clipDetectBackend(), "file")
+    assertEq(clipRead(), "")
+    assertTrue(clipWrite("hello clipboard sync"))
+    assertEq(clipRead(), "hello clipboard sync")
+
+    osc = clipOsc52Sequence("abc")
+    assertTrue(osc.startsWith("\x1b]52;c;"))
+    assertTrue(osc.contains("YWJj"))
+
+    # Also test pure cross-platform selector & command builders for all OSes
+    assertEq(clipSelectBackend("darwin", false, false, false, false), "pbcopy")
+    assertEq(clipSelectBackend("windows", false, false, false, false), "clip.exe")
+    assertEq(clipSelectBackend("linux", true, false, false, false), "clip.exe")
+    assertEq(clipSelectBackend("linux", false, true, false, false), "wl-copy")
+    assertEq(clipSelectBackend("linux", false, false, true, false), "xclip")
+    assertEq(clipSelectBackend("linux", false, false, false, true), "xsel")
+    assertEq(clipSelectBackend("linux", false, false, false, false), "osc52")
+
+    assertTrue(clipWriteCommand("pbcopy", "/tmp/a").contains("pbcopy"))
+    assertTrue(clipWriteCommand("clip.exe", "/tmp/a").contains("clip.exe"))
+    assertTrue(clipWriteCommand("wl-copy", "/tmp/a").contains("wl-copy"))
+    assertTrue(clipWriteCommand("xclip", "/tmp/a").contains("xclip"))
+    assertTrue(clipWriteCommand("xsel", "/tmp/a").contains("xsel"))
+    assertEq(clipWriteCommand("osc52", "/tmp/a"), "")
+
+    assertTrue(clipReadCommand("pbcopy").contains("pbpaste"))
+    assertTrue(clipReadCommand("clip.exe").contains("Get-Clipboard"))
+    assertTrue(clipReadCommand("wl-copy").contains("wl-paste"))
+    assertTrue(clipReadCommand("xclip").contains("xclip"))
+    assertTrue(clipReadCommand("xsel").contains("xsel"))
+    assertEq(clipReadCommand("osc52"), "")
+
+    # Also test real platform backend detection when override is cleared
+    os.setEnv("UPCOM_CLIP_FILE", "")
+    det = clipDetectBackend()
+    assertTrue(det != "")
+    os.setEnv("UPCOM_CLIP_FILE", cfile)
+    file.remove(cfile)
+}
+
+test "firewall allow commands fallback steps and doctor diagnostics" {
+    assertTrue(fwAllowCommand("linux", 41234).contains("ufw allow 41234/tcp"))
+    assertTrue(fwAllowCommand("darwin", 41234).contains("Firewall"))
+    assertTrue(fwAllowCommand("windows", 41234).contains("netsh advfirewall"))
+
+    sCode = fwFallbackSteps("10.0.0.2", 9000, "code")
+    assertEq(len(sCode), 1)
+    assertTrue(sCode[0].contains("typos"))
+
+    sAuth = fwFallbackSteps("10.0.0.2", 9000, "auth")
+    assertEq(len(sAuth), 1)
+    assertTrue(sAuth[0].contains("passphrase"))
+
+    sConn = fwFallbackSteps("10.0.0.2", 9000, "connect")
+    assertEq(len(sConn), 3)
+    assertTrue(sConn[0].contains("Same LAN"))
+    assertTrue(sConn[1].contains("Router NAT"))
+    assertTrue(sConn[2].contains("SSH tunnel"))
+
+    repLocal = fwRunDoctor("", 500)
+    assertTrue(repLocal.tcpBindOk)
+    assertTrue(repLocal.udpBindOk)
+    assertTrue(repLocal.localIp.contains("."))
+    assertFalse(repLocal.targetChecked)
+
+    repBadCode = fwRunDoctor("INVALID", 300)
+    assertTrue(repBadCode.targetChecked)
+    assertFalse(repBadCode.targetReachable)
+    assertTrue(len(repBadCode.notes) >= 1)
+
+    unreachableCode = codeEncode("127.0.0.1", 1, "0123456789abcdef0123", false, false, false)
+    repUnreach = fwRunDoctor(unreachableCode, 150)
+    assertTrue(repUnreach.targetChecked)
+    assertFalse(repUnreach.targetReachable)
+    assertTrue(len(repUnreach.notes) >= 3)
+}
+
+test "local session and inbox JSONL persistence roundtrip" {
+    base = "/tmp/upcom_store_test"
+    file.mkdirAll(base)
+    os.setEnv("UPCOM_HOME", base)
+    storeClearSession()
+    storeClearInbox()
+
+    emptyRec = storeLoadSession()
+    assertEq(emptyRec.role, "")
+    assertEq(len(storeReadInbox()), 0)
+
+    rec = SessionRecord()
+    rec.role = "host"
+    rec.peerName = "studio"
+    rec.code = "ABCD-EFGH"
+    rec.passphrase = "secret"
+    rec.host = "192.168.1.5"
+    rec.port = 41000
+    rec.webPort = 41001
+    storeSaveSession(rec)
+
+    loaded = storeLoadSession()
+    assertEq(loaded.role, "host")
+    assertEq(loaded.peerName, "studio")
+    assertEq(loaded.code, "ABCD-EFGH")
+    assertEq(loaded.passphrase, "secret")
+    assertEq(loaded.host, "192.168.1.5")
+    assertEq(loaded.port, 41000)
+    assertEq(loaded.webPort, 41001)
+
+    m1 = protoMakeMsg("alice", "studio", "first", 100)
+    m2 = protoMakeClip("bob", "all", "second", 200)
+    storeAppendInbox(m1)
+    storeAppendInbox(m2)
+    inbox = storeReadInbox()
+    assertEq(len(inbox), 2)
+    assertEq(inbox[0].body, "first")
+    assertEq(inbox[1].kind, "clip")
+
+    assertTrue(storeReceivedDir().contains("received"))
+    assertTrue(storeHistoryFile().contains("history"))
+
+    storeClearSession()
+    storeClearInbox()
+    assertEq(storeLoadSession().role, "")
+    assertEq(len(storeReadInbox()), 0)
+}

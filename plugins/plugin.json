@@ -1,0 +1,14 @@
+{
+  "name": "upcom",
+  "version": "0.1.0",
+  "description": "Encrypted zero-server peer messaging, binary file transfer, clipboard sync, and agent-to-agent MCP communication",
+  "skills": [
+    "../skills/upcom"
+  ],
+  "mcpServers": {
+    "upcom": {
+      "command": "upcom",
+      "args": ["mcp"]
+    }
+  }
+}

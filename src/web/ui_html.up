@@ -1,0 +1,628 @@
+##! Flat monochrome mobile-first Web UI for iOS, Android, and desktop browsers following the design-style specification.
+
+## Returns the complete self-contained responsive HTML/CSS/JS document for the upcom Mobile Web UI.
+## @returns UTF-8 HTML document string.
+func webIndexHtml() -> str {
+    return """<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>upcom</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/remixicon@4.6.0/fonts/remixicon.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" rel="stylesheet" />
+  <style>
+    @font-face {
+      font-family: 'Gilroy';
+      src: local('Gilroy Medium'), local('Gilroy-Medium'), local('Gilroy');
+      font-weight: 500;
+      unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+    }
+    @font-face {
+      font-family: 'Gilroy';
+      src: local('Gilroy SemiBold'), local('Gilroy-SemiBold'), local('Gilroy Bold');
+      font-weight: 600 700;
+      unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+    }
+    :root {
+      --font-sans: 'Gilroy', 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      --space-1: 4px;
+      --space-2: 8px;
+      --space-3: 12px;
+      --space-4: 16px;
+      --space-5: 20px;
+      --space-6: 24px;
+      --space-8: 32px;
+      --gutter-x: 16px;
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-pill: 9999px;
+      --text-xs: 12px;
+      --text-sm: 13px;
+      --text-base: 15px;
+      --text-input: 16px;
+      --text-lg: 17px;
+      --text-xl: 20px;
+    }
+    [data-theme="light"] {
+      --bg-canvas: #FFFFFF;
+      --bg-subtle: #F5F5F6;
+      --bg-elevated: #EAEBED;
+      --bg-active: #DFE1E5;
+      --text-primary: #111113;
+      --text-secondary: #5E5E66;
+      --text-tertiary: #8E8E96;
+      --border-subtle: rgba(17, 17, 19, 0.08);
+      --border-focus: rgba(17, 17, 19, 0.28);
+      --accent: #111113;
+      --accent-soft: rgba(17, 17, 19, 0.07);
+      --accent-contrast: #FFFFFF;
+      --status-danger: #991B1B;
+    }
+    [data-theme="dark"] {
+      --bg-canvas: #0B0B0C;
+      --bg-subtle: #141416;
+      --bg-elevated: #1D1D20;
+      --bg-active: #27272B;
+      --text-primary: #F4F4F5;
+      --text-secondary: #A1A1AA;
+      --text-tertiary: #6E6E77;
+      --border-subtle: rgba(244, 244, 245, 0.08);
+      --border-focus: rgba(244, 244, 245, 0.28);
+      --accent: #F4F4F5;
+      --accent-soft: rgba(244, 244, 245, 0.10);
+      --accent-contrast: #0B0B0C;
+      --status-danger: #E5A0A0;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: var(--text-base);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+    button, input {
+      font-family: inherit;
+      color: inherit;
+      background: none;
+      border: none;
+      outline: none;
+    }
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      max-width: 720px;
+      margin: 0 auto;
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: var(--space-3) var(--gutter-x);
+      border-bottom: 1px solid var(--border-subtle);
+      min-height: 56px;
+      gap: var(--space-2);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      font-family: var(--font-mono);
+      font-size: var(--text-lg);
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+    .count {
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--text-secondary);
+      font-feature-settings: "tnum";
+      padding: 2px 8px;
+      border-radius: var(--radius-pill);
+      background: var(--bg-subtle);
+    }
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: var(--space-1);
+    }
+    .icon-btn {
+      width: 44px;
+      height: 44px;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: var(--radius-sm);
+      color: var(--text-primary);
+      cursor: pointer;
+      font-size: 20px;
+    }
+    .icon-btn:active, .icon-btn:hover { background: var(--bg-subtle); }
+    .auth-wrap {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: var(--space-6) var(--gutter-x);
+      gap: var(--space-5);
+      max-width: 420px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    .auth-title {
+      font-size: var(--text-xl);
+      font-weight: 600;
+      margin: 0;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+    }
+    .field-label {
+      font-size: var(--text-xs);
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .text-input {
+      width: 100%;
+      min-height: 48px;
+      padding: var(--space-3) var(--space-4);
+      border-radius: var(--radius-md);
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-subtle);
+      font-size: var(--text-input);
+      color: var(--text-primary);
+    }
+    .text-input:focus { border-color: var(--border-focus); }
+    .mono { font-family: var(--font-mono); font-feature-settings: "tnum"; }
+    .primary-btn {
+      min-height: 48px;
+      padding: var(--space-3) var(--space-5);
+      border-radius: var(--radius-md);
+      background: var(--accent);
+      color: var(--accent-contrast);
+      font-weight: 600;
+      font-size: var(--text-base);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-2);
+      cursor: pointer;
+    }
+    .primary-btn:active { opacity: 0.85; }
+    .err-text {
+      font-size: var(--text-sm);
+      color: var(--status-danger);
+      min-height: 20px;
+    }
+    .peer-bar {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      padding: var(--space-3) var(--gutter-x);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .peer-bar::-webkit-scrollbar { display: none; }
+    .peer-pill {
+      min-height: 36px;
+      padding: 0 var(--space-3);
+      border-radius: var(--radius-pill);
+      background: var(--bg-subtle);
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      white-space: nowrap;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-1);
+    }
+    .peer-pill.active {
+      background: var(--accent);
+      color: var(--accent-contrast);
+    }
+    .feed {
+      flex: 1;
+      overflow-y: auto;
+      padding: var(--space-2) var(--gutter-x) var(--space-4);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+    }
+    .empty-state {
+      margin: auto;
+      text-align: center;
+      color: var(--text-tertiary);
+      font-size: var(--text-sm);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: var(--space-2);
+    }
+    .empty-state i { font-size: 24px; }
+    .msg {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-1);
+      padding: var(--space-3) var(--space-4);
+      border-radius: var(--radius-md);
+      background: var(--bg-subtle);
+      max-width: 100%;
+      word-break: break-word;
+    }
+    .msg.mine {
+      background: var(--bg-elevated);
+    }
+    .msg-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-2);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--text-secondary);
+    }
+    .msg-body {
+      font-size: var(--text-base);
+      white-space: pre-wrap;
+    }
+    .msg-action {
+      margin-top: var(--space-2);
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2);
+      min-height: 36px;
+      padding: 0 var(--space-3);
+      border-radius: var(--radius-sm);
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-subtle);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--text-primary);
+      text-decoration: none;
+      width: fit-content;
+      cursor: pointer;
+    }
+    .composer {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      padding: var(--space-3) var(--gutter-x);
+      border-top: 1px solid var(--border-subtle);
+      background: var(--bg-canvas);
+    }
+    .composer-input {
+      flex: 1;
+      min-width: 0;
+      width: 100%;
+      min-height: 44px;
+      padding: var(--space-2) var(--space-3);
+      border-radius: var(--radius-md);
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-subtle);
+      font-size: var(--text-input);
+    }
+    .composer-input:focus { border-color: var(--border-focus); }
+    .send-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: var(--radius-md);
+      background: var(--accent);
+      color: var(--accent-contrast);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .hidden { display: none !important; }
+    .status-toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(76px + env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      padding: var(--space-2) var(--space-4);
+      border-radius: var(--radius-pill);
+      background: var(--accent);
+      color: var(--accent-contrast);
+      font-size: var(--text-xs);
+      font-family: var(--font-mono);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.15s ease;
+    }
+    .status-toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <i class="ri-terminal-box-line"></i>
+        <span>upcom</span>
+        <span id="peerCount" class="count hidden">0</span>
+      </div>
+      <div class="actions">
+        <button id="clipBtn" class="icon-btn hidden" title="Push clipboard" aria-label="Push clipboard"><i class="ri-clipboard-line"></i></button>
+        <button id="themeBtn" class="icon-btn" title="Toggle theme" aria-label="Toggle theme"><i id="themeIcon" class="ri-sun-line"></i></button>
+        <button id="leaveBtn" class="icon-btn hidden" title="Leave" aria-label="Leave"><i class="ri-logout-box-r-line"></i></button>
+      </div>
+    </header>
+
+    <section id="authView" class="auth-wrap">
+      <h1 class="auth-title">Join group</h1>
+      <div class="field">
+        <label class="field-label" for="codeInput">Join code</label>
+        <input id="codeInput" class="text-input mono" type="text" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX" />
+      </div>
+      <div class="field">
+        <label class="field-label" for="nameInput">Device name</label>
+        <input id="nameInput" class="text-input" type="text" autocomplete="off" placeholder="mobile" />
+      </div>
+      <button id="joinBtn" class="primary-btn" type="button">
+        <i class="ri-lock-2-line"></i>
+        <span>Connect</span>
+      </button>
+      <div id="authErr" class="err-text" role="alert"></div>
+    </section>
+
+    <section id="roomView" class="hidden" style="display:flex;flex-direction:column;flex:1;min-height:0;">
+      <div id="peerBar" class="peer-bar"></div>
+      <main id="feed" class="feed">
+        <div class="empty-state">
+          <i class="ri-shield-keyhole-line"></i>
+          <span>Encrypted channel ready</span>
+        </div>
+      </main>
+      <div class="composer">
+        <input id="filePicker" type="file" class="hidden" />
+        <button id="attachBtn" class="icon-btn" type="button" title="Send file" aria-label="Send file"><i class="ri-attachment-2"></i></button>
+        <input id="msgInput" class="composer-input" type="text" placeholder="Message" autocomplete="off" />
+        <button id="sendBtn" class="send-btn" type="button" title="Send" aria-label="Send"><i class="ri-arrow-up-line"></i></button>
+      </div>
+    </section>
+  </div>
+  <div id="toast" class="status-toast"></div>
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const savedTheme = localStorage.getItem('upcom_theme');
+      const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      function applyTheme(t) {
+        root.setAttribute('data-theme', t);
+        localStorage.setItem('upcom_theme', t);
+        document.getElementById('themeIcon').className = t === 'dark' ? 'ri-sun-line' : 'ri-moon-line';
+      }
+      applyTheme(savedTheme || (prefersDark ? 'dark' : 'light'));
+      document.getElementById('themeBtn').addEventListener('click', function () {
+        applyTheme(root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+      });
+
+      const state = { peer: '', token: '', target: 'all', peers: [], messages: [], timer: null };
+      const authView = document.getElementById('authView');
+      const roomView = document.getElementById('roomView');
+      const peerCount = document.getElementById('peerCount');
+      const clipBtn = document.getElementById('clipBtn');
+      const leaveBtn = document.getElementById('leaveBtn');
+      const authErr = document.getElementById('authErr');
+      const codeInput = document.getElementById('codeInput');
+      const nameInput = document.getElementById('nameInput');
+
+      if (location.hash && location.hash.indexOf('code=') >= 0) {
+        const raw = decodeURIComponent(location.hash.split('code=')[1].split('&')[0]);
+        codeInput.value = raw;
+      }
+
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(el._t);
+        el._t = setTimeout(function () { el.classList.remove('show'); }, 1800);
+      }
+
+      function headers() {
+        return { 'Content-Type': 'application/json', 'X-Upcom-Peer': state.peer, 'X-Upcom-Token': state.token };
+      }
+
+      function renderPeers() {
+        const bar = document.getElementById('peerBar');
+        bar.innerHTML = '';
+        const list = ['all'].concat(state.peers);
+        peerCount.textContent = String(state.peers.length);
+        list.forEach(function (p) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'peer-pill' + (state.target === p ? ' active' : '');
+          b.textContent = p === 'all' ? '@all' : '@' + p;
+          b.addEventListener('click', function () { state.target = p; renderPeers(); });
+          bar.appendChild(b);
+        });
+      }
+
+      function renderFeed() {
+        const feed = document.getElementById('feed');
+        if (!state.messages.length) {
+          feed.innerHTML = '<div class="empty-state"><i class="ri-shield-keyhole-line"></i><span>Encrypted channel ready</span></div>';
+          return;
+        }
+        feed.innerHTML = '';
+        state.messages.forEach(function (m) {
+          const card = document.createElement('div');
+          card.className = 'msg' + (m.from === state.peer ? ' mine' : '');
+          const head = document.createElement('div');
+          head.className = 'msg-head';
+          const who = document.createElement('span');
+          who.textContent = m.from + ' -> ' + (m.to || 'all');
+          const kind = document.createElement('span');
+          kind.textContent = m.kind;
+          head.appendChild(who);
+          head.appendChild(kind);
+          card.appendChild(head);
+
+          if (m.kind === 'file_meta' || m.kind === 'file') {
+            const body = document.createElement('div');
+            body.className = 'msg-body mono';
+            body.textContent = (m.fileName || 'file') + ' (' + String(m.fileSize || 0) + ' B)';
+            card.appendChild(body);
+            if (m.fileName) {
+              const dl = document.createElement('a');
+              dl.className = 'msg-action';
+              dl.href = '/api/download/' + encodeURIComponent(m.fileName) + '?peer=' + encodeURIComponent(state.peer) + '&token=' + encodeURIComponent(state.token);
+              dl.download = m.fileName;
+              dl.innerHTML = '<i class="ri-download-line"></i><span>Download</span>';
+              card.appendChild(dl);
+            }
+          } else if (m.kind === 'clip') {
+            const body = document.createElement('div');
+            body.className = 'msg-body mono';
+            body.textContent = m.body || '';
+            card.appendChild(body);
+            const cp = document.createElement('button');
+            cp.type = 'button';
+            cp.className = 'msg-action';
+            cp.innerHTML = '<i class="ri-file-copy-line"></i><span>Copy</span>';
+            cp.addEventListener('click', function () {
+              if (navigator.clipboard) {
+                navigator.clipboard.writeText(m.body || '').then(function () { showToast('Copied'); });
+              }
+            });
+            card.appendChild(cp);
+          } else {
+            const body = document.createElement('div');
+            body.className = 'msg-body';
+            body.textContent = m.body || '';
+            card.appendChild(body);
+          }
+          feed.appendChild(card);
+        });
+        feed.scrollTop = feed.scrollHeight;
+      }
+
+      async function pollState() {
+        if (!state.token) return;
+        try {
+          const r = await fetch('/api/state', { headers: headers() });
+          if (!r.ok) return;
+          const data = await r.json();
+          state.peers = data.peers || [];
+          state.messages = data.messages || [];
+          renderPeers();
+          renderFeed();
+        } catch (_) {}
+      }
+
+      async function joinRoom() {
+        authErr.textContent = '';
+        const code = codeInput.value.trim();
+        const name = nameInput.value.trim() || 'mobile';
+        if (!code) { authErr.textContent = 'Enter a join code'; return; }
+        try {
+          const r = await fetch('/api/auth', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code: code, name: name })
+          });
+          if (!r.ok) { authErr.textContent = 'Invalid code'; return; }
+          const data = await r.json();
+          state.peer = data.peer;
+          state.token = data.token;
+          authView.classList.add('hidden');
+          roomView.classList.remove('hidden');
+          peerCount.classList.remove('hidden');
+          clipBtn.classList.remove('hidden');
+          leaveBtn.classList.remove('hidden');
+          await pollState();
+          state.timer = setInterval(pollState, 1500);
+        } catch (_) {
+          authErr.textContent = 'Connection failed';
+        }
+      }
+
+      async function sendMessage() {
+        const inp = document.getElementById('msgInput');
+        const text = inp.value.trim();
+        if (!text || !state.token) return;
+        inp.value = '';
+        await fetch('/api/send', {
+          method: 'POST',
+          headers: headers(),
+          body: JSON.stringify({ to: state.target, body: text })
+        });
+        await pollState();
+      }
+
+      document.getElementById('joinBtn').addEventListener('click', joinRoom);
+      document.getElementById('sendBtn').addEventListener('click', sendMessage);
+      document.getElementById('msgInput').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); sendMessage(); }
+      });
+      document.getElementById('attachBtn').addEventListener('click', function () {
+        document.getElementById('filePicker').click();
+      });
+      document.getElementById('filePicker').addEventListener('change', async function (e) {
+        const f = e.target.files && e.target.files[0];
+        if (!f || !state.token) return;
+        const buf = await f.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let hex = '';
+        for (let i = 0; i < bytes.length; i++) {
+          hex += bytes[i].toString(16).padStart(2, '0');
+        }
+        await fetch('/api/file', {
+          method: 'POST',
+          headers: headers(),
+          body: JSON.stringify({ to: state.target, fileName: f.name, dataHex: hex })
+        });
+        e.target.value = '';
+        showToast('Sent ' + f.name);
+        await pollState();
+      });
+      clipBtn.addEventListener('click', async function () {
+        if (!navigator.clipboard || !state.token) return;
+        try {
+          const txt = await navigator.clipboard.readText();
+          if (!txt) { showToast('Clipboard empty'); return; }
+          await fetch('/api/clip', {
+            method: 'POST',
+            headers: headers(),
+            body: JSON.stringify({ to: state.target, body: txt })
+          });
+          showToast('Clipboard pushed');
+          await pollState();
+        } catch (_) { showToast('Clipboard unavailable'); }
+      });
+      leaveBtn.addEventListener('click', function () {
+        clearInterval(state.timer);
+        state.peer = '';
+        state.token = '';
+        roomView.classList.add('hidden');
+        peerCount.classList.add('hidden');
+        clipBtn.classList.add('hidden');
+        leaveBtn.classList.add('hidden');
+        authView.classList.remove('hidden');
+      });
+    })();
+  </script>
+</body>
+</html>
+"""
+}

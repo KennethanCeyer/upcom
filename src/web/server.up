@@ -1,0 +1,245 @@
+##! Uplift-powered authenticated Mobile Web Bridge serving the flat monochrome UI and JSON API for iOS, Android, and desktop browsers.
+
+import json
+import file
+import path
+import time
+import crypto
+import HttpRequest, parseHttpRequest from uplift.protocol.http_parser
+import HttpResponse from uplift.protocol.http_codec
+import Router from uplift.routing.router
+import JoinCode, codeDecode from core.code
+import e2eeDeriveRoomKey, e2eeWebSessionToken, e2eeVerifyWebToken from core.crypto_e2ee
+import WireEnvelope, protoSanitizePeerName, protoUniquePeerName, protoEnvelopeToJson, protoMakeMsg, protoMakeClip from core.protocol
+import fileSanitizeName from transfer.files
+import webIndexHtml from web.ui_html
+
+## Shared in-memory bridge state connecting the uplift HTTP API with the active group session.
+class WebBridgeState {
+    roomKey: str
+    passphrase: str
+    hostPeer: str
+    receivedDir: str
+    peers: list<str>
+    messages: list<str>
+    outboundQueue: list<str>
+
+    ## Initializes a WebBridgeState bound to `roomKey` and `hostPeer`.
+    ## @param roomKey Master room key derived from the host join code.
+    ## @param passphrase Optional shared passphrase.
+    ## @param hostPeer Host peer handle.
+    ## @param receivedDir Directory storing received files for browser download.
+    func init(roomKey: str, passphrase: str, hostPeer: str, receivedDir: str) {
+        this.roomKey = roomKey
+        this.passphrase = passphrase
+        this.hostPeer = hostPeer
+        this.receivedDir = receivedDir
+        this.peers = list<str>()
+        this.peers.push(hostPeer)
+        this.messages = list<str>()
+        this.outboundQueue = list<str>()
+    }
+
+    ## Records an envelope into the visible message feed (bounded to last 100 items).
+    ## @param env WireEnvelope to append.
+    func recordMessage(env: WireEnvelope) -> nil {
+        this.messages.push(protoEnvelopeToJson(env))
+        if len(this.messages) > 100 {
+            this.messages.remove(0)
+        }
+    }
+
+    ## Replaces the active peer roster displayed to connected web clients.
+    ## @param listPeers Current peer handles.
+    func setPeers(listPeers: list<str>) -> nil {
+        this.peers = list<str>()
+        for i in range(len(listPeers)) {
+            this.peers.push(listPeers[i])
+        }
+    }
+}
+
+## Builds the uplift Router table for the upcom Mobile Web UI and authenticated JSON endpoints.
+## @returns Configured uplift Router instance.
+func webBuildRouter() -> Router {
+    r = Router()
+    r.get("/", 1)
+    r.post("/api/auth", 2)
+    r.get("/api/state", 3)
+    r.post("/api/send", 4)
+    r.post("/api/clip", 5)
+    r.post("/api/file", 6)
+    r.get("/api/download/:name", 7)
+    return r
+}
+
+## Checks whether an incoming uplift HttpRequest carries a valid HMAC web session token.
+## @param req Parsed uplift HttpRequest.
+## @param roomKey Master room key.
+## @returns Authenticated peer handle, or empty string if unauthorized.
+func webAuthPeer(req: HttpRequest, roomKey: str) -> str {
+    peer = req.headerOr("x-upcom-peer", "")
+    tok = req.headerOr("x-upcom-token", "")
+    if peer == "" { peer = req.queryOr("peer", "") }
+    if tok == "" { tok = req.queryOr("token", "") }
+    if !e2eeVerifyWebToken(roomKey, peer, tok) {
+        return ""
+    }
+    return peer
+}
+
+## Dispatches one parsed uplift HttpRequest against the upcom WebBridgeState and returns an uplift HttpResponse.
+## @param req Parsed uplift HttpRequest.
+## @param router Configured uplift Router.
+## @param state Shared WebBridgeState.
+## @returns Configured uplift HttpResponse ready to write to the socket.
+func webHandleRequest(req: HttpRequest, router: Router, state: WebBridgeState) -> HttpResponse {
+    rm = router.matchRoute(req.method, req.path)
+    if !rm.matched {
+        return HttpResponse().status(404).setKeepAlive(false).text("not found")
+    }
+    hid = rm.handlerId
+    req.params = rm.params
+
+    if hid == 1 {
+        return HttpResponse().status(200).setKeepAlive(req.keepAlive).header("X-Frame-Options", "DENY").header("Referrer-Policy", "no-referrer").html(webIndexHtml())
+    }
+
+    if hid == 2 {
+        doc = json.parse(req.body)
+        if !doc.isValid() || !doc.has("code") {
+            return HttpResponse().status(404).setKeepAlive(false).text("not found")
+        }
+        codeStr = doc.get("code").asStr()
+        jc = codeDecode(codeStr)
+        if !jc.valid {
+            return HttpResponse().status(404).setKeepAlive(false).text("not found")
+        }
+        candKey = e2eeDeriveRoomKey(jc.secretHex, state.passphrase)
+        if !crypto.constEq(candKey, state.roomKey) {
+            return HttpResponse().status(404).setKeepAlive(false).text("not found")
+        }
+        reqName = "mobile"
+        if doc.has("name") && doc.get("name").asStr().trim() != "" {
+            reqName = doc.get("name").asStr()
+        }
+        assigned = protoUniquePeerName(reqName, state.peers)
+        state.peers.push(assigned)
+        tok = e2eeWebSessionToken(state.roomKey, assigned)
+        out = json.object()
+        out.setStr("peer", assigned)
+        out.setStr("token", tok)
+        return HttpResponse().status(200).setKeepAlive(req.keepAlive).json(out.stringify())
+    }
+
+    # All API endpoints below require valid HMAC web session token; return opaque 404 on unauth
+    authPeer = webAuthPeer(req, state.roomKey)
+    if authPeer == "" {
+        return HttpResponse().status(404).setKeepAlive(false).text("not found")
+    }
+
+    if hid == 3 {
+        out = json.object()
+        pArr = json.array()
+        for i in range(len(state.peers)) {
+            pArr.pushStr(state.peers[i])
+        }
+        out.set("peers", pArr)
+        mArr = json.array()
+        for i in range(len(state.messages)) {
+            mo = json.parse(state.messages[i])
+            if !mo.isValid() { continue }
+            toP = "all"
+            fromP = ""
+            if mo.has("to") { toP = mo.get("to").asStr() }
+            if mo.has("from") { fromP = mo.get("from").asStr() }
+            if toP == "all" || toP == authPeer || fromP == authPeer {
+                mArr.push(mo)
+            }
+        }
+        out.set("messages", mArr)
+        return HttpResponse().status(200).setKeepAlive(req.keepAlive).json(out.stringify())
+    }
+
+    if hid == 4 {
+        doc = json.parse(req.body)
+        if !doc.isValid() || !doc.has("body") {
+            return HttpResponse().status(400).setKeepAlive(req.keepAlive).json("{\"error\":\"missing body\"}")
+        }
+        toPeer = "all"
+        if doc.has("to") && doc.get("to").asStr().trim() != "" {
+            toPeer = doc.get("to").asStr().trim()
+        }
+        env = protoMakeMsg(authPeer, toPeer, doc.get("body").asStr(), time.nowMs())
+        state.outboundQueue.push(protoEnvelopeToJson(env))
+        return HttpResponse().status(200).setKeepAlive(req.keepAlive).json("{\"ok\":true}")
+    }
+
+    if hid == 5 {
+        doc = json.parse(req.body)
+        if !doc.isValid() || !doc.has("body") {
+            return HttpResponse().status(400).setKeepAlive(req.keepAlive).json("{\"error\":\"missing body\"}")
+        }
+        toPeer = "all"
+        if doc.has("to") && doc.get("to").asStr().trim() != "" {
+            toPeer = doc.get("to").asStr().trim()
+        }
+        env = protoMakeClip(authPeer, toPeer, doc.get("body").asStr(), time.nowMs())
+        state.outboundQueue.push(protoEnvelopeToJson(env))
+        return HttpResponse().status(200).setKeepAlive(req.keepAlive).json("{\"ok\":true}")
+    }
+
+    if hid == 6 {
+        doc = json.parse(req.body)
+        if !doc.isValid() || !doc.has("fileName") || !doc.has("dataHex") {
+            return HttpResponse().status(400).setKeepAlive(req.keepAlive).json("{\"error\":\"missing file payload\"}")
+        }
+        toPeer = "all"
+        if doc.has("to") && doc.get("to").asStr().trim() != "" {
+            toPeer = doc.get("to").asStr().trim()
+        }
+        safeName = fileSanitizeName(doc.get("fileName").asStr())
+        dataHex = doc.get("dataHex").asStr()
+        file.mkdirAll(state.receivedDir)
+        destPath = path.join(state.receivedDir, safeName)
+        written = file.writeHex(destPath, dataHex)
+        if written < 0 {
+            return HttpResponse().status(500).setKeepAlive(req.keepAlive).json("{\"error\":\"write failed\"}")
+        }
+        env = WireEnvelope()
+        env.kind = "file"
+        env.fromPeer = authPeer
+        env.toPeer = toPeer
+        env.fileName = safeName
+        env.fileSize = written
+        env.fileSha256 = crypto.sha256(dataHex)
+        env.timestampMs = time.nowMs()
+        state.outboundQueue.push(protoEnvelopeToJson(env))
+        return HttpResponse().status(200).setKeepAlive(req.keepAlive).json("{\"ok\":true,\"bytes\":" + str(written) + "}")
+    }
+
+    if hid == 7 {
+        safeName = fileSanitizeName(req.paramOr("name", ""))
+        fp = path.join(state.receivedDir, safeName)
+        if !file.exists(fp) || file.isDir(fp) {
+            return HttpResponse().status(404).setKeepAlive(false).text("not found")
+        }
+        return HttpResponse().status(200).setKeepAlive(false).contentType("application/octet-stream").header("Content-Disposition", "attachment; filename=\"" + safeName + "\"").file(fp, -1)
+    }
+
+    return HttpResponse().status(404).setKeepAlive(false).text("not found")
+}
+
+## Parses raw HTTP bytes using uplift's zero-copy parser and serializes the response back onto `clientFd`.
+## @param clientFd Connected browser socket descriptor.
+## @param rawReq Complete raw HTTP request string.
+## @param router Configured uplift Router.
+## @param state Shared WebBridgeState.
+## @returns True if the HTTP request was valid and handled.
+func webServeRawRequest(clientFd: int, rawReq: str, router: Router, state: WebBridgeState) -> bool {
+    req = parseHttpRequest(rawReq, 4194304)
+    if !req.valid || !req.complete { return false }
+    res = webHandleRequest(req, router, state)
+    res.writeToFd(clientFd)
+    return true
+}

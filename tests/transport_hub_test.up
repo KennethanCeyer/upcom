@@ -1,0 +1,289 @@
+##! End-to-end tests for GroupHub, GroupClient, anti-scanning silent drop, targeted/broadcast messaging, binary file transfer, clipboard push, UDP probe, and uplift Mobile Web Bridge.
+
+import os
+import net
+import file
+import path
+import time
+import json
+import atomic
+import core.code
+import core.crypto_e2ee
+import core.protocol
+import transport.tcp_peer
+import transport.udp_probe
+import session.hub
+import session.client
+import session.store
+import web.server
+
+func sendRawHttp(port: int, raw: str) -> str {
+    fd = net.connectTimeout("127.0.0.1", port, 1500)
+    if fd < 0 { return "" }
+    net.setTimeout(fd, 1500, 1500)
+    net.writeAllFd(fd, raw)
+    out = ""
+    while true {
+        chunk = net.readFd(fd, 16384)
+        if chunk == "" { break }
+        out = out + chunk
+    }
+    net.closeFd(fd)
+    return out
+}
+
+func bgRunGroupHub(stopAtom: int, readyAtom: int, udpPortAtom: int, webPortAtom: int, hostSendAtom: int, baseDir: str, clipFile: str) -> int {
+    os.setEnv("UPCOM_HOME", baseDir)
+    os.setEnv("UPCOM_CLIP_FILE", clipFile)
+    hub = GroupHub("studio", "127.0.0.1", "127.0.0.1", 0, "", true, 0)
+    if !hub.start() {
+        atomic.store(readyAtom, -1)
+        return -1
+    }
+    file.writeAll(path.join(baseDir, "room_key.txt"), hub.roomKey)
+    file.writeAll(path.join(baseDir, "join_code.txt"), hub.joinCode)
+    atomic.store(udpPortAtom, hub.udpPort)
+    atomic.store(webPortAtom, hub.webPort)
+    atomic.store(readyAtom, hub.port)
+
+    sentFromHost = false
+    while atomic.load(stopAtom) == 0 {
+        hub.step(10)
+        if !sentFromHost && atomic.load(hostSendAtom) == 1 {
+            sentFromHost = true
+            hm = protoMakeMsg("studio", "alice", "from-host-ok", time.nowMs())
+            hub.sendFromHost(hm)
+            hub.limiter.recordSuccess("127.0.0.1")
+        }
+    }
+    inboxCount = len(hub.hostInbox)
+    hub.stop()
+    return inboxCount
+}
+
+test "end-to-end encrypted group messaging file transfer clipboard udp probe and silent-drop anti-scanning" {
+    baseDir = "/tmp/upcom_e2e_hub"
+    file.mkdirAll(baseDir)
+    os.setEnv("UPCOM_HOME", baseDir)
+    clipFile = path.join(baseDir, "clip.txt")
+    os.setEnv("UPCOM_CLIP_FILE", clipFile)
+    if file.exists(clipFile) { file.remove(clipFile) }
+
+    stopA = atomic.new(0)
+    readyA = atomic.new(0)
+    udpPortA = atomic.new(0)
+    webPortA = atomic.new(0)
+    hostSendA = atomic.new(0)
+
+    fHub = up bgRunGroupHub(stopA, readyA, udpPortA, webPortA, hostSendA, baseDir, clipFile)
+    while atomic.load(readyA) == 0 {
+        time.sleepMs(5)
+    }
+    hubPort = atomic.load(readyA)
+    assertTrue(hubPort > 0)
+    udpPort = atomic.load(udpPortA)
+    webPort = atomic.load(webPortA)
+    assertTrue(webPort > 0)
+    joinCode = file.readAll(path.join(baseDir, "join_code.txt")).trim()
+    roomKey = file.readAll(path.join(baseDir, "room_key.txt")).trim()
+
+    # 1. Anti-scanning: rogue HTTP/TCP scanner gets ZERO banner and silent drop
+    scanFd = net.connectTimeout("127.0.0.1", hubPort, 1000)
+    assertTrue(scanFd >= 0)
+    net.setTimeout(scanFd, 500, 500)
+    net.writeAllFd(scanFd, "GET / HTTP/1.1\r\nHost: scan\r\n\r\n")
+    scanResp = net.readFd(scanFd, 512)
+    assertEq(scanResp, "")
+    net.closeFd(scanFd)
+
+    # Forged HMAC knock silently dropped
+    badCode = codeEncode("127.0.0.1", hubPort, "ffffffffffffffffffff", false, false, false)
+    badJoin = peerDialCode(badCode, "intruder", "", 800)
+    assertFalse(badJoin.ok)
+    assertEq(badJoin.errKind, "auth")
+
+    # Invalid code & unreachable host error kinds
+    assertEq(peerDialCode("BAD", "x", "", 200).errKind, "code")
+    unrCode = codeEncode("127.0.0.1", 1, "0123456789abcdef0123", false, false, false)
+    assertEq(peerDialCode(unrCode, "x", "", 150).errKind, "connect")
+
+    # 2. Authenticated peers alice and duplicate alice join cleanly
+    alice = GroupClient()
+    assertTrue(alice.connect(joinCode, "alice", "", 2000))
+    assertEq(alice.channel.peerId, "alice")
+
+    aliceDup = GroupClient()
+    assertTrue(aliceDup.connect(joinCode, "alice", "", 2000))
+    assertEq(aliceDup.channel.peerId, "alice-2")
+
+    alice.waitReactive(80)
+    assertTrue(len(alice.peers) >= 3)
+
+    # 3. Direct message alice -> alice-2 and broadcast alice -> all
+    assertTrue(alice.sendMessage("alice-2", "secret-direct"))
+    assertTrue(alice.sendMessage("all", "hello-group"))
+
+    aliceDup.waitReactive(200)
+    time.sleepMs(30)
+    aliceDup.drainReadable()
+    assertTrue(len(aliceDup.inbox) >= 2)
+    assertEq(aliceDup.inbox[0].body, "secret-direct")
+    assertEq(aliceDup.inbox[1].body, "hello-group")
+
+    # 4. Binary file transfer with null bytes from alice -> studio (host) and alice-2
+    binSrc = path.join(baseDir, "sample.bin")
+    binHex = "0001020300fffe4142430099"
+    assertEq(file.writeHex(binSrc, binHex), 12)
+    assertTrue(alice.sendFile("all", binSrc) >= 2)
+    aliceDup.waitReactive(200)
+    time.sleepMs(40)
+    savedOnHost = path.join(storeReceivedDir(), "sample.bin")
+    assertTrue(file.exists(savedOnHost))
+    assertEq(file.readHex(savedOnHost), binHex)
+
+    # 5. Clipboard push from alice-2 -> studio writes directly to clipboard backend
+    assertTrue(aliceDup.sendClipboard("studio", "clip-synced-ok"))
+    time.sleepMs(60)
+    assertEq(file.readAll(clipFile), "clip-synced-ok")
+
+    # 6. Host sends direct message back to alice
+    atomic.store(hostSendA, 1)
+    alice.waitReactive(200)
+    assertTrue(len(alice.inbox) >= 1)
+    assertEq(alice.inbox[len(alice.inbox) - 1].body, "from-host-ok")
+
+    # 7. Authenticated UDP reachability probe succeeds; forged probe silently ignored
+    assertTrue(udpProbeHost("127.0.0.1", udpPort, roomKey, 500))
+    assertEq(udpHandleProbePacket(roomKey, "GARBAGE"), "")
+    assertEq(udpHandleProbePacket(roomKey, "UP1|short|bad"), "")
+    assertFalse(udpVerifyProbeReply(roomKey, "abc", "BAD"))
+
+    # 8. Uplift-powered Mobile Web Bridge E2E: HTML, unauth 404, auth, send, clip, file upload & zero-copy download
+    uiResp = sendRawHttp(webPort, "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+    assertTrue(uiResp.contains("200 OK"))
+    assertTrue(uiResp.contains("data-theme="))
+
+    unauthResp = sendRawHttp(webPort, "GET /api/state HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+    assertTrue(unauthResp.contains("404"))
+
+    badAuthReq = "POST /api/auth HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 14\r\nConnection: close\r\n\r\n{\"code\":\"BAD\"}"
+    assertTrue(sendRawHttp(webPort, badAuthReq).contains("404"))
+
+    authBody = "{\"code\":\"" + joinCode + "\",\"name\":\"iphone\"}"
+    authReq = "POST /api/auth HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: " + str(len(authBody)) + "\r\nConnection: close\r\n\r\n" + authBody
+    authResp = sendRawHttp(webPort, authReq)
+    assertTrue(authResp.contains("200 OK"))
+    aIdx = authResp.indexOf("\r\n\r\n")
+    authDoc = json.parse(authResp.slice(aIdx + 4, len(authResp)))
+    assertTrue(authDoc.isValid())
+    wPeer = authDoc.get("peer").asStr()
+    wTok = authDoc.get("token").asStr()
+    assertEq(wPeer, "iphone")
+
+    sendBody = "{\"to\":\"all\",\"body\":\"hi-from-mobile\"}"
+    sendReq = "POST /api/send HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Upcom-Peer: " + wPeer + "\r\nX-Upcom-Token: " + wTok + "\r\nContent-Length: " + str(len(sendBody)) + "\r\nConnection: close\r\n\r\n" + sendBody
+    assertTrue(sendRawHttp(webPort, sendReq).contains("{\"ok\":true}"))
+    alice.waitReactive(200)
+    assertEq(alice.inbox[len(alice.inbox) - 1].body, "hi-from-mobile")
+
+    clipBody = "{\"to\":\"studio\",\"body\":\"mobile-clip\"}"
+    clipReq = "POST /api/clip HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Upcom-Peer: " + wPeer + "\r\nX-Upcom-Token: " + wTok + "\r\nContent-Length: " + str(len(clipBody)) + "\r\nConnection: close\r\n\r\n" + clipBody
+    assertTrue(sendRawHttp(webPort, clipReq).contains("{\"ok\":true}"))
+
+    upBody = "{\"to\":\"all\",\"fileName\":\"mob.bin\",\"dataHex\":\"41420043\"}"
+    upReq = "POST /api/file HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Upcom-Peer: " + wPeer + "\r\nX-Upcom-Token: " + wTok + "\r\nContent-Length: " + str(len(upBody)) + "\r\nConnection: close\r\n\r\n" + upBody
+    assertTrue(sendRawHttp(webPort, upReq).contains("\"bytes\":4"))
+
+    dlReq = "GET /api/download/mob.bin?peer=" + wPeer + "&token=" + wTok + " HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+    dlResp = sendRawHttp(webPort, dlReq)
+    assertTrue(dlResp.contains("200 OK"))
+    assertTrue(dlResp.contains("Content-Length: 4"))
+
+    missDlReq = "GET /api/download/nope.bin?peer=" + wPeer + "&token=" + wTok + " HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+    assertTrue(sendRawHttp(webPort, missDlReq).contains("404"))
+
+    # Bad JSON validation on authenticated web API routes + unknown route 404
+    badSendReq = "POST /api/send HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Upcom-Peer: " + wPeer + "\r\nX-Upcom-Token: " + wTok + "\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
+    assertTrue(sendRawHttp(webPort, badSendReq).contains("400"))
+    badClipReq = "POST /api/clip HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Upcom-Peer: " + wPeer + "\r\nX-Upcom-Token: " + wTok + "\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
+    assertTrue(sendRawHttp(webPort, badClipReq).contains("400"))
+    badFileReq = "POST /api/file HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Upcom-Peer: " + wPeer + "\r\nX-Upcom-Token: " + wTok + "\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
+    assertTrue(sendRawHttp(webPort, badFileReq).contains("400"))
+    assertTrue(sendRawHttp(webPort, "GET /unknown HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").contains("404"))
+
+    stReq = "GET /api/state HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Upcom-Peer: " + wPeer + "\r\nX-Upcom-Token: " + wTok + "\r\nConnection: close\r\n\r\n"
+    assertTrue(sendRawHttp(webPort, stReq).contains("hi-from-mobile"))
+
+    alice.disconnect()
+    aliceDup.disconnect()
+    time.sleepMs(30)
+
+    atomic.store(stopA, 1)
+    hostMsgs = down fHub
+    assertTrue(hostMsgs >= 1)
+
+    atomic.free(stopA)
+    atomic.free(readyA)
+    atomic.free(udpPortA)
+    atomic.free(webPortA)
+    atomic.free(hostSendA)
+}
+
+func bgDirectAccept(lfd: int, roomKey: str) -> int {
+    cfd = net.accept(lfd)
+    if cfd < 0 { return -1 }
+    lim = RateLimiter(3, 1000)
+    existing = ["host", "peer-x"]
+    ch = peerAcceptAuth(cfd, roomKey, "host", existing, lim, 1500)
+    if !ch.ok { return -2 }
+    got = ch.recvEnvelope()
+    if got.kind == "msg" {
+        rep = protoMakeMsg("host", got.fromPeer, "echo:" + got.body, time.nowMs())
+        ch.sendEnvelope(rep)
+    }
+    ch.close()
+    return 1
+}
+
+test "direct PeerChannel sendEnvelope recvEnvelope and peerAcceptAuth edge rejections" {
+    lfd = net.listenBlocking("127.0.0.1", 0, 16)
+    port = net.port(lfd)
+    sec = "11223344556677889900"
+    rk = e2eeDeriveRoomKey(sec, "")
+    jc = codeEncode("127.0.0.1", port, sec, false, false, false)
+
+    # Full direct blocking PeerChannel handshake + send/recv roundtrip
+    fAcc = up bgDirectAccept(lfd, rk)
+    cli = peerDialCode(jc, "peer-x", "", 1500)
+    assertTrue(cli.ok)
+    assertEq(cli.peerId, "peer-x-2")
+    assertTrue(cli.sendEnvelope(protoMakeMsg("peer-x-2", "host", "direct-ping", time.nowMs())))
+    reply = cli.recvEnvelope()
+    assertEq(reply.kind, "msg")
+    assertEq(reply.body, "echo:direct-ping")
+    cli.close()
+    assertFalse(cli.sendEnvelope(protoMakeMsg("a", "b", "x", 1)))
+    assertEq(cli.recvEnvelope().kind, "")
+    assertEq(down fAcc, 1)
+
+    # Rate-limited IP rejection and malformed K|a|b rejection
+    lim = RateLimiter(1, 5000)
+    lim.recordFailure("127.0.0.1", time.nowMs())
+    c1 = net.connectTimeout("127.0.0.1", port, 1000)
+    s1 = net.accept(lfd)
+    rLim = peerAcceptAuth(s1, rk, "host", list<str>(), lim, 500)
+    assertFalse(rLim.ok)
+    assertEq(rLim.errKind, "ratelimit")
+    net.closeFd(c1)
+
+    lim2 = RateLimiter(5, 1000)
+    c2 = net.connectTimeout("127.0.0.1", port, 1000)
+    net.writeAllFd(c2, "K|only|three\n")
+    s2 = net.accept(lfd)
+    rMal = peerAcceptAuth(s2, rk, "host", list<str>(), lim2, 500)
+    assertFalse(rMal.ok)
+    assertEq(rMal.errKind, "scan")
+    net.closeFd(c2)
+
+    net.closeFd(lfd)
+}

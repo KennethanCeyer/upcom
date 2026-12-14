@@ -1,0 +1,123 @@
+##! Network reachability diagnostics and minimalist OS-specific firewall and NAT fallback advisor.
+
+import os
+import net
+import tcp
+import udp
+import JoinCode, codeDecode from core.code
+import clipDetectBackend from platform.clipboard
+
+## Diagnostic snapshot produced by `upcom doctor`.
+class DoctorReport {
+    localIp: str
+    tcpBindOk: bool
+    udpBindOk: bool
+    clipBackend: str
+    targetChecked: bool
+    targetHost: str
+    targetPort: int
+    targetReachable: bool
+    notes: list<str>
+
+    ## Initializes a DoctorReport with defaults.
+    func init() {
+        this.localIp = ""
+        this.tcpBindOk = false
+        this.udpBindOk = false
+        this.clipBackend = ""
+        this.targetChecked = false
+        this.targetHost = ""
+        this.targetPort = 0
+        this.targetReachable = false
+        this.notes = list<str>()
+    }
+}
+
+## Returns a concise single-line OS firewall allow command for `port`.
+## @param platformName Platform string such as `"linux"`, `"darwin"`, or `"windows"`.
+## @param port TCP/UDP port number.
+## @returns One-line allow command string.
+func fwAllowCommand(platformName: str, port: int) -> str {
+    p = platformName.toLower()
+    ps = str(port)
+    if p.contains("darwin") || p.contains("mac") {
+        return "System Settings > Network > Firewall > Allow upcom"
+    }
+    if p.contains("win") {
+        return "netsh advfirewall firewall add rule name=upcom dir=in action=allow protocol=TCP localport=" + ps
+    }
+    return "sudo ufw allow " + ps + "/tcp"
+}
+
+## Produces concise, progressive 3-step fallback guidance when a direct join fails behind a firewall or NAT.
+## @param host Target host IPv4 address.
+## @param port Target TCP port.
+## @param errKind Error category (`"code"`, `"connect"`, `"auth"`).
+## @returns Ordered list of short actionable lines.
+func fwFallbackSteps(host: str, port: int, errKind: str) -> list<str> {
+    steps = list<str>()
+    if errKind == "code" {
+        steps.push("Check the join code for typos and run upcom join <code> again.")
+        return steps
+    }
+    if errKind == "auth" {
+        steps.push("Verify the code is current and pass --pass <secret> if the host set a passphrase.")
+        return steps
+    }
+    plat = os.platform()
+    steps.push("1. Same LAN: allow port " + str(port) + " on host (" + fwAllowCommand(plat, port) + ")")
+    steps.push("2. Router NAT: forward TCP/UDP " + str(port) + " to host, or run host on VPN IP (upcom host --ip <tailscale-ip>)")
+    steps.push("3. SSH tunnel: ssh -N -L " + str(port) + ":127.0.0.1:" + str(port) + " <user>@" + host + " then join 127.0.0.1")
+    return steps
+}
+
+## Runs a fast local and optional remote reachability diagnostic check.
+## @param optionalCode Optional Short Friendly Code to probe for TCP reachability.
+## @param timeoutMs Probe timeout in milliseconds.
+## @returns Populated DoctorReport.
+func fwRunDoctor(optionalCode: str, timeoutMs: int) -> DoctorReport {
+    rep = DoctorReport()
+    rep.localIp = net.localIpv4()
+    rep.clipBackend = clipDetectBackend()
+
+    tl = tcp.listen("127.0.0.1", 0, 8)
+    if tl.isValid() {
+        rep.tcpBindOk = true
+        tl.close()
+    } else {
+        rep.notes.push("Local TCP bind check failed")
+    }
+
+    us = udp.bind("127.0.0.1", 0)
+    if us.isValid() {
+        rep.udpBindOk = true
+        us.close()
+    } else {
+        rep.notes.push("Local UDP bind check failed")
+    }
+
+    if optionalCode.trim() != "" {
+        jc = codeDecode(optionalCode)
+        rep.targetChecked = true
+        if !jc.valid {
+            rep.notes.push("Invalid join code: " + jc.err)
+            return rep
+        }
+        rep.targetHost = jc.host
+        rep.targetPort = jc.port
+        toMs = timeoutMs
+        if toMs <= 0 { toMs = 1500 }
+        fd = net.connectTimeout(jc.host, jc.port, toMs)
+        if fd >= 0 {
+            rep.targetReachable = true
+            net.closeFd(fd)
+        } else {
+            rep.targetReachable = false
+            fb = fwFallbackSteps(jc.host, jc.port, "connect")
+            for i in range(len(fb)) {
+                rep.notes.push(fb[i])
+            }
+        }
+    }
+    return rep
+}

@@ -1,0 +1,394 @@
+##! Comprehensive tests for CLI commands, interactive shell helpers, MCP JSON-RPC 2.0 server tools, and multi-agent plug/unplug.
+
+import os
+import file
+import path
+import json
+import time
+import term
+import atomic
+import process
+import core.code
+import core.protocol
+import session.hub
+import session.client
+import session.store
+import agent.plug
+import agent.mcp
+import cli.ui
+import cli.shell
+import cli.commands
+
+func bgMcpHost(stopAtom: int, readyAtom: int, baseDir: str, sampleFile: str) -> int {
+    os.setEnv("UPCOM_HOME", baseDir)
+    st = McpSessionState()
+    hostCall = "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":\"upcom_host\",\"arguments\":{\"name\":\"agent-a\",\"bind\":\"127.0.0.1\",\"ip\":\"127.0.0.1\",\"port\":0}}}"
+    hResp = json.parse(mcpHandleLine(st, hostCall))
+    hInfo = json.parse(hResp.get("result").get("content").at(0).get("text").asStr())
+    file.writeAll(path.join(baseDir, "mcp_code.txt"), hInfo.get("code").asStr())
+    atomic.store(readyAtom, 1)
+
+    # Wait reactively for incoming message from agent-b
+    wArgs = json.object()
+    wArgs.setInt("timeoutMs", 2000)
+    wRes = mcpDispatchTool(st, "upcom_wait", wArgs)
+    gotTxt = wRes.get("content").at(0).get("text").asStr()
+    file.writeAll(path.join(baseDir, "host_got.txt"), gotTxt)
+
+    # Inspect peers, reply, send file, push clipboard, inspect inbox
+    pHost = mcpDispatchTool(st, "upcom_peers", json.object())
+    file.writeAll(path.join(baseDir, "host_peers.txt"), pHost.get("content").at(0).get("text").asStr())
+
+    rArgs = json.object()
+    rArgs.setStr("to", "agent-b")
+    rArgs.setStr("message", "lint green")
+    mcpDispatchTool(st, "upcom_send", rArgs)
+
+    fArgs = json.object()
+    fArgs.setStr("to", "agent-b")
+    fArgs.setStr("path", sampleFile)
+    mcpDispatchTool(st, "upcom_send_file", fArgs)
+
+    cArgs = json.object()
+    cArgs.setStr("to", "agent-b")
+    cArgs.setStr("text", "synced-from-a")
+    mcpDispatchTool(st, "upcom_clipboard", cArgs)
+
+    while atomic.load(stopAtom) == 0 {
+        st.hub.step(10)
+    }
+    inArgs = json.object()
+    inArgs.setBool("clear", true)
+    mcpDispatchTool(st, "upcom_inbox", inArgs)
+    mcpDispatchTool(st, "upcom_leave", json.object())
+    return 1
+}
+
+func bgCliHub(stopAtom: int, readyAtom: int, baseDir: str) -> int {
+    os.setEnv("UPCOM_HOME", baseDir)
+    hub = GroupHub("sh-host", "127.0.0.1", "127.0.0.1", 0, "", true, 0)
+    if !hub.start() {
+        atomic.store(readyAtom, -1)
+        return -1
+    }
+    file.writeAll(path.join(baseDir, "cli_code.txt"), hub.joinCode)
+    atomic.store(readyAtom, 1)
+    while atomic.load(stopAtom) == 0 {
+        hub.step(10)
+    }
+    shellFlushHostInbox(hub)
+    hub.stop()
+    return 1
+}
+
+test "cli ui formatting helpers and shell tokenizer" {
+    term.setColor(false)
+    assertTrue(uiHeader("upcom", "ready").contains("upcom"))
+    assertTrue(uiHeader("upcom", "").contains("upcom"))
+    assertTrue(uiOk("done").contains("ok"))
+    assertTrue(uiWarn("careful").contains("warn"))
+    assertTrue(uiErr("failed").contains("err"))
+    assertTrue(uiInfo("note").contains("info"))
+    assertEq(len(uiPadRight("ab", 5)), 5)
+    assertEq(uiPadRight("abcdef", 3), "abcdef")
+    assertTrue(uiKv("code", "XYZ").contains("XYZ"))
+    assertTrue(uiChatLine("alice", "bob", "msg", "hi").contains("bob"))
+    assertTrue(uiChatLine("alice", "all", "clip", "x").contains("[clip]"))
+    assertTrue(uiChatLine("alice", "all", "file", "a.bin").contains("[file]"))
+
+    toks = shellSplit("/send 'my file.bin' \"@bob\" plain")
+    assertEq(len(toks), 4)
+    assertEq(toks[0], "/send")
+    assertEq(toks[1], "my file.bin")
+    assertEq(toks[2], "@bob")
+    assertEq(toks[3], "plain")
+    assertTrue(shellHelpText().contains("/peers"))
+}
+
+test "plug and unplug install skill and MCP server across agents without clobbering existing servers" {
+    fakeHome = "/tmp/upcom_plug_home_" + str(time.nowMs())
+    file.mkdirAll(fakeHome)
+    os.setEnv("UPCOM_AGENT_HOME", fakeHome)
+    os.setEnv("UPCOM_BIN", "/usr/local/bin/upcom")
+
+    file.mkdirAll(path.join(fakeHome, ".claude"))
+    file.mkdirAll(path.join(fakeHome, ".gemini/config"))
+    existing = "{\"mcpServers\":{\"other\":{\"command\":\"other-bin\",\"args\":[\"serve\"]}}}\n"
+    file.writeAll(path.join(fakeHome, ".claude.json"), existing)
+
+    rep = plugAttach("all")
+    assertEq(len(rep.agents), 2)
+    assertTrue(file.exists(path.join(fakeHome, ".claude/skills/upcom/SKILL.md")))
+    assertTrue(file.exists(path.join(fakeHome, ".gemini/config/skills/upcom/SKILL.md")))
+
+    claudeDoc = json.parse(file.readAll(path.join(fakeHome, ".claude.json")))
+    assertTrue(claudeDoc.isValid())
+    srvs = claudeDoc.get("mcpServers")
+    assertTrue(srvs.has("other"))
+    assertTrue(srvs.has("upcom"))
+    assertEq(srvs.get("upcom").get("command").asStr(), "/usr/local/bin/upcom")
+
+    repCodex = plugAttach("codex")
+    assertEq(len(repCodex.agents), 1)
+    assertEq(repCodex.agents[0], "codex")
+
+    det1 = plugDetach("claude")
+    assertEq(len(det1), 1)
+    assertFalse(file.exists(path.join(fakeHome, ".claude/skills/upcom/SKILL.md")))
+    afterDoc = json.parse(file.readAll(path.join(fakeHome, ".claude.json")))
+    assertTrue(afterDoc.get("mcpServers").has("other"))
+    assertFalse(afterDoc.get("mcpServers").has("upcom"))
+
+    detAll = plugDetach("all")
+    assertTrue(len(detAll) >= 1)
+    os.setEnv("UPCOM_BIN", "")
+    assertEq(plugResolveBin(), "upcom")
+}
+
+test "mcp JSON-RPC 2.0 server lifecycle host join send wait file clipboard doctor and leave" {
+    base = "/tmp/upcom_mcp_e2e"
+    file.mkdirAll(base)
+    os.setEnv("UPCOM_HOME", base)
+    clipF = path.join(base, "mcp_clip.txt")
+    os.setEnv("UPCOM_CLIP_FILE", clipF)
+    sampleF = path.join(base, "mcp_payload.bin")
+    file.writeHex(sampleF, "4d435000ff01")
+
+    cliState = McpSessionState()
+
+    # Protocol framing: initialize, ping, tools/list, notification, parse error, unknown method, idle errors
+    initResp = json.parse(mcpHandleLine(cliState, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}"))
+    assertTrue(initResp.get("result").has("serverInfo"))
+    assertEq(initResp.get("result").get("serverInfo").get("name").asStr(), "upcom")
+
+    pingResp = json.parse(mcpHandleLine(cliState, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}"))
+    assertTrue(pingResp.has("result"))
+
+    listResp = json.parse(mcpHandleLine(cliState, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/list\"}"))
+    assertEq(listResp.get("result").get("tools").len(), 10)
+
+    assertEq(mcpHandleLine(cliState, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"), "")
+    assertTrue(mcpHandleLine(cliState, "{bad").contains("-32700"))
+    assertTrue(mcpHandleLine(cliState, "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"nope\"}").contains("-32601"))
+    assertTrue(mcpDispatchTool(cliState, "upcom_peers", json.object()).get("isError").asBool())
+    assertTrue(mcpDispatchTool(cliState, "upcom_send", json.object()).get("isError").asBool())
+    assertTrue(mcpDispatchTool(cliState, "upcom_wait", json.object()).get("isError").asBool())
+    assertTrue(mcpDispatchTool(cliState, "upcom_send_file", json.object()).get("isError").asBool())
+    assertTrue(mcpDispatchTool(cliState, "upcom_clipboard", json.object()).get("isError").asBool())
+    assertTrue(mcpDispatchTool(cliState, "unknown_tool", json.object()).get("isError").asBool())
+    assertTrue(mcpDispatchTool(cliState, "upcom_doctor", json.object()).get("content").at(0).get("text").asStr().contains("tcpBindOk"))
+
+    # Launch Agent A MCP host on background upflow thread
+    stopA = atomic.new(0)
+    readyA = atomic.new(0)
+    fHost = up bgMcpHost(stopA, readyA, base, sampleF)
+    while atomic.load(readyA) == 0 { time.sleepMs(5) }
+    codeStr = file.readAll(path.join(base, "mcp_code.txt")).trim()
+
+    # Agent B joins via MCP upcom_join
+    jArgs = json.object()
+    jArgs.setStr("code", codeStr)
+    jArgs.setStr("name", "agent-b")
+    jOut = mcpDispatchTool(cliState, "upcom_join", jArgs)
+    assertTrue(jOut.get("content").at(0).get("text").asStr().contains("agent-b"))
+
+    pCli = mcpDispatchTool(cliState, "upcom_peers", json.object())
+    assertTrue(pCli.get("content").at(0).get("text").asStr().contains("agent-a"))
+
+    # Agent B sends message -> wakes Agent A's reactive upcom_wait
+    sArgs = json.object()
+    sArgs.setStr("to", "agent-a")
+    sArgs.setStr("message", "please run lint")
+    sRes = mcpDispatchTool(cliState, "upcom_send", sArgs)
+    assertTrue(sRes.get("content").at(0).get("text").asStr().contains("sent"))
+
+    # Agent B waits reactively for Agent A's reply + file + clipboard
+    wArgs = json.object()
+    wArgs.setInt("timeoutMs", 800)
+    wCli = mcpDispatchTool(cliState, "upcom_wait", wArgs)
+    assertTrue(wCli.get("content").at(0).get("text").asStr().contains("lint green"))
+    cliState.client.waitReactive(150)
+
+    # Agent B sends file + clipboard back and drains inbox
+    fArgs = json.object()
+    fArgs.setStr("to", "agent-a")
+    fArgs.setStr("path", sampleF)
+    assertTrue(mcpDispatchTool(cliState, "upcom_send_file", fArgs).get("content").at(0).get("text").asStr().contains("chunk"))
+    cArgs = json.object()
+    cArgs.setStr("to", "agent-a")
+    cArgs.setStr("text", "synced-from-b")
+    assertTrue(mcpDispatchTool(cliState, "upcom_clipboard", cArgs).get("content").at(0).get("text").asStr().contains("pushed"))
+
+    inArgs = json.object()
+    inArgs.setBool("clear", true)
+    mcpDispatchTool(cliState, "upcom_inbox", inArgs)
+    mcpDispatchTool(cliState, "upcom_leave", json.object())
+    assertEq(cliState.mode, "idle")
+    mcpDispatchTool(cliState, "upcom_inbox", inArgs)
+
+    # Exercise mcpServeStdio cleanly under /dev/null EOF and idle/error branches
+    assertEq(mcpServeStdio(), 0)
+    badFileArgs = json.object()
+    badFileArgs.setStr("path", "/tmp/no_such_upcom_file.bin")
+    assertTrue(mcpDispatchTool(cliState, "upcom_send_file", badFileArgs).get("isError").asBool())
+
+    badJoinArgs = json.object()
+    badJoinArgs.setStr("code", "BAD-CODE")
+    assertTrue(mcpDispatchTool(cliState, "upcom_join", badJoinArgs).get("isError").asBool())
+
+    # Subprocess stdio MCP server check
+    if file.exists("./upcom") {
+        mcpOut = process.capture("printf '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\\n' | ./upcom mcp")
+        assertTrue(mcpOut.contains("\"jsonrpc\":\"2.0\""))
+    }
+
+    atomic.store(stopA, 1)
+    assertEq(down fHost, 1)
+    assertTrue(file.readAll(path.join(base, "host_got.txt")).contains("please run lint"))
+    assertTrue(file.readAll(path.join(base, "host_peers.txt")).contains("agent-b"))
+
+    atomic.free(stopA)
+    atomic.free(readyA)
+    file.remove(sampleF)
+}
+
+test "interactive shell commands and top-level CLI dispatch" {
+    base = "/tmp/upcom_cli_e2e_" + str(time.nowMs())
+    file.mkdirAll(base)
+    os.setEnv("UPCOM_HOME", base)
+    clipF = path.join(base, "c.txt")
+    os.setEnv("UPCOM_CLIP_FILE", clipF)
+    os.setEnv("UPCOM_AGENT_HOME", path.join(base, "agents"))
+    file.mkdirAll(path.join(base, "agents/.claude"))
+
+    term.setColor(false)
+    assertEq(cmdDispatch(list<str>()), 0)
+    assertEq(cmdDispatch(["--no-color", "version"]), 0)
+    assertEq(cmdDispatch(["help"]), 0)
+    assertEq(cmdDispatch(["doctor"]), 0)
+    assertEq(cmdDispatch(["inbox", "--clear"]), 0)
+    assertEq(cmdDispatch(["code"]), 1)
+    assertEq(cmdDispatch(["send", "all", "hello"]), 1)
+    assertEq(cmdDispatch(["file", "all", "/tmp/x"]), 1)
+    assertEq(cmdDispatch(["clip", "all", "hello"]), 1)
+    assertEq(cmdDispatch(["peers"]), 1)
+    assertEq(cmdDispatch(["plug", "claude"]), 0)
+    assertEq(cmdDispatch(["unplug", "claude"]), 0)
+    assertEq(cmdDispatch(["unplug", "opencode"]), 0)
+    assertEq(cmdDispatch(["plug", "unknown-agent"]), 1)
+    assertEq(cmdDispatch(["unknown-cmd"]), 1)
+    assertEq(cmdDispatch(["join"]), 1)
+    assertEq(cmdDispatch(["join", "BAD-CODE", "--name", "x", "--pass", "p", "--timeout", "100"]), 1)
+    assertEq(cmdDispatch(["send", "onlyone"]), 1)
+    assertEq(cmdDispatch(["file", "onlyone"]), 1)
+    assertEq(cmdDispatch(["code", "BAD"]), 1)
+
+    # Short-lived host CLI command with --web-port, --chat (exits on EOF), and --pass flags
+    assertEq(cmdDispatch(["host", "--bind", "127.0.0.1", "--ip", "127.0.0.1", "--port", "0", "--pass", "pw", "--web-port", "0", "--name", "cli-host", "--chat"]), 0)
+    assertEq(cmdDispatch(["host", "--bind", "127.0.0.1", "--ip", "127.0.0.1", "--port", "0", "--pass", "pw", "--web", "--name", "cli-host", "--serve-ms", "40"]), 0)
+    assertEq(cmdDispatch(["code"]), 0)
+    assertEq(cmdDispatch(["doctor", storeLoadSession().code]), 0)
+
+    # Interactive shell host line execution locally (including error & empty-clip branches)
+    localHub = GroupHub("sh-local", "127.0.0.1", "127.0.0.1", 0, "", true, 0)
+    assertTrue(localHub.start())
+    tf = path.join(base, "sh.txt")
+    file.writeAll(tf, "shell-file-data")
+
+    assertEq(shellExecHostLine(localHub, ""), 0)
+    assertEq(shellExecHostLine(localHub, "/clear"), 0)
+    assertEq(shellExecHostLine(localHub, "/help"), 0)
+    assertEq(shellExecHostLine(localHub, "/peers"), 0)
+    assertEq(shellExecHostLine(localHub, "/code"), 0)
+    assertEq(shellExecHostLine(localHub, "/doctor"), 0)
+    assertEq(shellExecHostLine(localHub, "/send "), 0)
+    assertEq(shellExecHostLine(localHub, "/send /tmp/no_such_upcom.bin"), 0)
+    assertEq(shellExecHostLine(localHub, "/send " + tf + " @all"), 0)
+    assertEq(shellExecHostLine(localHub, "/clip"), 0)
+    file.writeAll(clipF, "local-clip-val")
+    assertEq(shellExecHostLine(localHub, "/clip @all"), 0)
+    assertEq(shellExecHostLine(localHub, "/clip @all hello-clip"), 0)
+    assertEq(shellExecHostLine(localHub, "/clip plain-clip"), 0)
+    assertEq(shellExecHostLine(localHub, "@all direct-hi"), 0)
+    assertEq(shellExecHostLine(localHub, "/to all slash-hi"), 0)
+    assertEq(shellExecHostLine(localHub, "broadcast-hi"), 0)
+    assertEq(shellExecHostLine(localHub, "/quit"), -1)
+    # Exercise shellFlushHostInbox with both file and msg envelopes
+    fEnv = WireEnvelope()
+    fEnv.kind = "file"
+    fEnv.fromPeer = "alice"
+    fEnv.toPeer = "sh-local"
+    fEnv.fileName = "x.bin"
+    fEnv.fileSize = 4
+    fEnv.body = tf
+    localHub.hostInbox.push(fEnv)
+    localHub.hostInbox.push(protoMakeMsg("alice", "all", "hello", 1))
+    shellFlushHostInbox(localHub)
+    localHub.stop()
+
+    # Background hub for live client shell + one-shot CLI commands
+    stopA = atomic.new(0)
+    readyA = atomic.new(0)
+    fHub = up bgCliHub(stopA, readyA, base)
+    while atomic.load(readyA) == 0 { time.sleepMs(5) }
+    liveCode = file.readAll(path.join(base, "cli_code.txt")).trim()
+
+    cli = GroupClient()
+    assertTrue(cli.connect(liveCode, "sh-cli", "", 1500))
+    assertEq(shellExecClientLine(cli, ""), 0)
+    assertEq(shellExecClientLine(cli, "/clear"), 0)
+    assertEq(shellExecClientLine(cli, "/help"), 0)
+    assertEq(shellExecClientLine(cli, "/peers"), 0)
+    assertEq(shellExecClientLine(cli, "/code"), 0)
+    assertEq(shellExecClientLine(cli, "/doctor"), 0)
+    assertEq(shellExecClientLine(cli, "/send "), 0)
+    assertEq(shellExecClientLine(cli, "/send /tmp/no_such_upcom.bin"), 0)
+    assertEq(shellExecClientLine(cli, "/send " + tf + " @sh-host"), 0)
+    file.remove(clipF)
+    assertEq(shellExecClientLine(cli, "/clip"), 0)
+    file.writeAll(clipF, "cli-stored-clip")
+    assertEq(shellExecClientLine(cli, "/clip @sh-host"), 0)
+    assertEq(shellExecClientLine(cli, "/clip @sh-host cli-clip"), 0)
+    assertEq(shellExecClientLine(cli, "/clip plain-cli-clip"), 0)
+    assertEq(shellExecClientLine(cli, "@sh-host hi-back"), 0)
+    assertEq(shellExecClientLine(cli, "/to sh-host slash-back"), 0)
+    assertEq(shellExecClientLine(cli, "hello-all"), 0)
+    assertEq(shellExecClientLine(cli, "/quit"), -1)
+    cfEnv = WireEnvelope()
+    cfEnv.kind = "file"
+    cfEnv.fromPeer = "sh-host"
+    cfEnv.toPeer = "sh-cli"
+    cfEnv.fileName = "y.bin"
+    cfEnv.fileSize = 2
+    cfEnv.body = tf
+    cli.inbox.push(cfEnv)
+    cli.inbox.push(protoMakeMsg("sh-host", "all", "back", 2))
+    shellFlushClientInbox(cli)
+    cli.disconnect()
+
+    # Live join CLI command (exits cleanly on EOF) + one-shot send, file, clip, peers, doctor, inbox
+    assertEq(cmdDispatch(["join", liveCode, "--name", "cli-join", "--timeout", "1500"]), 0)
+    assertEq(cmdDispatch(["doctor", liveCode]), 0)
+    assertEq(cmdDispatch(["send", "sh-host", "one-shot-msg", "--code", liveCode, "--name", "cli-one", "--pass", ""]), 0)
+    assertEq(cmdDispatch(["file", "sh-host", tf, "--code", liveCode, "--name", "cli-two", "--pass", ""]), 0)
+    assertEq(cmdDispatch(["file", "sh-host", "/tmp/no_such_file_upcom.bin", "--code", liveCode]), 1)
+    assertEq(cmdDispatch(["clip", "sh-host", "one-shot-clip", "--code", liveCode, "--name", "cli-three", "--pass", ""]), 0)
+    assertEq(cmdDispatch(["peers", "--code", liveCode, "--pass", ""]), 0)
+    assertEq(cmdDispatch(["inbox"]), 0)
+    assertEq(cmdDispatch(["inbox", "--clear"]), 0)
+
+    # Error paths against unreachable host
+    badHostCode = codeEncode("127.0.0.1", 1, "0123456789abcdef0123", false, false, false)
+    assertEq(cmdDispatch(["send", "all", "x", "--code", badHostCode]), 1)
+    assertEq(cmdDispatch(["file", "all", tf, "--code", badHostCode]), 1)
+    assertEq(cmdDispatch(["clip", "all", "x", "--code", badHostCode]), 1)
+    assertEq(cmdDispatch(["peers", "--code", badHostCode]), 1)
+    file.remove(clipF)
+    assertEq(cmdDispatch(["clip", "all"]), 1)
+
+    atomic.store(stopA, 1)
+    assertEq(down fHub, 1)
+    atomic.free(stopA)
+    atomic.free(readyA)
+    file.remove(tf)
+}

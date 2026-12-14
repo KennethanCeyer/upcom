@@ -1,0 +1,66 @@
+##! Authenticated UDP reachability probe and NAT keepalive responder built on up's first-class `udp` module.
+
+import udp
+import crypto
+
+## Builds an authenticated UDP probe packet (`UP1|<nonce>|<tag>`) that cannot be answered without `roomKey`.
+## @param roomKey Master room key.
+## @param nonce 16-char hex nonce.
+## @returns Authenticated probe payload.
+func udpBuildProbe(roomKey: str, nonce: str) -> str {
+    tag = crypto.hmacSha256(roomKey, "upcom-v1-udp-probe|" + nonce)
+    return "UP1|" + nonce + "|" + tag
+}
+
+## Verifies a received UDP probe and builds the signed reply (`UPR|<nonce>|<replyTag>`), or `""` to silently ignore scanners.
+## @param roomKey Master room key.
+## @param packet Raw UDP packet string.
+## @returns Signed reply packet if authentic, or empty string for silent drop.
+func udpHandleProbePacket(roomKey: str, packet: str) -> str {
+    t = packet.trim()
+    if !t.startsWith("UP1|") { return "" }
+    parts = t.split("|")
+    if len(parts) != 3 { return "" }
+    nonce = parts[1]
+    tag = parts[2]
+    if len(nonce) < 8 || len(tag) != 64 { return "" }
+    expected = crypto.hmacSha256(roomKey, "upcom-v1-udp-probe|" + nonce)
+    if !crypto.constEq(expected, tag) { return "" }
+    replyTag = crypto.hmacSha256(roomKey, "upcom-v1-udp-reply|" + nonce)
+    return "UPR|" + nonce + "|" + replyTag
+}
+
+## Verifies an authenticated UDP probe reply packet against the original nonce and `roomKey`.
+## @param roomKey Master room key.
+## @param nonce Original probe nonce.
+## @param packet Received UDP reply string.
+## @returns True if the remote host proved possession of `roomKey`.
+func udpVerifyProbeReply(roomKey: str, nonce: str, packet: str) -> bool {
+    t = packet.trim()
+    if !t.startsWith("UPR|") { return false }
+    parts = t.split("|")
+    if len(parts) != 3 { return false }
+    if parts[1] != nonce { return false }
+    expected = crypto.hmacSha256(roomKey, "upcom-v1-udp-reply|" + nonce)
+    return crypto.constEq(expected, parts[2])
+}
+
+## Sends an authenticated UDP reachability probe to `host:port` and waits up to `timeoutMs` for a signed reply.
+## @param host Target IPv4 host.
+## @param port Target UDP port.
+## @param roomKey Master room key.
+## @param timeoutMs Receive timeout in milliseconds.
+## @returns True if the host responded with a valid signed reply.
+func udpProbeHost(host: str, port: int, roomKey: str, timeoutMs: int) -> bool {
+    sock = udp.new()
+    if !sock.isValid() { return false }
+    toMs = timeoutMs
+    if toMs <= 0 { toMs = 500 }
+    sock.setTimeout(toMs, toMs)
+    nonce = crypto.randomHex(8)
+    pkt = udpBuildProbe(roomKey, nonce)
+    sent = sock.sendTo(host, port, pkt)
+    if sent <= 0 { return false }
+    reply = sock.recv(512)
+    return udpVerifyProbeReply(roomKey, nonce, reply)
+}

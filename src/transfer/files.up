@@ -1,0 +1,190 @@
+##! Binary-safe chunked file byte transfer with SHA-256 end-to-end integrity verification and path traversal defense.
+
+import file
+import path
+import crypto
+import WireEnvelope from core.protocol
+
+## Represents an in-flight chunked binary file reassembly buffer.
+class FileTransferState {
+    transferId: str
+    fromPeer: str
+    toPeer: str
+    fileName: str
+    expectedSize: int
+    expectedSha256: str
+    chunkTotal: int
+    chunksReceived: int
+    chunks: Map<int, str>
+    complete: bool
+    savedPath: str
+    err: str
+
+    ## Initializes a new file reassembly buffer.
+    ## @param transferId Unique transfer identifier.
+    ## @param fromPeer Sender peer handle.
+    ## @param toPeer Target peer handle.
+    ## @param fileName Sanitized output basename.
+    ## @param expectedSize Expected decoded byte length.
+    ## @param expectedSha256 Expected SHA-256 digest of the lowercase hex representation.
+    ## @param chunkTotal Total number of chunks expected.
+    func init(transferId: str, fromPeer: str, toPeer: str, fileName: str, expectedSize: int, expectedSha256: str, chunkTotal: int) {
+        this.transferId = transferId
+        this.fromPeer = fromPeer
+        this.toPeer = toPeer
+        this.fileName = fileName
+        this.expectedSize = expectedSize
+        this.expectedSha256 = expectedSha256
+        this.chunkTotal = chunkTotal
+        this.chunksReceived = 0
+        this.chunks = Map<int, str>()
+        this.complete = false
+        this.savedPath = ""
+        this.err = ""
+    }
+}
+
+## Sanitizes an incoming filename to prevent directory traversal (`../`, path separators, null bytes).
+## @param raw Incoming file name string.
+## @returns Safe single-component filename.
+func fileSanitizeName(raw: str) -> str {
+    base = path.base(raw.trim())
+    sb = StrBuf()
+    for i in range(len(base)) {
+        b = base.byteAt(i)
+        if b == 47 || b == 92 || b == 0 || b < 32 { continue }
+        sb.appendByte(byte(b))
+    }
+    clean = sb.str().trim()
+    while clean.startsWith(".") {
+        clean = clean.readN(1, len(clean) - 1).toStr()
+    }
+    if clean == "" { return "received.bin" }
+    return clean
+}
+
+## Splits a local file into binary-safe hex-encoded WireEnvelope frames (`file_meta` + `file_chunk`...).
+## @param localPath Path to the local file to read.
+## @param fromPeer Sender handle.
+## @param toPeer Target handle or `"all"`.
+## @param transferId Unique transfer identifier.
+## @param chunkBytes Raw bytes per chunk (default 16384 if <= 0).
+## @param tsMs Timestamp in milliseconds.
+## @returns Ordered list of WireEnvelopes ready for E2EE transmission (empty if file missing).
+func filePrepareEnvelopes(localPath: str, fromPeer: str, toPeer: str, transferId: str, chunkBytes: int, tsMs: int) -> list<WireEnvelope> {
+    out = list<WireEnvelope>()
+    if !file.exists(localPath) || file.isDir(localPath) {
+        return out
+    }
+    rawHex = file.readHex(localPath)
+    byteSize = len(rawHex) / 2
+    digest = crypto.sha256(rawHex)
+    safeName = fileSanitizeName(localPath)
+
+    cb = chunkBytes
+    if cb <= 0 { cb = 16384 }
+    hexChunkLen = cb * 2
+
+    totalChunks = 1
+    if len(rawHex) > 0 {
+        totalChunks = (len(rawHex) + hexChunkLen - 1) / hexChunkLen
+    }
+
+    meta = WireEnvelope()
+    meta.kind = "file_meta"
+    meta.fromPeer = fromPeer
+    meta.toPeer = toPeer
+    meta.msgId = transferId
+    meta.timestampMs = tsMs
+    meta.fileName = safeName
+    meta.fileSize = byteSize
+    meta.fileSha256 = digest
+    meta.chunkTotal = totalChunks
+    out.push(meta)
+
+    for idx in range(totalChunks) {
+        st = idx * hexChunkLen
+        en = st + hexChunkLen
+        if en > len(rawHex) { en = len(rawHex) }
+        part = ""
+        if st < len(rawHex) {
+            part = rawHex.readN(st, en - st).toStr()
+        }
+        ch = WireEnvelope()
+        ch.kind = "file_chunk"
+        ch.fromPeer = fromPeer
+        ch.toPeer = toPeer
+        ch.msgId = transferId
+        ch.timestampMs = tsMs
+        ch.fileName = safeName
+        ch.chunkIdx = idx
+        ch.chunkTotal = totalChunks
+        ch.dataHex = part
+        out.push(ch)
+    }
+    return out
+}
+
+## Starts a new FileTransferState from a received `file_meta` envelope.
+## @param env Received `file_meta` WireEnvelope.
+## @returns Initialized FileTransferState.
+func fileBeginReceive(env: WireEnvelope) -> FileTransferState {
+    tid = env.msgId
+    if tid == "" { tid = "tx-" + str(env.timestampMs) }
+    safeName = fileSanitizeName(env.fileName)
+    total = env.chunkTotal
+    if total <= 0 { total = 1 }
+    return FileTransferState(tid, env.fromPeer, env.toPeer, safeName, env.fileSize, env.fileSha256, total)
+}
+
+## Records an incoming `file_chunk` into `state` and writes verified bytes to `destDir` once all chunks arrive.
+## @param state Active FileTransferState.
+## @param env Received `file_chunk` WireEnvelope.
+## @param destDir Destination directory where verified file will be saved.
+## @returns True once the file is completely received, verified, and written to disk.
+func fileAcceptChunk(state: FileTransferState, env: WireEnvelope, destDir: str) -> bool {
+    if state.complete || state.err != "" { return state.complete }
+    idx = env.chunkIdx
+    if idx < 0 || idx >= state.chunkTotal {
+        state.err = "invalid chunk index"
+        return false
+    }
+    if !state.chunks.has(idx) {
+        state.chunks[idx] = env.dataHex
+        state.chunksReceived += 1
+    }
+    if state.chunksReceived < state.chunkTotal {
+        return false
+    }
+
+    sb = StrBuf()
+    for i in range(state.chunkTotal) {
+        if !state.chunks.has(i) {
+            state.err = "missing chunk during reassembly"
+            return false
+        }
+        sb.append(state.chunks[i])
+    }
+    fullHex = sb.str()
+    actualSize = len(fullHex) / 2
+    if state.expectedSize >= 0 && actualSize != state.expectedSize {
+        state.err = "file size mismatch"
+        return false
+    }
+    actualDigest = crypto.sha256(fullHex)
+    if state.expectedSha256 != "" && !crypto.constEq(actualDigest, state.expectedSha256) {
+        state.err = "file sha256 verification failed"
+        return false
+    }
+
+    file.mkdirAll(destDir)
+    outPath = path.join(destDir, state.fileName)
+    written = file.writeHex(outPath, fullHex)
+    if written < 0 {
+        state.err = "failed to write received file"
+        return false
+    }
+    state.savedPath = outPath
+    state.complete = true
+    return true
+}

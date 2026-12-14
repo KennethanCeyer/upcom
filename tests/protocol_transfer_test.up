@@ -1,0 +1,133 @@
+##! Unit tests for wire protocol envelopes, peer disambiguation, and binary-safe chunked file transfers.
+
+import file
+import path
+import core.crypto_e2ee
+import core.protocol
+import transfer.files
+
+test "peer name sanitization unique disambiguation and envelope roundtrip" {
+    assertEq(protoSanitizePeerName("  MacBook Pro.01  "), "macbook-pro-01")
+    assertEq(protoSanitizePeerName("all"), "peer")
+    assertEq(protoSanitizePeerName("!!!"), "peer")
+    assertEq(len(protoSanitizePeerName("abcdefghijklmnopqrstuvwxyz0123456789")), 24)
+
+    existing = ["studio", "agent", "agent-2"]
+    assertEq(protoUniquePeerName("laptop", existing), "laptop")
+    assertEq(protoUniquePeerName("agent", existing), "agent-3")
+
+    env = protoMakeMsg("alice", "bob", "run tests now", 1700000)
+    env.msgId = "m-1"
+    env.fileName = "a.bin"
+    env.fileSize = 12
+    env.fileSha256 = "deadbeef"
+    env.chunkIdx = 1
+    env.chunkTotal = 2
+    env.dataHex = "00ff"
+    env.peers = ["alice", "bob"]
+
+    raw = protoEnvelopeToJson(env)
+    back = protoEnvelopeFromJson(raw)
+    assertEq(back.kind, "msg")
+    assertEq(back.fromPeer, "alice")
+    assertEq(back.toPeer, "bob")
+    assertEq(back.msgId, "m-1")
+    assertEq(back.timestampMs, 1700000)
+    assertEq(back.body, "run tests now")
+    assertEq(back.fileName, "a.bin")
+    assertEq(back.fileSize, 12)
+    assertEq(back.fileSha256, "deadbeef")
+    assertEq(back.chunkIdx, 1)
+    assertEq(back.chunkTotal, 2)
+    assertEq(back.dataHex, "00ff")
+    assertEq(len(back.peers), 2)
+
+    bad = protoEnvelopeFromJson("not-json")
+    assertEq(bad.kind, "")
+
+    rk = e2eeDeriveRoomKey("0123456789abcdef0123", "")
+    cn = "11111111111111111111111111111111"
+    sn = "22222222222222222222222222222222"
+    cSess = E2eeSession(rk, cn, sn, false)
+    sSess = E2eeSession(rk, cn, sn, true)
+
+    cl = protoMakeClip("alice", "bob", "copied snippet", 123)
+    sealed = protoSealEnvelope(cSess, cl)
+    assertTrue(sealed.startsWith("E|"))
+    opened = protoOpenEnvelope(sSess, sealed)
+    assertEq(opened.kind, "clip")
+    assertEq(opened.body, "copied snippet")
+    assertEq(protoOpenEnvelope(sSess, "BAD|123").kind, "")
+
+    pl = protoMakePeers("host", ["host", "alice"], 456)
+    assertEq(pl.kind, "peers")
+    assertEq(len(pl.peers), 2)
+
+    assertTrue(protoBuildKnockLine(cn, "alice", "tag").startsWith("K|"))
+    assertTrue(protoBuildWelcomeLine(sn, "alice", "host", "tag").startsWith("W|"))
+}
+
+test "binary-safe chunked file transfer preserves null bytes and rejects tampering or traversal" {
+    assertEq(fileSanitizeName("../../etc/passwd"), "passwd")
+    assertEq(fileSanitizeName("...hidden.png"), "hidden.png")
+    assertEq(fileSanitizeName("///"), "received.bin")
+
+    baseDir = "/tmp/upcom_file_test"
+    destDir = path.join(baseDir, "out")
+    file.mkdirAll(baseDir)
+    srcPath = path.join(baseDir, "payload.bin")
+
+    # 30 bytes including multiple 0x00 and 0xff bytes split across 3 chunks of 10 bytes
+    hexData = "89504e4700000102fffe0011223344556677889900aabbccddeeff0042"
+    assertEq(file.writeHex(srcPath, hexData), 29)
+
+    envs = filePrepareEnvelopes(srcPath, "alice", "bob", "tx-1", 10, 999)
+    assertEq(len(envs), 4)
+    assertEq(envs[0].kind, "file_meta")
+    assertEq(envs[0].chunkTotal, 3)
+
+    # Missing file returns empty list
+    assertEq(len(filePrepareEnvelopes("/tmp/does_not_exist_upcom.bin", "a", "b", "x", 0, 1)), 0)
+
+    # Reassemble out-of-order chunks and verify exact binary match
+    st = fileBeginReceive(envs[0])
+    assertFalse(fileAcceptChunk(st, envs[3], destDir))
+    assertFalse(fileAcceptChunk(st, envs[1], destDir))
+    assertTrue(fileAcceptChunk(st, envs[2], destDir))
+    assertTrue(st.complete)
+    assertEq(file.readHex(st.savedPath), hexData)
+    # Subsequent calls on completed state return true idempotently
+    assertTrue(fileAcceptChunk(st, envs[2], destDir))
+
+    # Reject tampered chunk via SHA-256 mismatch
+    stBad = fileBeginReceive(envs[0])
+    envs[1].dataHex = "00000000000000000000"
+    fileAcceptChunk(stBad, envs[1], destDir)
+    fileAcceptChunk(stBad, envs[2], destDir)
+    assertFalse(fileAcceptChunk(stBad, envs[3], destDir))
+    assertTrue(stBad.err.contains("sha256"))
+
+    # Reject invalid chunk index
+    stIdx = fileBeginReceive(envs[0])
+    badCh = WireEnvelope()
+    badCh.kind = "file_chunk"
+    badCh.chunkIdx = 99
+    assertFalse(fileAcceptChunk(stIdx, badCh, destDir))
+    assertTrue(stIdx.err.contains("index"))
+
+    # Reject size mismatch
+    metaSz = envs[0]
+    metaSz.msgId = ""
+    metaSz.chunkTotal = 0
+    metaSz.fileSize = 999
+    stSz = fileBeginReceive(metaSz)
+    oneCh = WireEnvelope()
+    oneCh.kind = "file_chunk"
+    oneCh.chunkIdx = 0
+    oneCh.dataHex = "abcd"
+    assertFalse(fileAcceptChunk(stSz, oneCh, destDir))
+    assertTrue(stSz.err.contains("size"))
+
+    file.remove(st.savedPath)
+    file.remove(srcPath)
+}

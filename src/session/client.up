@@ -1,0 +1,220 @@
+##! Reactive event-driven peer client built on `asyncio` and E2EE TCP channels for CLI, interactive chat, and MCP agents.
+
+import net
+import asyncio
+import time
+import crypto
+import WireEnvelope, protoMakeMsg, protoMakeClip, protoOpenEnvelope from core.protocol
+import PeerChannel, peerDialCode from transport.tcp_peer
+import FileTransferState, filePrepareEnvelopes, fileBeginReceive, fileAcceptChunk from transfer.files
+import clipWrite from platform.clipboard
+import storeReceivedDir, storeAppendInbox, storeSaveSession, SessionRecord from session.store
+
+## Connected peer client supporting reactive event-driven waits, messaging, file byte transfers, and clipboard sync.
+class GroupClient {
+    channel: PeerChannel
+    loopId: int
+    peers: list<str>
+    inbox: list<WireEnvelope>
+    transfers: Map<str, FileTransferState>
+    receivedDir: str
+    autoClip: bool
+    code: str
+    passphrase: str
+
+    ## Initializes a disconnected GroupClient.
+    func init() {
+        this.channel = PeerChannel()
+        this.loopId = 0
+        this.peers = list<str>()
+        this.inbox = list<WireEnvelope>()
+        this.transfers = Map<str, FileTransferState>()
+        this.receivedDir = storeReceivedDir()
+        this.autoClip = true
+        this.code = ""
+        this.passphrase = ""
+    }
+
+    ## Connects to a group host using a Short Friendly Code and registers the socket on an `asyncio` loop.
+    ## @param codeStr Short Friendly Code issued by the host.
+    ## @param peerName Desired peer handle.
+    ## @param passphrase Optional shared passphrase.
+    ## @param timeoutMs Connection timeout in milliseconds.
+    ## @returns True on successful authenticated join.
+    func connect(codeStr: str, peerName: str, passphrase: str, timeoutMs: int) -> bool {
+        ch = peerDialCode(codeStr, peerName, passphrase, timeoutMs)
+        this.channel = ch
+        this.code = codeStr
+        this.passphrase = passphrase
+        if !ch.ok { return false }
+
+        net.setNonBlocking(ch.fd, true)
+        lp = asyncio.loopNew(16)
+        if lp == 0 {
+            this.disconnect()
+            return false
+        }
+        this.loopId = lp
+        asyncio.loopAdd(lp, ch.fd, 1, 1)
+
+        rec = SessionRecord()
+        rec.role = "client"
+        rec.peerName = ch.peerId
+        rec.code = codeStr
+        rec.passphrase = passphrase
+        rec.host = ch.remoteHost
+        rec.port = ch.remotePort
+        storeSaveSession(rec)
+        return true
+    }
+
+    ## Returns whether the client currently holds a live authenticated connection.
+    ## @returns True if connected.
+    func isConnected() -> bool {
+        return this.channel.ok && this.channel.fd >= 0
+    }
+
+    ## Sends an encrypted text message to `toPeer` (or `"all"`).
+    ## @param toPeer Target peer handle or `"all"`.
+    ## @param body UTF-8 message body.
+    ## @returns True if sent cleanly.
+    func sendMessage(toPeer: str, body: str) -> bool {
+        target = toPeer.trim()
+        if target == "" { target = "all" }
+        env = protoMakeMsg(this.channel.peerId, target, body, time.nowMs())
+        return this.channel.sendEnvelope(env)
+    }
+
+    ## Pushes UTF-8 text to a remote peer's clipboard (or all peers).
+    ## @param toPeer Target peer handle or `"all"`.
+    ## @param clipText Text to transfer into remote clipboard.
+    ## @returns True if sent cleanly.
+    func sendClipboard(toPeer: str, clipText: str) -> bool {
+        target = toPeer.trim()
+        if target == "" { target = "all" }
+        env = protoMakeClip(this.channel.peerId, target, clipText, time.nowMs())
+        return this.channel.sendEnvelope(env)
+    }
+
+    ## Sends a local file in binary-safe encrypted chunks with SHA-256 verification.
+    ## @param toPeer Target peer handle or `"all"`.
+    ## @param localPath Path to the local file.
+    ## @returns Number of envelopes transmitted (0 on error).
+    func sendFile(toPeer: str, localPath: str) -> int {
+        target = toPeer.trim()
+        if target == "" { target = "all" }
+        tid = "f-" + crypto.randomHex(6)
+        envs = filePrepareEnvelopes(localPath, this.channel.peerId, target, tid, 16384, time.nowMs())
+        if len(envs) == 0 { return 0 }
+        for i in range(len(envs)) {
+            if !this.channel.sendEnvelope(envs[i]) {
+                return 0
+            }
+        }
+        return len(envs)
+    }
+
+    ## Drains available encrypted frames from the socket without busy-waiting.
+    ## @returns Number of application envelopes processed.
+    func drainReadable() -> int {
+        if !this.isConnected() { return 0 }
+        chunk = net.readFd(this.channel.fd, 65536)
+        st = net.lastStatus()
+        if chunk == "" {
+            if st == -2 { return 0 }
+            this.disconnect()
+            return 0
+        }
+        this.channel.rxBuf = this.channel.rxBuf + chunk
+        count = 0
+        while true {
+            nl = this.channel.rxBuf.indexOf("\n")
+            if nl < 0 { break }
+            line = this.channel.rxBuf.readN(0, nl).toStr().trim()
+            this.channel.rxBuf = this.channel.rxBuf.readN(nl + 1, len(this.channel.rxBuf) - nl - 1).toStr()
+            if line == "" { continue }
+            env = protoOpenEnvelope(this.channel.sess, line)
+            if env.kind == "" {
+                this.disconnect()
+                return count
+            }
+            count += 1
+            if env.kind == "peers" {
+                this.peers = list<str>()
+                for i in range(len(env.peers)) {
+                    this.peers.push(env.peers[i])
+                }
+            } else if env.kind == "file_meta" {
+                fs = fileBeginReceive(env)
+                this.transfers[fs.transferId] = fs
+            } else if env.kind == "file_chunk" {
+                if this.transfers.has(env.msgId) {
+                    fs = this.transfers[env.msgId]
+                    done = fileAcceptChunk(fs, env, this.receivedDir)
+                    if done {
+                        doneEnv = WireEnvelope()
+                        doneEnv.kind = "file"
+                        doneEnv.fromPeer = env.fromPeer
+                        doneEnv.toPeer = env.toPeer
+                        doneEnv.fileName = fs.fileName
+                        doneEnv.fileSize = fs.expectedSize
+                        doneEnv.fileSha256 = fs.expectedSha256
+                        doneEnv.body = fs.savedPath
+                        doneEnv.timestampMs = time.nowMs()
+                        this.inbox.push(doneEnv)
+                        storeAppendInbox(doneEnv)
+                    }
+                }
+            } else {
+                if env.kind == "clip" && this.autoClip {
+                    clipWrite(env.body)
+                }
+                this.inbox.push(env)
+                storeAppendInbox(env)
+            }
+        }
+        return count
+    }
+
+    ## Reactively blocks on `asyncio.loopWait` (zero CPU busy-wait) until an incoming message/file arrives or `timeoutMs` expires.
+    ## @param timeoutMs Maximum wait time in milliseconds.
+    ## @returns Number of new messages queued in `inbox`.
+    func waitReactive(timeoutMs: int) -> int {
+        if !this.isConnected() || this.loopId == 0 { return 0 }
+        startInbox = len(this.inbox)
+        deadline = time.nowMs() + timeoutMs
+        while true {
+            rem = deadline - time.nowMs()
+            if rem < 0 { rem = 0 }
+            n = asyncio.loopWait(this.loopId, rem)
+            if n > 0 {
+                this.drainReadable()
+            }
+            if len(this.inbox) > startInbox {
+                return len(this.inbox) - startInbox
+            }
+            if !this.isConnected() || time.nowMs() >= deadline {
+                break
+            }
+        }
+        return len(this.inbox) - startInbox
+    }
+
+    ## Sends a graceful leave notice and closes the socket and `asyncio` loop.
+    func disconnect() -> nil {
+        if this.channel.ok && this.channel.fd >= 0 {
+            lv = WireEnvelope()
+            lv.kind = "leave"
+            lv.fromPeer = this.channel.peerId
+            this.channel.sendEnvelope(lv)
+        }
+        if this.loopId != 0 {
+            if this.channel.fd >= 0 {
+                asyncio.loopDel(this.loopId, this.channel.fd)
+            }
+            asyncio.loopClose(this.loopId)
+            this.loopId = 0
+        }
+        this.channel.close()
+    }
+}

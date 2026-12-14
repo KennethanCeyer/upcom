@@ -1,0 +1,150 @@
+##! Persistent local session state, received file directory, and reactive inbox log under `~/.upcom` (or `UPCOM_HOME`).
+
+import os
+import file
+import path
+import json
+import WireEnvelope, protoEnvelopeToJson, protoEnvelopeFromJson from core.protocol
+
+## Resolves the canonical `upcom` home directory (`UPCOM_HOME` override or `~/.upcom`).
+## @returns Directory path string.
+func storeHomeDir() -> str {
+    ov = os.env("UPCOM_HOME")
+    if ov != "" { return ov }
+    h = os.env("HOME")
+    if h == "" { h = os.env("USERPROFILE") }
+    if h == "" { return ".upcom" }
+    return path.join(h, ".upcom")
+}
+
+## Ensures `~/.upcom` and its subdirectories exist on disk.
+func storeEnsureDirs() -> nil {
+    base = storeHomeDir()
+    file.mkdirAll(base)
+    file.mkdirAll(path.join(base, "received"))
+}
+
+## Returns the path to the received files directory (`~/.upcom/received`).
+## @returns Directory path.
+func storeReceivedDir() -> str {
+    storeEnsureDirs()
+    return path.join(storeHomeDir(), "received")
+}
+
+## Returns the path to the interactive shell command history file.
+## @returns File path.
+func storeHistoryFile() -> str {
+    storeEnsureDirs()
+    return path.join(storeHomeDir(), "history")
+}
+
+## Returns the path to the active session metadata file.
+## @returns File path.
+func storeSessionFile() -> str {
+    storeEnsureDirs()
+    return path.join(storeHomeDir(), "session.json")
+}
+
+## Returns the path to the JSONL inbox log file.
+## @returns File path.
+func storeInboxFile() -> str {
+    storeEnsureDirs()
+    return path.join(storeHomeDir(), "inbox.jsonl")
+}
+
+## Stored local session configuration persisted between CLI invocations and MCP tools.
+class SessionRecord {
+    role: str
+    peerName: str
+    code: str
+    passphrase: str
+    host: str
+    port: int
+    webPort: int
+
+    ## Initializes an empty SessionRecord.
+    func init() {
+        this.role = ""
+        this.peerName = ""
+        this.code = ""
+        this.passphrase = ""
+        this.host = ""
+        this.port = 0
+        this.webPort = 0
+    }
+}
+
+## Saves the active session metadata to `~/.upcom/session.json`.
+## @param rec SessionRecord to persist.
+func storeSaveSession(rec: SessionRecord) -> nil {
+    o = json.object()
+    o.setStr("role", rec.role)
+    o.setStr("peerName", rec.peerName)
+    o.setStr("code", rec.code)
+    o.setStr("passphrase", rec.passphrase)
+    o.setStr("host", rec.host)
+    o.setInt("port", rec.port)
+    o.setInt("webPort", rec.webPort)
+    file.writeAll(storeSessionFile(), o.stringify() + "\n")
+}
+
+## Loads the active session metadata from `~/.upcom/session.json`, or returns an empty record if none exists.
+## @returns Loaded SessionRecord.
+func storeLoadSession() -> SessionRecord {
+    rec = SessionRecord()
+    fp = storeSessionFile()
+    if !file.exists(fp) { return rec }
+    doc = json.parse(file.readAll(fp))
+    if !doc.isValid() || doc.kind() != "object" { return rec }
+    if doc.has("role") { rec.role = doc.get("role").asStr() }
+    if doc.has("peerName") { rec.peerName = doc.get("peerName").asStr() }
+    if doc.has("code") { rec.code = doc.get("code").asStr() }
+    if doc.has("passphrase") { rec.passphrase = doc.get("passphrase").asStr() }
+    if doc.has("host") { rec.host = doc.get("host").asStr() }
+    if doc.has("port") { rec.port = doc.get("port").asInt() }
+    if doc.has("webPort") { rec.webPort = doc.get("webPort").asInt() }
+    return rec
+}
+
+## Clears the active session metadata file.
+func storeClearSession() -> nil {
+    fp = storeSessionFile()
+    if file.exists(fp) { file.remove(fp) }
+}
+
+## Appends a received WireEnvelope as one JSON line in `~/.upcom/inbox.jsonl`.
+## @param env Received envelope to record.
+func storeAppendInbox(env: WireEnvelope) -> nil {
+    fp = storeInboxFile()
+    prev = ""
+    if file.exists(fp) {
+        prev = file.readAll(fp)
+    }
+    line = protoEnvelopeToJson(env) + "\n"
+    file.writeAll(fp, prev + line)
+}
+
+## Reads all buffered WireEnvelopes from `~/.upcom/inbox.jsonl`.
+## @returns List of stored WireEnvelopes in arrival order.
+func storeReadInbox() -> list<WireEnvelope> {
+    out = list<WireEnvelope>()
+    fp = storeInboxFile()
+    if !file.exists(fp) { return out }
+    raw = file.readAll(fp)
+    lines = raw.split("\n")
+    for i in range(len(lines)) {
+        ln = lines[i].trim()
+        if ln == "" { continue }
+        env = protoEnvelopeFromJson(ln)
+        if env.kind != "" {
+            out.push(env)
+        }
+    }
+    return out
+}
+
+## Clears `~/.upcom/inbox.jsonl`.
+func storeClearInbox() -> nil {
+    fp = storeInboxFile()
+    if file.exists(fp) { file.remove(fp) }
+}

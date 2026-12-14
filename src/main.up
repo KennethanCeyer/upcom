@@ -1,0 +1,17 @@
+##! Thin command-line entrypoint for the upcom native binary.
+
+import os
+import cmdDispatch from cli.commands
+
+## Parses process arguments and delegates execution to `cmdDispatch`.
+func main() {
+    argv = os.args()
+    rest = list<str>()
+    for i in range(1, len(argv)) {
+        rest.push(argv[i])
+    }
+    rc = cmdDispatch(rest)
+    if rc != 0 {
+        os.exit(rc)
+    }
+}

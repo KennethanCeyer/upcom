@@ -1,0 +1,14 @@
+{
+  "name": "upcom",
+  "version": "0.1.0",
+  "description": "Lightweight E2EE peer-to-peer messaging, binary file transfer, clipboard sync, mobile web bridge, and MCP agent communication",
+  "skills": [
+    "skills/upcom"
+  ],
+  "mcpServers": {
+    "upcom": {
+      "command": "upcom",
+      "args": ["mcp"]
+    }
+  }
+}

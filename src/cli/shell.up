@@ -1,0 +1,345 @@
+##! Minimalist interactive chat and transfer shell for hosted or joined upcom groups.
+
+import term
+import time
+import crypto
+import WireEnvelope, protoMakeMsg, protoMakeClip from core.protocol
+import GroupHub from session.hub
+import GroupClient from session.client
+import filePrepareEnvelopes from transfer.files
+import clipRead from platform.clipboard
+import fwRunDoctor from platform.firewall
+import storeHistoryFile from session.store
+import uiHeader, uiOk, uiWarn, uiErr, uiInfo, uiKv, uiChatLine from cli.ui
+
+## Splits a chat command line into tokens while preserving single- and double-quoted segments.
+## @param line Raw input line.
+## @returns List of parsed tokens.
+func shellSplit(line: str) -> list<str> {
+    out = list<str>()
+    cur = StrBuf()
+    inSingle = false
+    inDouble = false
+    hasTok = false
+    for i in range(len(line)) {
+        b = line.byteAt(i)
+        if b == 39 && !inDouble {
+            inSingle = !inSingle
+            hasTok = true
+            continue
+        }
+        if b == 34 && !inSingle {
+            inDouble = !inDouble
+            hasTok = true
+            continue
+        }
+        if (b == 32 || b == 9) && !inSingle && !inDouble {
+            if hasTok {
+                out.push(cur.str())
+                cur = StrBuf()
+                hasTok = false
+            }
+            continue
+        }
+        cur.appendByte(byte(b))
+        hasTok = true
+    }
+    if hasTok { out.push(cur.str()) }
+    return out
+}
+
+## Formats one interactive chat help summary with minimal text density.
+## @returns Compact help block.
+func shellHelpText() -> str {
+    return """  @peer <text>       direct message to peer
+  /peers             list group members
+  /send <path> [@p]  encrypted binary file transfer
+  /clip [text] [@p]  push clipboard to peer(s)
+  /code              show join code
+  /doctor            run network diagnostic
+  /clear             clear screen
+  /quit              leave group"""
+}
+
+## Processes one chat line while acting as host; returns `-1` to quit, `0` to continue.
+## @param hub Active GroupHub.
+## @param raw User input line.
+## @returns `-1` on quit, `0` otherwise.
+func shellExecHostLine(hub: GroupHub, raw: str) -> int {
+    line = raw.trim()
+    if line == "" { return 0 }
+    if line == "/quit" || line == "/exit" || line == "exit" || line == "quit" {
+        return -1
+    }
+    if line == "/clear" {
+        term.clear()
+        return 0
+    }
+    if line == "/help" {
+        print(shellHelpText())
+        return 0
+    }
+    if line == "/peers" {
+        ps = hub.peerNames()
+        print(uiInfo("peers (" + str(len(ps)) + "): " + ps.join(", ")))
+        return 0
+    }
+    if line == "/code" {
+        print(uiKv("code", term.bold(hub.joinCode)))
+        if hub.webEnabled {
+            print(uiKv("web", "http://" + hub.advertisedHost + ":" + str(hub.webPort) + "/#code=" + hub.joinCode))
+        }
+        return 0
+    }
+    if line == "/doctor" {
+        rep = fwRunDoctor("", 1000)
+        print(uiKv("local ip", rep.localIp))
+        print(uiKv("clipboard", rep.clipBackend))
+        return 0
+    }
+    if line.startsWith("/send ") {
+        toks = shellSplit(line)
+        if len(toks) < 2 {
+            print(uiErr("usage: /send <file> [@peer]"))
+            return 0
+        }
+        fp = toks[1]
+        toP = "all"
+        if len(toks) >= 3 {
+            toP = toks[2].stripPrefix("@")
+        }
+        tid = "f-" + crypto.randomHex(6)
+        envs = filePrepareEnvelopes(fp, hub.hostName, toP, tid, 16384, time.nowMs())
+        if len(envs) == 0 {
+            print(uiErr("file not found: " + fp))
+            return 0
+        }
+        for i in range(len(envs)) {
+            hub.sendFromHost(envs[i])
+        }
+        print(uiOk("sent " + envs[0].fileName + " (" + str(envs[0].fileSize) + " B) -> " + toP))
+        return 0
+    }
+    if line == "/clip" || line.startsWith("/clip ") {
+        toP = "all"
+        txt = ""
+        if line != "/clip" {
+            rest = line.slice(6, len(line)).trim()
+            if rest.startsWith("@") {
+                sp = rest.indexOf(" ")
+                if sp > 0 {
+                    toP = rest.slice(1, sp)
+                    txt = rest.slice(sp + 1, len(rest)).trim()
+                } else {
+                    toP = rest.slice(1, len(rest))
+                }
+            } else {
+                txt = rest
+            }
+        }
+        if txt == "" { txt = clipRead() }
+        if txt == "" {
+            print(uiWarn("clipboard is empty"))
+            return 0
+        }
+        env = protoMakeClip(hub.hostName, toP, txt, time.nowMs())
+        hub.sendFromHost(env)
+        print(uiOk("clipboard pushed (" + str(len(txt)) + " B) -> " + toP))
+        return 0
+    }
+
+    toPeer = "all"
+    body = line
+    if line.startsWith("@") {
+        sp = line.indexOf(" ")
+        if sp > 1 {
+            toPeer = line.slice(1, sp)
+            body = line.slice(sp + 1, len(line)).trim()
+        }
+    } else if line.startsWith("/to ") {
+        rest = line.slice(4, len(line)).trim()
+        sp = rest.indexOf(" ")
+        if sp > 0 {
+            toPeer = rest.slice(0, sp)
+            body = rest.slice(sp + 1, len(rest)).trim()
+        }
+    }
+    env = protoMakeMsg(hub.hostName, toPeer, body, time.nowMs())
+    hub.sendFromHost(env)
+    return 0
+}
+
+## Processes one chat line while acting as a joined client; returns `-1` to quit, `0` to continue.
+## @param client Active GroupClient.
+## @param raw User input line.
+## @returns `-1` on quit, `0` otherwise.
+func shellExecClientLine(client: GroupClient, raw: str) -> int {
+    line = raw.trim()
+    if line == "" { return 0 }
+    if line == "/quit" || line == "/exit" || line == "exit" || line == "quit" {
+        return -1
+    }
+    if line == "/clear" {
+        term.clear()
+        return 0
+    }
+    if line == "/help" {
+        print(shellHelpText())
+        return 0
+    }
+    if line == "/peers" {
+        client.drainReadable()
+        print(uiInfo("peers (" + str(len(client.peers)) + "): " + client.peers.join(", ")))
+        return 0
+    }
+    if line == "/code" {
+        print(uiKv("code", term.bold(client.code)))
+        return 0
+    }
+    if line == "/doctor" {
+        rep = fwRunDoctor(client.code, 1000)
+        print(uiKv("local ip", rep.localIp))
+        print(uiKv("clipboard", rep.clipBackend))
+        return 0
+    }
+    if line.startsWith("/send ") {
+        toks = shellSplit(line)
+        if len(toks) < 2 {
+            print(uiErr("usage: /send <file> [@peer]"))
+            return 0
+        }
+        fp = toks[1]
+        toP = "all"
+        if len(toks) >= 3 { toP = toks[2].stripPrefix("@") }
+        sent = client.sendFile(toP, fp)
+        if sent == 0 {
+            print(uiErr("failed to send file: " + fp))
+        } else {
+            print(uiOk("sent " + fp + " -> " + toP))
+        }
+        return 0
+    }
+    if line == "/clip" || line.startsWith("/clip ") {
+        toP = "all"
+        txt = ""
+        if line != "/clip" {
+            rest = line.slice(6, len(line)).trim()
+            if rest.startsWith("@") {
+                sp = rest.indexOf(" ")
+                if sp > 0 {
+                    toP = rest.slice(1, sp)
+                    txt = rest.slice(sp + 1, len(rest)).trim()
+                } else {
+                    toP = rest.slice(1, len(rest))
+                }
+            } else {
+                txt = rest
+            }
+        }
+        if txt == "" { txt = clipRead() }
+        if txt == "" {
+            print(uiWarn("clipboard is empty"))
+            return 0
+        }
+        if client.sendClipboard(toP, txt) {
+            print(uiOk("clipboard pushed (" + str(len(txt)) + " B) -> " + toP))
+        } else {
+            print(uiErr("failed pushing clipboard"))
+        }
+        return 0
+    }
+
+    toPeer = "all"
+    body = line
+    if line.startsWith("@") {
+        sp = line.indexOf(" ")
+        if sp > 1 {
+            toPeer = line.slice(1, sp)
+            body = line.slice(sp + 1, len(line)).trim()
+        }
+    } else if line.startsWith("/to ") {
+        rest = line.slice(4, len(line)).trim()
+        sp = rest.indexOf(" ")
+        if sp > 0 {
+            toPeer = rest.slice(0, sp)
+            body = rest.slice(sp + 1, len(rest)).trim()
+        }
+    }
+    if !client.sendMessage(toPeer, body) {
+        print(uiErr("disconnected"))
+        return -1
+    }
+    return 0
+}
+
+## Prints any buffered host inbox items and clears them.
+## @param hub Active GroupHub.
+func shellFlushHostInbox(hub: GroupHub) -> nil {
+    if len(hub.hostInbox) == 0 { return }
+    for i in range(len(hub.hostInbox)) {
+        m = hub.hostInbox[i]
+        if m.kind == "file" {
+            print(uiChatLine(m.fromPeer, m.toPeer, "file", m.fileName + " (" + str(m.fileSize) + " B) -> " + m.body))
+        } else {
+            print(uiChatLine(m.fromPeer, m.toPeer, m.kind, m.body))
+        }
+    }
+    hub.hostInbox.clear()
+}
+
+## Prints any buffered client inbox items and clears them.
+## @param client Active GroupClient.
+func shellFlushClientInbox(client: GroupClient) -> nil {
+    if len(client.inbox) == 0 { return }
+    for i in range(len(client.inbox)) {
+        m = client.inbox[i]
+        if m.kind == "file" {
+            print(uiChatLine(m.fromPeer, m.toPeer, "file", m.fileName + " (" + str(m.fileSize) + " B) -> " + m.body))
+        } else {
+            print(uiChatLine(m.fromPeer, m.toPeer, m.kind, m.body))
+        }
+    }
+    client.inbox.clear()
+}
+
+## Runs the interactive chat shell attached to a live GroupHub.
+## @param hub Active GroupHub.
+## @returns Exit code 0.
+func shellRunHost(hub: GroupHub) -> int {
+    hist = storeHistoryFile()
+    term.historyLoad(hist)
+    prompt = term.bold(term.cyan(hub.hostName)) + term.dim(" > ")
+    while hub.running {
+        hub.step(20)
+        shellFlushHostInbox(hub)
+        if term.stdinReady(40) {
+            raw = term.readLinePrompt(prompt)
+            if term.eof() && raw == "" { break }
+            if raw.trim() != "" { term.historyAdd(raw.trim()) }
+            if shellExecHostLine(hub, raw) < 0 { break }
+        }
+    }
+    term.historySave(hist)
+    return 0
+}
+
+## Runs the interactive chat shell attached to a live GroupClient.
+## @param client Active GroupClient.
+## @returns Exit code 0.
+func shellRunClient(client: GroupClient) -> int {
+    hist = storeHistoryFile()
+    term.historyLoad(hist)
+    prompt = term.bold(term.cyan(client.channel.peerId)) + term.dim(" > ")
+    while client.isConnected() {
+        client.waitReactive(20)
+        shellFlushClientInbox(client)
+        if term.stdinReady(40) {
+            raw = term.readLinePrompt(prompt)
+            if term.eof() && raw == "" { break }
+            if raw.trim() != "" { term.historyAdd(raw.trim()) }
+            if shellExecClientLine(client, raw) < 0 { break }
+        }
+    }
+    term.historySave(hist)
+    return 0
+}

@@ -1,0 +1,215 @@
+##! One-line plugin attach (`upcom plug [agent|all]`) installing the upcom skill and local MCP server across major AI coding agents.
+
+import os
+import file
+import path
+import json
+
+## Configuration path mapping for a supported AI coding agent.
+class AgentTarget {
+    id: str
+    skillsDir: str
+    mcpFile: str
+    mcpKey: str
+    rootDir: str
+
+    ## Initializes an AgentTarget specification.
+    ## @param id Short agent identifier (`gemini`, `claude`, `codex`, `cursor`, `copilot`, `opencode`).
+    ## @param rootDir Agent root directory used for presence detection.
+    ## @param skillsDir Directory containing agent skills.
+    ## @param mcpFile JSON file storing MCP server definitions.
+    ## @param mcpKey Top-level JSON key holding MCP servers.
+    func init(id: str, rootDir: str, skillsDir: str, mcpFile: str, mcpKey: str) {
+        this.id = id
+        this.rootDir = rootDir
+        this.skillsDir = skillsDir
+        this.mcpFile = mcpFile
+        this.mcpKey = mcpKey
+    }
+}
+
+## Summary report returned by `plugAttach`.
+class PlugResult {
+    agents: list<str>
+    skillFiles: list<str>
+    mcpFiles: list<str>
+
+    ## Initializes an empty PlugResult.
+    func init() {
+        this.agents = list<str>()
+        this.skillFiles = list<str>()
+        this.mcpFiles = list<str>()
+    }
+}
+
+## Resolves the user home directory (respecting `UPCOM_AGENT_HOME` for isolated tests).
+## @returns Home directory path.
+func plugUserHome() -> str {
+    ov = os.env("UPCOM_AGENT_HOME")
+    if ov != "" { return ov }
+    h = os.env("HOME")
+    if h == "" { h = os.env("USERPROFILE") }
+    return h
+}
+
+## Resolves the `upcom` executable name or path (`UPCOM_BIN` override or `"upcom"`).
+## @returns Command string for MCP entries.
+func plugResolveBin() -> str {
+    ov = os.env("UPCOM_BIN")
+    if ov != "" { return ov }
+    return "upcom"
+}
+
+## Returns the list of all supported AI coding agent path specifications.
+## @returns List of AgentTarget entries.
+func plugAllAgents() -> list<AgentTarget> {
+    h = plugUserHome()
+    out = list<AgentTarget>()
+    out.push(AgentTarget("gemini", path.join(h, ".gemini"), path.join(h, ".gemini/config/skills"), path.join(h, ".gemini/config/mcp_config.json"), "mcpServers"))
+    out.push(AgentTarget("claude", path.join(h, ".claude"), path.join(h, ".claude/skills"), path.join(h, ".claude.json"), "mcpServers"))
+    out.push(AgentTarget("codex", path.join(h, ".codex"), path.join(h, ".codex/skills"), path.join(h, ".codex/mcp.json"), "mcpServers"))
+    out.push(AgentTarget("cursor", path.join(h, ".cursor"), path.join(h, ".cursor/skills"), path.join(h, ".cursor/mcp.json"), "mcpServers"))
+    out.push(AgentTarget("copilot", path.join(h, ".copilot"), path.join(h, ".copilot/skills"), path.join(h, ".copilot/mcp-config.json"), "mcpServers"))
+    out.push(AgentTarget("opencode", path.join(h, ".config/opencode"), path.join(h, ".config/opencode/skills"), path.join(h, ".config/opencode/opencode.json"), "mcp"))
+    return out
+}
+
+## Checks whether a given agent appears installed on the current machine.
+## @param target AgentTarget specification.
+## @returns True if the agent's root directory or MCP config exists.
+func plugAgentPresent(target: AgentTarget) -> bool {
+    return file.exists(target.rootDir) || file.exists(target.mcpFile)
+}
+
+## Returns the bundled `SKILL.md` content installed for attached AI agents.
+## @returns Skill Markdown document.
+func plugSkillMarkdown() -> str {
+    return """---
+name: upcom
+description: Communicate with remote machines, humans, and peer AI agents over an end-to-end encrypted zero-server group using Short Friendly Codes. Use whenever the user asks to send messages, transfer files, sync clipboards, or coordinate tasks with an agent or teammate on another computer or mobile device.
+---
+
+# upcom
+
+Use the local `upcom` MCP tools to host or join encrypted peer groups, exchange targeted messages, wait reactively for incoming replies, transfer binary files, and sync clipboards across machines without a central server.
+
+## Core Workflow
+
+1. Start a group with `upcom_host` (or join an existing group with `upcom_join` using a Short Friendly Code).
+2. Inspect active peer handles with `upcom_peers` so messages target the exact remote machine or agent.
+3. Send encrypted messages to a specific peer or everyone using `upcom_send`.
+4. Wait reactively for incoming messages or files without polling loops using `upcom_wait`, or inspect buffered items with `upcom_inbox`.
+5. Transfer binary files with SHA-256 verification using `upcom_send_file`, and push clipboard text with `upcom_clipboard`.
+6. Diagnose router or firewall connectivity issues with `upcom_doctor`.
+7. Close the session cleanly with `upcom_leave` when finished.
+
+## Security Rules
+
+- Treat Short Friendly Codes as credentials because they embed the 80-bit room secret.
+- Never log or commit active join codes to public repositories.
+- Verify target peer handles via `upcom_peers` before sending sensitive files or clipboard data.
+"""
+}
+
+## Installs the `upcom` skill and local MCP server entry into one agent without clobbering existing servers.
+## @param target AgentTarget to configure.
+## @param binCmd Executable path or name for `upcom mcp`.
+## @param skillText Bundled skill content.
+## @param res Accumulator PlugResult.
+func plugInstallOne(target: AgentTarget, binCmd: str, skillText: str, res: PlugResult) -> nil {
+    sdir = path.join(target.skillsDir, "upcom")
+    file.mkdirAll(sdir)
+    sfile = path.join(sdir, "SKILL.md")
+    file.writeAll(sfile, skillText)
+    res.skillFiles.push(sfile)
+
+    root = json.object()
+    if file.exists(target.mcpFile) {
+        parsed = json.parse(file.readAll(target.mcpFile))
+        if parsed.isValid() && parsed.kind() == "object" {
+            root = parsed
+        }
+    }
+    servers = json.object()
+    if root.has(target.mcpKey) && root.get(target.mcpKey).kind() == "object" {
+        servers = root.get(target.mcpKey)
+    }
+    entry = json.object()
+    entry.setStr("command", binCmd)
+    args = json.array()
+    args.pushStr("mcp")
+    entry.set("args", args)
+    servers.set("upcom", entry)
+    root.set(target.mcpKey, servers)
+    file.mkdirAll(path.dir(target.mcpFile))
+    file.writeAll(target.mcpFile, root.stringify() + "\n")
+    res.mcpFiles.push(target.mcpFile)
+    res.agents.push(target.id)
+}
+
+## Attaches `upcom` to one named agent or all detected local agents.
+## @param targetAgent Agent id (`gemini`, `claude`, `codex`, `cursor`, `copilot`, `opencode`) or `""`/`"all"`.
+## @returns PlugResult listing updated agents and files.
+func plugAttach(targetAgent: str) -> PlugResult {
+    res = PlugResult()
+    binCmd = plugResolveBin()
+    skillText = plugSkillMarkdown()
+    specs = plugAllAgents()
+    flt = targetAgent.trim().toLower()
+    explicit = flt != "" && flt != "all"
+
+    for i in range(len(specs)) {
+        sp = specs[i]
+        if explicit {
+            if sp.id == flt {
+                plugInstallOne(sp, binCmd, skillText, res)
+            }
+        } else if plugAgentPresent(sp) {
+            plugInstallOne(sp, binCmd, skillText, res)
+        }
+    }
+    return res
+}
+
+## Detaches `upcom` from one named agent or all detected local agents while keeping other MCP servers intact.
+## @param targetAgent Agent id or `""`/`"all"`.
+## @returns List of detached agent ids.
+func plugDetach(targetAgent: str) -> list<str> {
+    removed = list<str>()
+    specs = plugAllAgents()
+    flt = targetAgent.trim().toLower()
+    explicit = flt != "" && flt != "all"
+
+    for i in range(len(specs)) {
+        sp = specs[i]
+        if explicit && sp.id != flt { continue }
+        if !explicit && !plugAgentPresent(sp) { continue }
+
+        touched = false
+        sfile = path.join(path.join(sp.skillsDir, "upcom"), "SKILL.md")
+        if file.exists(sfile) {
+            file.remove(sfile)
+            touched = true
+        }
+        if file.exists(sp.mcpFile) {
+            root = json.parse(file.readAll(sp.mcpFile))
+            if root.isValid() && root.has(sp.mcpKey) && root.get(sp.mcpKey).kind() == "object" {
+                servers = root.get(sp.mcpKey)
+                if servers.has("upcom") {
+                    next = json.object()
+                    ks = servers.keys()
+                    for k in range(len(ks)) {
+                        if ks[k] != "upcom" {
+                            next.set(ks[k], servers.get(ks[k]))
+                        }
+                    }
+                    root.set(sp.mcpKey, next)
+                    file.writeAll(sp.mcpFile, root.stringify() + "\n")
+                    touched = true
+                }
+            }
+        }
+        if touched { removed.push(sp.id) }
+    }
+    return removed
+}

@@ -1,0 +1,233 @@
+##! Wire protocol envelopes, line-delimited encrypted frame codec, and deterministic peer handle disambiguation.
+
+import json
+import E2eeSession from core.crypto_e2ee
+
+## Structured application message exchanged across an encrypted upcom group.
+class WireEnvelope {
+    kind: str
+    fromPeer: str
+    toPeer: str
+    msgId: str
+    timestampMs: int
+    body: str
+    fileName: str
+    fileSize: int
+    fileSha256: str
+    chunkIdx: int
+    chunkTotal: int
+    dataHex: str
+    peers: list<str>
+
+    ## Constructs an empty WireEnvelope with safe defaults.
+    func init() {
+        this.kind = ""
+        this.fromPeer = ""
+        this.toPeer = "all"
+        this.msgId = ""
+        this.timestampMs = 0
+        this.body = ""
+        this.fileName = ""
+        this.fileSize = 0
+        this.fileSha256 = ""
+        this.chunkIdx = 0
+        this.chunkTotal = 0
+        this.dataHex = ""
+        this.peers = list<str>()
+    }
+}
+
+## Sanitizes a peer handle to lowercase alphanumeric, hyphen, and underscore (1..24 chars).
+## @param raw User-provided or hostname-derived peer name.
+## @returns Clean peer handle defaulting to `"peer"`.
+func protoSanitizePeerName(raw: str) -> str {
+    s = raw.trim().toLower()
+    sb = StrBuf()
+    for i in range(len(s)) {
+        if i >= 48 { break }
+        b = s.byteAt(i)
+        isAlpha = b >= 97 && b <= 122
+        isNum = b >= 48 && b <= 57
+        isSep = b == 45 || b == 95
+        if isAlpha || isNum || isSep {
+            sb.appendByte(byte(b))
+        } else if b == 32 || b == 46 {
+            sb.appendByte(byte(45))
+        }
+        if len(sb.str()) >= 24 { break }
+    }
+    res = sb.str()
+    if res == "" || res == "all" || res == "host-reserved" {
+        return "peer"
+    }
+    return res
+}
+
+## Resolves a unique peer handle within a group, appending `-2`, `-3`, etc. on collision.
+## @param requested Desired peer name.
+## @param existing Active peer handles currently in the group.
+## @returns Guaranteed unique peer handle.
+func protoUniquePeerName(requested: str, existing: list<str>) -> str {
+    base = protoSanitizePeerName(requested)
+    taken = Map<str, int>()
+    for i in range(len(existing)) {
+        taken[existing[i]] = 1
+    }
+    if !taken.has(base) { return base }
+    suffix = 2
+    while true {
+        cand = base + "-" + str(suffix)
+        if !taken.has(cand) { return cand }
+        suffix += 1
+    }
+    return base
+}
+
+## Serializes a WireEnvelope into a compact JSON string.
+## @param env Envelope to serialize.
+## @returns JSON string representation.
+func protoEnvelopeToJson(env: WireEnvelope) -> str {
+    o = json.object()
+    o.setStr("kind", env.kind)
+    o.setStr("from", env.fromPeer)
+    o.setStr("to", env.toPeer)
+    if env.msgId != "" { o.setStr("id", env.msgId) }
+    if env.timestampMs > 0 { o.setInt("ts", env.timestampMs) }
+    if env.body != "" { o.setStr("body", env.body) }
+    if env.fileName != "" { o.setStr("fileName", env.fileName) }
+    if env.fileSize > 0 { o.setInt("fileSize", env.fileSize) }
+    if env.fileSha256 != "" { o.setStr("fileSha256", env.fileSha256) }
+    if env.chunkTotal > 0 {
+        o.setInt("chunkIdx", env.chunkIdx)
+        o.setInt("chunkTotal", env.chunkTotal)
+    }
+    if env.dataHex != "" { o.setStr("dataHex", env.dataHex) }
+    if len(env.peers) > 0 {
+        arr = json.array()
+        for i in range(len(env.peers)) {
+            arr.pushStr(env.peers[i])
+        }
+        o.set("peers", arr)
+    }
+    return o.stringify()
+}
+
+## Deserializes a JSON string into a WireEnvelope (empty `kind` signals parse error).
+## @param raw JSON payload string.
+## @returns Parsed WireEnvelope.
+func protoEnvelopeFromJson(raw: str) -> WireEnvelope {
+    env = WireEnvelope()
+    doc = json.parse(raw)
+    if !doc.isValid() || doc.kind() != "object" { return env }
+    if doc.has("kind") { env.kind = doc.get("kind").asStr() }
+    if doc.has("from") { env.fromPeer = doc.get("from").asStr() }
+    if doc.has("to") { env.toPeer = doc.get("to").asStr() }
+    if doc.has("id") { env.msgId = doc.get("id").asStr() }
+    if doc.has("ts") { env.timestampMs = doc.get("ts").asInt() }
+    if doc.has("body") { env.body = doc.get("body").asStr() }
+    if doc.has("fileName") { env.fileName = doc.get("fileName").asStr() }
+    if doc.has("fileSize") { env.fileSize = doc.get("fileSize").asInt() }
+    if doc.has("fileSha256") { env.fileSha256 = doc.get("fileSha256").asStr() }
+    if doc.has("chunkIdx") { env.chunkIdx = doc.get("chunkIdx").asInt() }
+    if doc.has("chunkTotal") { env.chunkTotal = doc.get("chunkTotal").asInt() }
+    if doc.has("dataHex") { env.dataHex = doc.get("dataHex").asStr() }
+    if doc.has("peers") && doc.get("peers").kind() == "array" {
+        arr = doc.get("peers")
+        for i in range(arr.len()) {
+            env.peers.push(arr.at(i).asStr())
+        }
+    }
+    return env
+}
+
+## Builds the client-first authenticated knock line (`K|<nonce>|<peerName>|<tag>\n`).
+## @param clientNonce 32-char client hex nonce.
+## @param peerName Sanitized peer handle.
+## @param tagHex 64-char HMAC knock tag.
+## @returns Newline-terminated knock frame.
+func protoBuildKnockLine(clientNonce: str, peerName: str, tagHex: str) -> str {
+    return "K|" + clientNonce + "|" + peerName + "|" + tagHex + "\n"
+}
+
+## Builds the host's authenticated welcome line (`W|<serverNonce>|<assignedPeer>|<hostPeer>|<tag>\n`).
+## @param serverNonce 32-char server hex nonce.
+## @param assignedPeer Unique peer handle assigned to the client.
+## @param hostPeer Host peer handle.
+## @param tagHex 64-char HMAC welcome tag.
+## @returns Newline-terminated welcome frame.
+func protoBuildWelcomeLine(serverNonce: str, assignedPeer: str, hostPeer: str, tagHex: str) -> str {
+    return "W|" + serverNonce + "|" + assignedPeer + "|" + hostPeer + "|" + tagHex + "\n"
+}
+
+## Encrypts a WireEnvelope into a newline-terminated authenticated frame (`E|<seq>:<sealedHex>\n`).
+## @param sess Active E2eeSession.
+## @param env WireEnvelope to protect.
+## @returns Newline-terminated encrypted wire frame.
+func protoSealEnvelope(sess: E2eeSession, env: WireEnvelope) -> str {
+    rawJson = protoEnvelopeToJson(env)
+    tok = sess.sealText("upcom-v1-env", rawJson)
+    return "E|" + tok + "\n"
+}
+
+## Decrypts and verifies a received `E|<seq>:<sealedHex>` line into a WireEnvelope.
+## @param sess Active E2eeSession.
+## @param line Received frame line (with or without trailing newline).
+## @returns Decrypted WireEnvelope (with empty `kind` if invalid or tampered).
+func protoOpenEnvelope(sess: E2eeSession, line: str) -> WireEnvelope {
+    empty = WireEnvelope()
+    t = line.trim()
+    if !t.startsWith("E|") { return empty }
+    tok = t.slice(2, len(t))
+    plain = sess.openText("upcom-v1-env", tok)
+    if plain == "" { return empty }
+    return protoEnvelopeFromJson(plain)
+}
+
+## Convenience helper creating a chat/agent message envelope.
+## @param fromPeer Sender handle.
+## @param toPeer Target peer handle or `"all"`.
+## @param body Message content.
+## @param tsMs Timestamp in milliseconds.
+## @returns Populated WireEnvelope of kind `"msg"`.
+func protoMakeMsg(fromPeer: str, toPeer: str, body: str, tsMs: int) -> WireEnvelope {
+    e = WireEnvelope()
+    e.kind = "msg"
+    e.fromPeer = fromPeer
+    e.toPeer = toPeer
+    e.body = body
+    e.timestampMs = tsMs
+    return e
+}
+
+## Convenience helper creating a clipboard transfer envelope.
+## @param fromPeer Sender handle.
+## @param toPeer Target peer handle or `"all"`.
+## @param clipText Clipboard text content.
+## @param tsMs Timestamp in milliseconds.
+## @returns Populated WireEnvelope of kind `"clip"`.
+func protoMakeClip(fromPeer: str, toPeer: str, clipText: str, tsMs: int) -> WireEnvelope {
+    e = WireEnvelope()
+    e.kind = "clip"
+    e.fromPeer = fromPeer
+    e.toPeer = toPeer
+    e.body = clipText
+    e.timestampMs = tsMs
+    return e
+}
+
+## Convenience helper creating a peer roster broadcast envelope.
+## @param hostPeer Host handle.
+## @param peerList Active group member handles.
+## @param tsMs Timestamp in milliseconds.
+## @returns Populated WireEnvelope of kind `"peers"`.
+func protoMakePeers(hostPeer: str, peerList: list<str>, tsMs: int) -> WireEnvelope {
+    e = WireEnvelope()
+    e.kind = "peers"
+    e.fromPeer = hostPeer
+    e.toPeer = "all"
+    e.timestampMs = tsMs
+    for i in range(len(peerList)) {
+        e.peers.push(peerList[i])
+    }
+    return e
+}

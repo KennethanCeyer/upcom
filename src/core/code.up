@@ -1,0 +1,331 @@
+##! Zero-server Short Friendly Code codec encoding IPv4 endpoint, port, flags, 80-bit CSPRNG room secret, and CRC-8 checksum in Crockford Base32.
+
+import crypto
+
+## Decoded peer endpoint and room secret parsed from a Short Friendly Code.
+class JoinCode {
+    valid: bool
+    err: str
+    version: int
+    ipMode: int
+    flags: int
+    host: str
+    port: int
+    secretHex: str
+    webEnabled: bool
+    wanHint: bool
+    hasPassphrase: bool
+
+    ## Initializes a JoinCode record with defaults.
+    func init() {
+        this.valid = false
+        this.err = ""
+        this.version = 1
+        this.ipMode = 3
+        this.flags = 0
+        this.host = ""
+        this.port = 0
+        this.secretHex = ""
+        this.webEnabled = false
+        this.wanHint = false
+        this.hasPassphrase = false
+    }
+}
+
+## Computes CRC-8 (polynomial 0x07) over a list of byte values (0..255).
+## @param data Byte values to checksum.
+## @returns 8-bit checksum in range 0..255.
+func codeCrc8(data: list<int>) -> int {
+    crc = 0
+    for i in range(len(data)) {
+        crc = crc ^ (data[i] & 255)
+        for b in range(8) {
+            if (crc & 128) != 0 {
+                crc = ((crc << 1) ^ 7) & 255
+            } else {
+                crc = (crc << 1) & 255
+            }
+        }
+    }
+    return crc & 255
+}
+
+## Parses a dotted IPv4 address into four integer octets, or empty list if invalid.
+## @param ip Dotted IPv4 string such as `192.168.1.24`.
+## @returns Four octets `[a, b, c, d]` or empty list on parse error.
+func codeParseIpv4(ip: str) -> list<int> {
+    out = list<int>()
+    parts = ip.trim().split(".")
+    if len(parts) != 4 { return out }
+    for i in range(4) {
+        p = parts[i].trim()
+        if p == "" || len(p) > 3 { return list<int>() }
+        for j in range(len(p)) {
+            ch = p.byteAt(j)
+            if ch < 48 || ch > 57 { return list<int>() }
+        }
+        v = p.toInt()
+        if v < 0 || v > 255 { return list<int>() }
+        out.push(v)
+    }
+    return out
+}
+
+## Maps a 5-bit value (0..31) to its Crockford Base32 character byte.
+## @param v 5-bit integer index.
+## @returns ASCII character code.
+func codeB32Char(v: int) -> int {
+    alpha = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+    return alpha.byteAt(v & 31)
+}
+
+## Maps a Crockford Base32 character (case-insensitive, typo-tolerant O->0, I/L->1) to 0..31, or -1 if invalid.
+## @param b ASCII character byte.
+## @returns 5-bit value 0..31, or -1 on invalid character.
+func codeB32Val(b: int) -> int {
+    c = b
+    if c >= 97 && c <= 122 { c = c - 32 }
+    if c == 79 { return 0 }
+    if c == 73 || c == 76 { return 1 }
+    alpha = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+    for i in range(32) {
+        if alpha.byteAt(i) == c { return i }
+    }
+    return -1
+}
+
+## Converts a lowercase/uppercase hex digit byte to 0..15, or -1 if invalid.
+## @param b ASCII byte.
+## @returns Nibble value 0..15 or -1.
+func codeHexNibble(b: int) -> int {
+    if b >= 48 && b <= 57 { return b - 48 }
+    if b >= 65 && b <= 70 { return b - 55 }
+    if b >= 97 && b <= 102 { return b - 87 }
+    return -1
+}
+
+## Encodes raw bytes (0..255) into lowercase hexadecimal string.
+## @param data Byte list.
+## @returns Lowercase hex string of length `2 * len(data)`.
+func codeBytesToHex(data: list<int>) -> str {
+    hex = "0123456789abcdef"
+    sb = StrBuf()
+    for i in range(len(data)) {
+        v = data[i] & 255
+        sb.appendByte(byte(hex.byteAt((v >> 4) & 15)))
+        sb.appendByte(byte(hex.byteAt(v & 15)))
+    }
+    return sb.str()
+}
+
+## Decodes a hexadecimal string into a byte list, returning empty list on invalid input.
+## @param hex Hex string of even length.
+## @returns Decoded bytes 0..255.
+func codeHexToBytes(hex: str) -> list<int> {
+    out = list<int>()
+    n = len(hex)
+    if n == 0 || (n % 2) != 0 { return out }
+    i = 0
+    while i < n {
+        hi = codeHexNibble(hex.byteAt(i))
+        lo = codeHexNibble(hex.byteAt(i + 1))
+        if hi < 0 || lo < 0 { return list<int>() }
+        out.push((hi << 4) | lo)
+        i += 2
+    }
+    return out
+}
+
+## Encodes a byte list to Crockford Base32 formatted in 4-character hyphenated groups.
+## @param raw Raw bytes to encode.
+## @returns Hyphenated Crockford Base32 string.
+func codeB32EncodeGrouped(raw: list<int>) -> str {
+    chars = list<int>()
+    buf = 0
+    bits = 0
+    for i in range(len(raw)) {
+        buf = (buf << 8) | (raw[i] & 255)
+        bits += 8
+        while bits >= 5 {
+            bits -= 5
+            idx = (buf >> bits) & 31
+            chars.push(codeB32Char(idx))
+        }
+    }
+    if bits > 0 {
+        idx = (buf << (5 - bits)) & 31
+        chars.push(codeB32Char(idx))
+    }
+    sb = StrBuf()
+    for i in range(len(chars)) {
+        if i > 0 && (i % 4) == 0 {
+            sb.append("-")
+        }
+        sb.appendByte(byte(chars[i]))
+    }
+    return sb.str()
+}
+
+## Decodes a hyphenated or spaced Crockford Base32 string into raw bytes.
+## @param text User-entered code string.
+## @returns Decoded byte list (empty on invalid characters).
+func codeB32Decode(text: str) -> list<int> {
+    out = list<int>()
+    buf = 0
+    bits = 0
+    for i in range(len(text)) {
+        b = text.byteAt(i)
+        if b == 45 || b == 32 || b == 9 || b == 10 || b == 13 { continue }
+        v = codeB32Val(b)
+        if v < 0 { return list<int>() }
+        buf = (buf << 5) | v
+        bits += 5
+        if bits >= 8 {
+            bits -= 8
+            out.push((buf >> bits) & 255)
+            buf = buf & ((1 << bits) - 1)
+        }
+    }
+    return out
+}
+
+## Encodes an IPv4 host, port, flags, and 10-byte (80-bit) secret hex into a zero-server Short Friendly Code.
+## @param host Dotted IPv4 address.
+## @param port TCP port in range 1..65535.
+## @param secretHex 20-char hex string (80-bit CSPRNG secret); generated automatically if empty.
+## @param webEnabled True when mobile Web UI bridge is active.
+## @param wanHint True when address is a public/router WAN IP.
+## @param hasPassphrase True when an additional passphrase is required.
+## @returns Hyphenated Crockford Base32 join code, or empty string on invalid arguments.
+func codeEncode(host: str, port: int, secretHex: str, webEnabled: bool, wanHint: bool, hasPassphrase: bool) -> str {
+    octets = codeParseIpv4(host)
+    if len(octets) != 4 { return "" }
+    if port <= 0 || port > 65535 { return "" }
+
+    sec = secretHex
+    if sec == "" {
+        sec = crypto.randomHex(10)
+    }
+    secBytes = codeHexToBytes(sec)
+    if len(secBytes) != 10 { return "" }
+
+    ipMode = 3
+    if octets[0] == 127 && octets[1] == 0 && octets[2] == 0 && octets[3] == 1 {
+        ipMode = 0
+    } else if octets[0] == 192 && octets[1] == 168 {
+        ipMode = 1
+    } else if octets[0] == 10 {
+        ipMode = 2
+    }
+
+    flags = 0
+    if webEnabled { flags = flags | 1 }
+    if wanHint { flags = flags | 2 }
+    if hasPassphrase { flags = flags | 4 }
+
+    hdr = ((1 & 7) << 5) | ((ipMode & 3) << 3) | (flags & 7)
+    raw = list<int>()
+    raw.push(hdr)
+    if ipMode == 1 {
+        raw.push(octets[2])
+        raw.push(octets[3])
+    } else if ipMode == 2 {
+        raw.push(octets[1])
+        raw.push(octets[2])
+        raw.push(octets[3])
+    } else if ipMode == 3 {
+        raw.push(octets[0])
+        raw.push(octets[1])
+        raw.push(octets[2])
+        raw.push(octets[3])
+    }
+
+    raw.push((port >> 8) & 255)
+    raw.push(port & 255)
+    for i in range(10) {
+        raw.push(secBytes[i])
+    }
+    raw.push(codeCrc8(raw))
+    return codeB32EncodeGrouped(raw)
+}
+
+## Decodes and validates a Short Friendly Code into a JoinCode structure.
+## @param codeStr User-entered friendly code (case-insensitive, spaces/hyphens ignored).
+## @returns Decoded JoinCode with `valid=true` or descriptive `err`.
+func codeDecode(codeStr: str) -> JoinCode {
+    jc = JoinCode()
+    trimmed = codeStr.trim()
+    if trimmed == "" {
+        jc.err = "empty join code"
+        return jc
+    }
+    raw = codeB32Decode(trimmed)
+    if len(raw) < 14 {
+        jc.err = "malformed or too-short join code"
+        return jc
+    }
+    hdr = raw[0]
+    ver = (hdr >> 5) & 7
+    if ver != 1 {
+        jc.err = "unsupported join code version"
+        return jc
+    }
+    ipMode = (hdr >> 3) & 3
+    flags = hdr & 7
+
+    ipLen = 4
+    if ipMode == 0 { ipLen = 0 }
+    else if ipMode == 1 { ipLen = 2 }
+    else if ipMode == 2 { ipLen = 3 }
+
+    expectedLen = 1 + ipLen + 2 + 10 + 1
+    if len(raw) != expectedLen {
+        jc.err = "join code length mismatch"
+        return jc
+    }
+
+    payload = list<int>()
+    for i in range(expectedLen - 1) {
+        payload.push(raw[i])
+    }
+    expectedCrc = codeCrc8(payload)
+    actualCrc = raw[expectedLen - 1]
+    if expectedCrc != actualCrc {
+        jc.err = "invalid join code checksum (check for typos)"
+        return jc
+    }
+
+    host = "127.0.0.1"
+    if ipMode == 1 {
+        host = "192.168." + str(raw[1]) + "." + str(raw[2])
+    } else if ipMode == 2 {
+        host = "10." + str(raw[1]) + "." + str(raw[2]) + "." + str(raw[3])
+    } else if ipMode == 3 {
+        host = str(raw[1]) + "." + str(raw[2]) + "." + str(raw[3]) + "." + str(raw[4])
+    }
+
+    portOff = 1 + ipLen
+    port = (raw[portOff] << 8) | raw[portOff + 1]
+    if port <= 0 || port > 65535 {
+        jc.err = "invalid port in join code"
+        return jc
+    }
+
+    secOff = portOff + 2
+    secBytes = list<int>()
+    for i in range(10) {
+        secBytes.push(raw[secOff + i])
+    }
+
+    jc.valid = true
+    jc.version = ver
+    jc.ipMode = ipMode
+    jc.flags = flags
+    jc.host = host
+    jc.port = port
+    jc.secretHex = codeBytesToHex(secBytes)
+    jc.webEnabled = (flags & 1) != 0
+    jc.wanHint = (flags & 2) != 0
+    jc.hasPassphrase = (flags & 4) != 0
+    return jc
+}

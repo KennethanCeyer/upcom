@@ -1,0 +1,11 @@
+[package]
+name = "upcom"
+version = "0.1.0"
+edition = "2026"
+description = "Lightweight E2EE peer-to-peer messaging, file byte transfer, clipboard sync, and MCP agent communication tool written in up"
+license = "Apache-2.0"
+
+[dependencies]
+uplift = "../uplift"
+
+[dev]

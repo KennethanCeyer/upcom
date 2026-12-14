@@ -1,0 +1,185 @@
+# Module `cli.commands`
+
+Source: `src/cli/commands.up`
+
+Command-line router for all upcom subcommands with concise minimalist output and firewall fallback guidance.
+
+## Functions
+
+### `cmdPrintHelp`
+
+```up
+func cmdPrintHelp()
+```
+
+Prints concise, usage-first help text for the `upcom` CLI.
+
+### `cmdHost`
+
+```up
+func cmdHost(args: list<str>) -> int
+```
+
+Runs `upcom host` to bind TCP/UDP (and optional uplift Web UI) and serve the encrypted group.
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `host`. |
+
+**Returns:** Process exit code.
+
+### `cmdJoin`
+
+```up
+func cmdJoin(args: list<str>) -> int
+```
+
+Runs `upcom join <code>` to connect to a hosted group and open the interactive chat shell.
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `join`. |
+
+**Returns:** Process exit code.
+
+### `cmdResolveCode`
+
+```up
+func cmdResolveCode(explicitCode: str) -> str
+```
+
+Resolves an explicit `--code` or falls back to the last persisted session code.
+
+| Parameter | Description |
+| --- | --- |
+| `explicitCode` | Code passed via CLI flag. |
+
+**Returns:** Resolved code string (empty if none available).
+
+### `cmdSend`
+
+```up
+func cmdSend(args: list<str>) -> int
+```
+
+Runs `upcom send <peer|all> <message>` as a fast one-shot encrypted dispatch.
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `send`. |
+
+**Returns:** Process exit code.
+
+### `cmdFile`
+
+```up
+func cmdFile(args: list<str>) -> int
+```
+
+Runs `upcom file <peer|all> <path>` for binary-safe encrypted chunked transfer.
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `file`. |
+
+**Returns:** Process exit code.
+
+### `cmdClip`
+
+```up
+func cmdClip(args: list<str>) -> int
+```
+
+Runs `upcom clip <peer|all> [text]` to push local clipboard or text to remote peer(s).
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `clip`. |
+
+**Returns:** Process exit code.
+
+### `cmdCode`
+
+```up
+func cmdCode(args: list<str>) -> int
+```
+
+Runs `upcom code [<code>]` to inspect the active code or decode a provided join code.
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `code`. |
+
+**Returns:** Process exit code.
+
+### `cmdDoctor`
+
+```up
+func cmdDoctor(args: list<str>) -> int
+```
+
+Runs `upcom doctor [<code>]` to inspect local network, clipboard, and optional remote reachability.
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `doctor`. |
+
+**Returns:** Process exit code.
+
+### `cmdInbox`
+
+```up
+func cmdInbox(args: list<str>) -> int
+```
+
+Runs `upcom inbox [--clear]` to display persisted incoming messages and received files.
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `inbox`. |
+
+**Returns:** Process exit code.
+
+### `cmdPeers`
+
+```up
+func cmdPeers(args: list<str>) -> int
+```
+
+Runs `upcom peers [--code C]` to inspect active peers in the group.
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `peers`. |
+
+**Returns:** Process exit code.
+
+### `cmdPlug`
+
+```up
+func cmdPlug(detach: bool, args: list<str>) -> int
+```
+
+Runs `upcom plug [agent|all]` or `upcom unplug [agent|all]` for one-line AI agent integration.
+
+| Parameter | Description |
+| --- | --- |
+| `detach` | True for `unplug`, false for `plug`. |
+| `args` | CLI arguments after `plug`/`unplug`. |
+
+**Returns:** Process exit code.
+
+### `cmdDispatch`
+
+```up
+func cmdDispatch(rawArgs: list<str>) -> int
+```
+
+Dispatches top-level `upcom` CLI arguments (excluding argv[0]).
+
+| Parameter | Description |
+| --- | --- |
+| `rawArgs` | Subcommand and flags. |
+
+**Returns:** Process exit code.
+
