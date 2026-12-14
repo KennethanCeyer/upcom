@@ -7,6 +7,13 @@
   End-to-end encrypted, zero-server peer messaging, binary file transfer, clipboard sync, mobile web bridge, and MCP agent communication written in <a href="https://github.com/KennethanCeyer/up">up</a>.
 </p>
 
+<p align="center">
+  <a href="https://github.com/KennethanCeyer/upcom/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/KennethanCeyer/upcom/ci.yml?branch=main&style=flat&label=CI&labelColor=222222" alt="CI" /></a>
+  <a href="https://github.com/KennethanCeyer/upcom/releases"><img src="https://img.shields.io/github/v/release/KennethanCeyer/upcom?style=flat&label=release&labelColor=222222&color=555555" alt="Release" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/github/license/KennethanCeyer/upcom?style=flat&label=license&labelColor=222222&color=555555" alt="License" /></a>
+  <a href="https://github.com/KennethanCeyer/up"><img src="https://img.shields.io/badge/built%20with-up-555555?style=flat&labelColor=222222" alt="Built with up" /></a>
+</p>
+
 `upcom` connects computers, mobile browsers, and AI coding agents directly over a free TCP and UDP port without routing data through a central relay server. One machine starts a group and prints a Short Friendly Code that encodes its IPv4 address, port, flags, 80-bit room secret, and [CRC-8](https://en.wikipedia.org/wiki/Cyclic_redundancy_check) checksum. Any peer that joins with that code receives a distinct handle so humans and AI agents can send targeted messages, transfer binary files with [SHA-256](https://en.wikipedia.org/wiki/SHA-2) verification, and push clipboard contents across machines.
 
 ![upcom demo](./docs/assets/demo_dark.svg#gh-dark-mode-only)
