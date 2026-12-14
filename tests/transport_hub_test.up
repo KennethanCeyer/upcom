@@ -47,7 +47,8 @@ func bgRunGroupHub(stopAtom: int, readyAtom: int, udpPortAtom: int, webPortAtom:
     atomic.store(readyAtom, hub.port)
 
     sentFromHost = false
-    while atomic.load(stopAtom) == 0 {
+    deadline = time.nowMs() + 10000
+    while atomic.load(stopAtom) == 0 && time.nowMs() < deadline {
         hub.step(10)
         if !sentFromHost && atomic.load(hostSendAtom) == 1 {
             sentFromHost = true
@@ -123,9 +124,12 @@ test "end-to-end encrypted group messaging file transfer clipboard udp probe and
     assertTrue(alice.sendMessage("alice-2", "secret-direct"))
     assertTrue(alice.sendMessage("all", "hello-group"))
 
-    aliceDup.waitReactive(200)
-    time.sleepMs(30)
-    aliceDup.drainReadable()
+    for w in range(100) {
+        aliceDup.waitReactive(30)
+        aliceDup.drainReadable()
+        if len(aliceDup.inbox) >= 2 { break }
+        time.sleepMs(10)
+    }
     assertTrue(len(aliceDup.inbox) >= 2)
     assertEq(aliceDup.inbox[0].body, "secret-direct")
     assertEq(aliceDup.inbox[1].body, "hello-group")
@@ -136,19 +140,30 @@ test "end-to-end encrypted group messaging file transfer clipboard udp probe and
     assertEq(file.writeHex(binSrc, binHex), 12)
     assertTrue(alice.sendFile("all", binSrc) >= 2)
     aliceDup.waitReactive(200)
-    time.sleepMs(40)
     savedOnHost = path.join(storeReceivedDir(), "sample.bin")
+    for w in range(150) {
+        if file.exists(savedOnHost) && file.readHex(savedOnHost) == binHex { break }
+        time.sleepMs(10)
+    }
     assertTrue(file.exists(savedOnHost))
     assertEq(file.readHex(savedOnHost), binHex)
 
     # 5. Clipboard push from alice-2 -> studio writes directly to clipboard backend
     assertTrue(aliceDup.sendClipboard("studio", "clip-synced-ok"))
-    time.sleepMs(60)
+    for w in range(150) {
+        if file.exists(clipFile) && file.readAll(clipFile) == "clip-synced-ok" { break }
+        time.sleepMs(10)
+    }
     assertEq(file.readAll(clipFile), "clip-synced-ok")
 
     # 6. Host sends direct message back to alice
     atomic.store(hostSendA, 1)
-    alice.waitReactive(200)
+    for w in range(100) {
+        alice.waitReactive(30)
+        alice.drainReadable()
+        if len(alice.inbox) >= 1 && alice.inbox[len(alice.inbox) - 1].body == "from-host-ok" { break }
+        time.sleepMs(10)
+    }
     assertTrue(len(alice.inbox) >= 1)
     assertEq(alice.inbox[len(alice.inbox) - 1].body, "from-host-ok")
 
@@ -183,7 +198,12 @@ test "end-to-end encrypted group messaging file transfer clipboard udp probe and
     sendBody = "{\"to\":\"all\",\"body\":\"hi-from-mobile\"}"
     sendReq = "POST /api/send HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Upcom-Peer: " + wPeer + "\r\nX-Upcom-Token: " + wTok + "\r\nContent-Length: " + str(len(sendBody)) + "\r\nConnection: close\r\n\r\n" + sendBody
     assertTrue(sendRawHttp(webPort, sendReq).contains("{\"ok\":true}"))
-    alice.waitReactive(200)
+    for w in range(100) {
+        alice.waitReactive(30)
+        alice.drainReadable()
+        if len(alice.inbox) >= 1 && alice.inbox[len(alice.inbox) - 1].body == "hi-from-mobile" { break }
+        time.sleepMs(10)
+    }
     assertEq(alice.inbox[len(alice.inbox) - 1].body, "hi-from-mobile")
 
     clipBody = "{\"to\":\"studio\",\"body\":\"mobile-clip\"}"
@@ -216,16 +236,29 @@ test "end-to-end encrypted group messaging file transfer clipboard udp probe and
 
     alice.disconnect()
     aliceDup.disconnect()
-    time.sleepMs(40)
 
     # Disconnected TCP peers are removed cleanly from /api/state peer roster
-    stAfter = sendRawHttp(webPort, stReq)
-    assertFalse(stAfter.contains("\"alice\""))
-    assertFalse(stAfter.contains("\"alice-2\""))
-    assertTrue(stAfter.contains("\"iphone\""))
+    stPeersJson = ""
+    for w in range(150) {
+        stAfter = sendRawHttp(webPort, stReq)
+        stIdx = stAfter.indexOf("\r\n\r\n")
+        if stIdx >= 0 {
+            bodyLen = len(stAfter) - (stIdx + 4)
+            bodyText = stAfter.readN(stIdx + 4, bodyLen).toStr()
+            stPeersJson = json.parse(bodyText).get("peers").stringify()
+            if !stPeersJson.contains("\"alice\"") && !stPeersJson.contains("\"alice-2\"") {
+                break
+            }
+        }
+        time.sleepMs(10)
+    }
 
     atomic.store(stopA, 1)
     hostMsgs = down fHub
+    assertFalse(stPeersJson.contains("\"alice\""))
+    assertFalse(stPeersJson.contains("\"alice-2\""))
+    assertTrue(stPeersJson.contains("\"studio\""))
+    assertTrue(stPeersJson.contains("\"iphone\""))
     assertTrue(hostMsgs >= 1)
 
     atomic.free(stopA)

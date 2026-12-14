@@ -54,7 +54,8 @@ func bgMcpHost(stopAtom: int, readyAtom: int, baseDir: str, sampleFile: str) -> 
     cArgs.setStr("text", "synced-from-a")
     mcpDispatchTool(st, "upcom_clipboard", cArgs)
 
-    while atomic.load(stopAtom) == 0 {
+    deadline = time.nowMs() + 10000
+    while atomic.load(stopAtom) == 0 && time.nowMs() < deadline {
         st.hub.step(10)
     }
     inArgs = json.object()
@@ -73,7 +74,8 @@ func bgCliHub(stopAtom: int, readyAtom: int, baseDir: str) -> int {
     }
     file.writeAll(path.join(baseDir, "cli_code.txt"), hub.joinCode)
     atomic.store(readyAtom, 1)
-    while atomic.load(stopAtom) == 0 {
+    deadline = time.nowMs() + 10000
+    while atomic.load(stopAtom) == 0 && time.nowMs() < deadline {
         hub.step(10)
     }
     shellFlushHostInbox(hub)

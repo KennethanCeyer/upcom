@@ -72,7 +72,7 @@ jobs:
           set -euo pipefail
           for f in tests/*_test.up; do
             echo "=== Running $f ==="
-            up test "$f"
+            timeout 60 up test "$f"
           done
 
       - name: Build release binary and smoke test
