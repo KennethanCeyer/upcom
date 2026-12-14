@@ -1,0 +1,1057 @@
+##! Pure-up reproducible benchmark runner and up-style SVG chart generator for upcom comparing upcom against Go, Node.js, and Python encrypted P2P/MCP baselines.
+
+import os
+import io
+import file
+import time
+import json
+import process
+
+## Checks whether a string consists solely of ASCII decimal digits.
+## @param s Candidate string.
+## @returns True if non-empty and all bytes are ASCII `0`..`9`.
+func isAllDigits(s: str) -> bool {
+    n = len(s)
+    if n == 0 { return false }
+    sp = s.readN(0, n)
+    for i in range(n) {
+        b = sp.byteAt(i)
+        if b < 48 || b > 57 { return false }
+    }
+    return true
+}
+
+## Computes base-10 logarithm of a positive float via power-of-10 range reduction and atanh series.
+## @param x Positive input value.
+## @returns Approximate `log10(x)` accurate to 1e-10.
+func calcLog10(x: float) -> float {
+    if x <= 0.0 { return 0.0 }
+    v = x
+    exp10 = 0.0
+    while v >= 10.0 {
+        v = v / 10.0
+        exp10 += 1.0
+    }
+    while v < 1.0 {
+        v = v * 10.0
+        exp10 -= 1.0
+    }
+    exp2 = 0.0
+    while v > 1.41421356237 {
+        v = v / 2.0
+        exp2 += 1.0
+    }
+    while v < 0.70710678118 {
+        v = v * 2.0
+        exp2 -= 1.0
+    }
+    t = (v - 1.0) / (v + 1.0)
+    t2 = t * t
+    term = t
+    sum = t
+    for k in range(1, 12) {
+        term = term * t2
+        sum += term / float(2 * k + 1)
+    }
+    lnV = 2.0 * sum
+    ln10 = 2.302585092994046
+    log10Of2 = 0.3010299956639812
+    return exp10 + exp2 * log10Of2 + (lnV / ln10)
+}
+
+## Computes the largest integer less than or equal to `x`.
+## @param x Input floating-point value.
+## @returns Floor integer value.
+func floorInt(x: float) -> int {
+    i = int(x)
+    if float(i) > x { return i - 1 }
+    return i
+}
+
+## Computes the smallest integer greater than or equal to `x`.
+## @param x Input floating-point value.
+## @returns Ceiling integer value.
+func ceilInt(x: float) -> int {
+    i = int(x)
+    if float(i) < x { return i + 1 }
+    return i
+}
+
+## Computes the median of a non-empty list of floating-point values using insertion sort.
+## @param vals Input list of floats.
+## @returns Median value.
+func medianFloat(vals: list<float>) -> float {
+    n = len(vals)
+    if n == 0 { return 0.0 }
+    arr = list<float>()
+    for i in range(n) { arr.push(vals[i]) }
+    for i in range(1, n) {
+        key = arr[i]
+        j = i - 1
+        while j >= 0 && arr[j] > key {
+            arr[j + 1] = arr[j]
+            j -= 1
+        }
+        arr[j + 1] = key
+    }
+    mid = n / 2
+    if (n % 2) == 1 { return arr[mid] }
+    return (arr[mid - 1] + arr[mid]) / 2.0
+}
+
+## Reads peak resident set size (`VmHWM`) in MiB for `pid` from `/proc/<pid>/status`.
+## @param pid Target process ID.
+## @returns Peak RSS in MiB, or `0.0` if unavailable.
+func readVmHwmMb(pid: int) -> float {
+    if pid <= 0 { return 0.0 }
+    raw = file.tryReadAll("/proc/" + str(pid) + "/status")
+    if raw == "" { return 0.0 }
+    lines = raw.split("\n")
+    for i in range(len(lines)) {
+        ln = lines[i]
+        if ln.startsWith("VmHWM:") {
+            rest = ln.readN(6, len(ln) - 6).toStr().trim()
+            spIdx = rest.indexOf(" ")
+            kbStr = rest
+            if spIdx > 0 { kbStr = rest.readN(0, spIdx).toStr().trim() }
+            if kbStr != "" && isAllDigits(kbStr) {
+                return float(kbStr.toInt()) / 1024.0
+            }
+        }
+    }
+    return 0.0
+}
+
+## Runs a shell command and exits immediately on non-zero return status.
+## @param cmd Shell command string.
+func mustExec(cmd: str) -> nil {
+    rc = process.exec(cmd)
+    if rc != 0 {
+        print("ERROR: command failed (rc=" + str(rc) + "): " + cmd)
+        os.exit(1)
+    }
+}
+
+## Measures median cold MCP stdio startup latency across `runs` executions after 3 warmups.
+## @param cmd MCP server command string.
+## @param initReqPath File path containing the JSON-RPC `initialize` request line.
+## @param runs Number of timed trials.
+## @returns Median startup latency in milliseconds.
+func benchMcpStartup(cmd: str, initReqPath: str, runs: int) -> float {
+    fullCmd = cmd + " < '" + initReqPath + "' 2>/dev/null"
+    for w in range(3) {
+        outW = process.capture(fullCmd)
+        if !outW.contains("jsonrpc") {
+            print("ERROR: MCP warmup failed for: " + cmd)
+            os.exit(1)
+        }
+    }
+    times = list<float>()
+    for r in range(runs) {
+        t0 = time.nowNs()
+        out = process.capture(fullCmd)
+        t1 = time.nowNs()
+        if !out.contains("jsonrpc") {
+            print("ERROR: MCP run failed for: " + cmd)
+            os.exit(1)
+        }
+        times.push(float(t1 - t0) / 1000000.0)
+    }
+    return medianFloat(times)
+}
+
+## Extracts an uppercase alphanumeric join code following `code ` in an `upcom host` log.
+## @param logText Captured host stdout/stderr log text.
+## @returns Join code token, or empty string if not yet present.
+func extractJoinCode(logText: str) -> str {
+    idx = logText.indexOf("code ")
+    if idx < 0 { return "" }
+    pos = idx + 5
+    n = len(logText)
+    sp = logText.readN(0, n)
+    while pos < n && (sp.byteAt(pos) == 32 || sp.byteAt(pos) == 9) {
+        pos += 1
+    }
+    start = pos
+    while pos < n {
+        b = sp.byteAt(pos)
+        isDigit = (b >= 48 && b <= 57)
+        isUpper = (b >= 65 && b <= 90)
+        isDash = (b == 45)
+        if !isDigit && !isUpper && !isDash { break }
+        pos += 1
+    }
+    if pos <= start { return "" }
+    return logText.readN(start, pos - start).toStr()
+}
+
+## Extracts the listening TCP port from a `PORT <num>` line in a benchmark host log.
+## @param logText Captured host log text.
+## @returns Port number string, or empty string if not yet printed.
+func extractPort(logText: str) -> str {
+    lines = logText.split("\n")
+    for i in range(len(lines)) {
+        ln = lines[i].trim()
+        if ln.startsWith("PORT ") {
+            p = ln.readN(5, len(ln) - 5).toStr().trim()
+            if p != "" && isAllDigits(p) { return p }
+        }
+    }
+    return ""
+}
+
+## Parses the last non-empty JSON line from captured stdout text.
+## @param raw Captured stdout string.
+## @returns Last non-empty line trimmed.
+func lastNonEmptyLine(raw: str) -> str {
+    lines = raw.trim().split("\n")
+    i = len(lines) - 1
+    while i >= 0 {
+        ln = lines[i].trim()
+        if ln != "" { return ln }
+        i -= 1
+    }
+    return ""
+}
+
+## Formats one benchmark row as an indented JSON object matching `benchmarks/results.json`.
+## @param name Stack identifier (`upcom`, `go`, `node`, `python`).
+## @param startupMs Median cold MCP startup in milliseconds.
+## @param msgUs Average E2EE message RTT in microseconds.
+## @param fileMs 256 KiB E2EE file transfer time in milliseconds.
+## @param rssMb Peak host resident memory in MiB.
+## @param hasHs Whether `handshake_us` is included.
+## @param hsUs Handshake latency in microseconds.
+## @returns Formatted JSON object string.
+func formatRowJson(name: str, startupMs: float, msgUs: float, fileMs: float, rssMb: float, hasHs: bool, hsUs: int) -> str {
+    if hasHs {
+        tmplHs = """  {
+    "name": "__NAME__",
+    "startup_ms": __STARTUP__,
+    "msg_us": __MSG__,
+    "file_ms": __FILE__,
+    "rss_mb": __RSS__,
+    "handshake_us": __HS__
+  }"""
+        return tmplHs.replace("__NAME__", name)
+            .replace("__STARTUP__", startupMs.toFloat(2))
+            .replace("__MSG__", msgUs.toFloat(1))
+            .replace("__FILE__", fileMs.toFloat(2))
+            .replace("__RSS__", rssMb.toFloat(2))
+            .replace("__HS__", str(hsUs))
+    }
+    tmpl = """  {
+    "name": "__NAME__",
+    "startup_ms": __STARTUP__,
+    "msg_us": __MSG__,
+    "file_ms": __FILE__,
+    "rss_mb": __RSS__
+  }"""
+    return tmpl.replace("__NAME__", name)
+        .replace("__STARTUP__", startupMs.toFloat(2))
+        .replace("__MSG__", msgUs.toFloat(1))
+        .replace("__FILE__", fileMs.toFloat(2))
+        .replace("__RSS__", rssMb.toFloat(2))
+}
+
+## Benchmarks native `upcom` across cold MCP startup, E2EE message RTT, 256 KiB file transfer, and host VmHWM.
+## @param repoDir Absolute path to `upcom` repository root.
+## @param benchDir Absolute path to `benchmarks/` directory.
+## @param work Temporary tmpfs workspace directory.
+## @param initReqPath File containing JSON-RPC `initialize` request line.
+## @returns Formatted JSON object string for `upcom`.
+func benchUpcom(repoDir: str, benchDir: str, work: str, initReqPath: str) -> str {
+    binPath = work + "/bench_upcom_bin"
+    mustExec("cd '" + repoDir + "' && up build -O2 -o '" + binPath + "' '" + benchDir + "/bench_upcom.up' >/dev/null")
+
+    upcomBin = work + "/upcom_bin"
+    if file.exists(repoDir + "/upcom") {
+        mustExec("cp -f '" + repoDir + "/upcom' '" + upcomBin + "'")
+    } else {
+        mustExec("cd '" + repoDir + "' && up build -O2 -o '" + upcomBin + "' '" + repoDir + "/src/main.up' >/dev/null")
+    }
+    startupMs = benchMcpStartup("'" + upcomBin + "' mcp", initReqPath, 20)
+
+    fakeHome = work + "/upcom_home"
+    file.mkdirAll(fakeHome)
+    hostLog = work + "/upcom_host.log"
+    hostCmd = "HOME='" + fakeHome + "' exec '" + upcomBin + "' host --name bench-host --bind 127.0.0.1 --ip 127.0.0.1 --no-color > '" + hostLog + "' 2>&1"
+    hostPid = process.spawnBg(hostCmd, work)
+    if hostPid <= 0 {
+        print("ERROR: failed to spawn upcom host")
+        os.exit(1)
+    }
+
+    code = ""
+    for tries in range(80) {
+        time.sleepMs(50)
+        code = extractJoinCode(file.tryReadAll(hostLog))
+        if code != "" { break }
+    }
+    if code == "" {
+        _ = process.killGroup(hostPid)
+        print("ERROR: upcom host failed to print join code")
+        os.exit(1)
+    }
+
+    out = process.capture("HOME='" + fakeHome + "' '" + binPath + "' '" + code + "'")
+    rssMb = readVmHwmMb(hostPid)
+    _ = process.killGroup(hostPid)
+
+    j = json.parse(lastNonEmptyLine(out))
+    if !j.isValid() {
+        print("ERROR: invalid JSON from bench_upcom: " + out)
+        os.exit(1)
+    }
+
+    return formatRowJson(
+        "upcom",
+        startupMs,
+        j.get("msg_avg_us").asFloat(),
+        j.get("file_256k_ms").asFloat(),
+        rssMb,
+        true,
+        j.get("handshake_us").asInt()
+    )
+}
+
+## Returns the Go AES-256-GCM peer-to-peer and MCP baseline source code.
+## @returns Complete Go source file contents.
+func goBenchSource() -> str {
+    return """package main
+
+import (
+	"bufio"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"sync"
+	"time"
+)
+
+var key = sha256.Sum256([]byte("upcom-bench-shared-room-key"))
+
+func writeFrame(w io.Writer, aead cipher.AEAD, seq uint64, payload []byte) error {
+	nonce := make([]byte, aead.NonceSize())
+	binary.BigEndian.PutUint64(nonce[4:], seq)
+	ct := aead.Seal(nil, nonce, payload, nil)
+	hdr := make([]byte, 4)
+	binary.BigEndian.PutUint32(hdr, uint32(len(ct)))
+	if _, err := w.Write(hdr); err != nil {
+		return err
+	}
+	_, err := w.Write(ct)
+	return err
+}
+
+func readFrame(r io.Reader, aead cipher.AEAD, seq uint64) ([]byte, error) {
+	hdr := make([]byte, 4)
+	if _, err := io.ReadFull(r, hdr); err != nil {
+		return nil, err
+	}
+	n := binary.BigEndian.Uint32(hdr)
+	ct := make([]byte, n)
+	if _, err := io.ReadFull(r, ct); err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, aead.NonceSize())
+	binary.BigEndian.PutUint64(nonce[4:], seq)
+	return aead.Open(nil, nonce, ct, nil)
+}
+
+func newAEAD() cipher.AEAD {
+	blk, _ := aes.NewCipher(key[:])
+	aead, _ := cipher.NewGCM(blk)
+	return aead
+}
+
+func runMCP() {
+	sc := bufio.NewScanner(os.Stdin)
+	for sc.Scan() {
+		fmt.Println(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","capabilities":{"tools":{}},"serverInfo":{"name":"go-peer","version":"0.1.0"}}}`)
+	}
+}
+
+func runHost() {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("PORT %d\\n", ln.Addr().(*net.TCPAddr).Port)
+	var mu sync.Mutex
+	var peers []net.Conn
+	peerSeq := map[net.Conn]uint64{}
+
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		mu.Lock()
+		peers = append(peers, c)
+		mu.Unlock()
+		go func(conn net.Conn) {
+			aead := newAEAD()
+			var rseq uint64 = 1
+			for {
+				p, err := readFrame(conn, aead, rseq)
+				if err != nil {
+					return
+				}
+				rseq++
+				mu.Lock()
+				for _, dst := range peers {
+					if dst != conn {
+						peerSeq[dst]++
+						_ = writeFrame(dst, aead, peerSeq[dst], p)
+					}
+				}
+				mu.Unlock()
+			}
+		}(c)
+	}
+}
+
+func runClient(port string) {
+	c1, err := net.Dial("tcp", "127.0.0.1:"+port)
+	if err != nil {
+		panic(err)
+	}
+	c2, err := net.Dial("tcp", "127.0.0.1:"+port)
+	if err != nil {
+		panic(err)
+	}
+	aead := newAEAD()
+	var s1, r2 uint64 = 1, 1
+
+	for w := 0; w < 20; w++ {
+		_ = writeFrame(c1, aead, s1, []byte("warmup"))
+		s1++
+		_, _ = readFrame(c2, aead, r2)
+		r2++
+	}
+
+	nMsgs := 300
+	t0 := time.Now()
+	for i := 0; i < nMsgs; i++ {
+		msg := []byte(fmt.Sprintf("benchmark payload frame %d", i))
+		_ = writeFrame(c1, aead, s1, msg)
+		s1++
+		_, _ = readFrame(c2, aead, r2)
+		r2++
+	}
+	avgUs := float64(time.Since(t0).Microseconds()) / float64(nMsgs)
+
+	buf := make([]byte, 256*1024)
+	_, _ = rand.Read(buf)
+	chunk := 16384
+	t1 := time.Now()
+	for off := 0; off < len(buf); off += chunk {
+		_ = writeFrame(c1, aead, s1, buf[off:off+chunk])
+		s1++
+	}
+	h := sha256.New()
+	for off := 0; off < len(buf); off += chunk {
+		p, _ := readFrame(c2, aead, r2)
+		r2++
+		h.Write(p)
+	}
+	_ = h.Sum(nil)
+	fileMs := float64(time.Since(t1).Microseconds()) / 1000.0
+	res, _ := json.Marshal(map[string]float64{"msg_us": avgUs, "file_ms": fileMs})
+	fmt.Println(string(res))
+	c1.Close()
+	c2.Close()
+}
+
+func main() {
+	switch os.Args[1] {
+	case "mcp":
+		runMCP()
+	case "host":
+		runHost()
+	case "client":
+		runClient(os.Args[2])
+	}
+}
+"""
+}
+
+## Benchmarks the Go AES-256-GCM baseline.
+## @param work Temporary tmpfs workspace directory.
+## @param initReqPath File containing JSON-RPC `initialize` request line.
+## @returns Formatted JSON object string for `go`.
+func benchGo(work: str, initReqPath: str) -> str {
+    src = work + "/bench_go.go"
+    binPath = work + "/bench_go_bin"
+    file.writeAll(src, goBenchSource())
+    mustExec("cd '" + work + "' && go build -o '" + binPath + "' '" + src + "'")
+
+    startupMs = benchMcpStartup("'" + binPath + "' mcp", initReqPath, 20)
+
+    hostLog = work + "/go_host.log"
+    hostPid = process.spawnBg("exec '" + binPath + "' host > '" + hostLog + "' 2>&1", work)
+    port = ""
+    for tries in range(80) {
+        time.sleepMs(25)
+        port = extractPort(file.tryReadAll(hostLog))
+        if port != "" { break }
+    }
+    if port == "" {
+        _ = process.killGroup(hostPid)
+        print("ERROR: go host failed to print PORT")
+        os.exit(1)
+    }
+
+    out = process.capture("'" + binPath + "' client '" + port + "'")
+    rssMb = readVmHwmMb(hostPid)
+    _ = process.killGroup(hostPid)
+
+    j = json.parse(lastNonEmptyLine(out))
+    return formatRowJson("go", startupMs, j.get("msg_us").asFloat(), j.get("file_ms").asFloat(), rssMb, false, 0)
+}
+
+## Returns the Node.js AES-256-GCM peer-to-peer and MCP baseline source code.
+## @returns Complete JavaScript source file contents.
+func nodeBenchSource() -> str {
+    return """const net = require('node:net');
+const crypto = require('node:crypto');
+const readline = require('node:readline');
+
+const KEY = crypto.createHash('sha256').update('upcom-bench-shared-room-key').digest();
+
+function encodeFrame(seq, payload) {
+  const iv = Buffer.alloc(12);
+  iv.writeBigUInt64BE(BigInt(seq), 4);
+  const cipher = crypto.createCipheriv('aes-256-gcm', KEY, iv);
+  const ct = Buffer.concat([cipher.update(payload), cipher.final(), cipher.getAuthTag()]);
+  const hdr = Buffer.alloc(4);
+  hdr.writeUInt32BE(ct.length, 0);
+  return Buffer.concat([hdr, ct]);
+}
+
+function makeReader(sock, onFrame) {
+  let buf = Buffer.alloc(0);
+  let seq = 1;
+  sock.on('data', (chunk) => {
+    buf = Buffer.concat([buf, chunk]);
+    while (buf.length >= 4) {
+      const n = buf.readUInt32BE(0);
+      if (buf.length < 4 + n) break;
+      const body = buf.subarray(4, 4 + n);
+      buf = buf.subarray(4 + n);
+      const iv = Buffer.alloc(12);
+      iv.writeBigUInt64BE(BigInt(seq++), 4);
+      const decipher = crypto.createDecipheriv('aes-256-gcm', KEY, iv);
+      decipher.setAuthTag(body.subarray(body.length - 16));
+      const pt = Buffer.concat([decipher.update(body.subarray(0, body.length - 16)), decipher.final()]);
+      onFrame(pt);
+    }
+  });
+}
+
+const mode = process.argv[2];
+if (mode === 'mcp') {
+  const rl = readline.createInterface({ input: process.stdin });
+  rl.on('line', () => {
+    process.stdout.write('{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","capabilities":{"tools":{}},"serverInfo":{"name":"node-peer","version":"0.1.0"}}}\\n');
+  });
+} else if (mode === 'host') {
+  const peers = [];
+  const srv = net.createServer((sock) => {
+    sock.setNoDelay(true);
+    const p = { sock, seq: 1 };
+    peers.push(p);
+    makeReader(sock, (pt) => {
+      for (const dst of peers) {
+        if (dst.sock !== sock) {
+          dst.sock.write(encodeFrame(dst.seq++, pt));
+        }
+      }
+    });
+  });
+  srv.listen(0, '127.0.0.1', () => {
+    console.log('PORT ' + srv.address().port);
+  });
+} else if (mode === 'client') {
+  const port = Number(process.argv[3]);
+  const c1 = net.connect(port, '127.0.0.1');
+  const c2 = net.connect(port, '127.0.0.1');
+  c1.setNoDelay(true);
+  c2.setNoDelay(true);
+  let s1 = 1;
+  let phase = 'warmup';
+  let count = 0;
+  let t0 = 0n;
+  let msgUs = 0;
+  const payload256k = crypto.randomBytes(256 * 1024);
+  const hash = crypto.createHash('sha256');
+  const nMsgs = 300;
+  const nChunks = 16;
+
+  makeReader(c2, (pt) => {
+    if (phase === 'warmup') {
+      count++;
+      if (count < 20) {
+        c1.write(encodeFrame(s1++, Buffer.from('warmup')));
+      } else {
+        phase = 'msg';
+        count = 0;
+        t0 = process.hrtime.bigint();
+        c1.write(encodeFrame(s1++, Buffer.from('benchmark payload frame 0')));
+      }
+    } else if (phase === 'msg') {
+      count++;
+      if (count < nMsgs) {
+        c1.write(encodeFrame(s1++, Buffer.from('benchmark payload frame ' + count)));
+      } else {
+        msgUs = Number(process.hrtime.bigint() - t0) / 1000.0 / nMsgs;
+        phase = 'file';
+        count = 0;
+        t0 = process.hrtime.bigint();
+        for (let i = 0; i < nChunks; i++) {
+          c1.write(encodeFrame(s1++, payload256k.subarray(i * 16384, (i + 1) * 16384)));
+        }
+      }
+    } else if (phase === 'file') {
+      hash.update(pt);
+      count++;
+      if (count === nChunks) {
+        hash.digest();
+        const fileMs = Number(process.hrtime.bigint() - t0) / 1e6;
+        console.log(JSON.stringify({ msg_us: msgUs, file_ms: fileMs }));
+        c1.destroy();
+        c2.destroy();
+        process.exit(0);
+      }
+    }
+  });
+
+  let ready = 0;
+  const onConn = () => {
+    ready++;
+    if (ready === 2) {
+      c1.write(encodeFrame(s1++, Buffer.from('warmup')));
+    }
+  };
+  c1.on('connect', onConn);
+  c2.on('connect', onConn);
+}
+"""
+}
+
+## Benchmarks the Node.js AES-256-GCM baseline.
+## @param work Temporary tmpfs workspace directory.
+## @param initReqPath File containing JSON-RPC `initialize` request line.
+## @returns Formatted JSON object string for `node`.
+func benchNode(work: str, initReqPath: str) -> str {
+    src = work + "/bench_node.js"
+    file.writeAll(src, nodeBenchSource())
+
+    startupMs = benchMcpStartup("node '" + src + "' mcp", initReqPath, 20)
+
+    hostLog = work + "/node_host.log"
+    hostPid = process.spawnBg("exec node '" + src + "' host > '" + hostLog + "' 2>&1", work)
+    port = ""
+    for tries in range(80) {
+        time.sleepMs(25)
+        port = extractPort(file.tryReadAll(hostLog))
+        if port != "" { break }
+    }
+    if port == "" {
+        _ = process.killGroup(hostPid)
+        print("ERROR: node host failed to print PORT")
+        os.exit(1)
+    }
+
+    out = process.capture("node '" + src + "' client '" + port + "'")
+    rssMb = readVmHwmMb(hostPid)
+    _ = process.killGroup(hostPid)
+
+    j = json.parse(lastNonEmptyLine(out))
+    return formatRowJson("node", startupMs, j.get("msg_us").asFloat(), j.get("file_ms").asFloat(), rssMb, false, 0)
+}
+
+## Returns the Python stdlib encrypted peer-to-peer and MCP baseline source code.
+## @returns Complete Python source file contents.
+func pyBenchSource() -> str {
+    return """import asyncio, hashlib, hmac, json, os, socket, struct, sys, time
+
+KEY = hashlib.sha256(b"upcom-bench-shared-room-key").digest()
+
+def xor_stream(data: bytes, seq: int) -> bytes:
+    out = bytearray(len(data))
+    ctr = 0
+    off = 0
+    while off < len(data):
+        ks = hashlib.sha256(KEY + struct.pack(">QQ", seq, ctr)).digest()
+        n = min(32, len(data) - off)
+        for i in range(n):
+            out[off + i] = data[off + i] ^ ks[i]
+        off += n
+        ctr += 1
+    return bytes(out)
+
+def seal(seq: int, payload: bytes) -> bytes:
+    ct = xor_stream(payload, seq)
+    tag = hmac.new(KEY, struct.pack(">Q", seq) + ct, hashlib.sha256).digest()
+    body = ct + tag
+    return struct.pack(">I", len(body)) + body
+
+def unseal(seq: int, body: bytes) -> bytes:
+    ct, tag = body[:-32], body[-32:]
+    exp = hmac.new(KEY, struct.pack(">Q", seq) + ct, hashlib.sha256).digest()
+    assert hmac.compare_digest(tag, exp)
+    return xor_stream(ct, seq)
+
+mode = sys.argv[1]
+if mode == "mcp":
+    for _ in sys.stdin:
+        sys.stdout.write('{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","capabilities":{"tools":{}},"serverInfo":{"name":"py-peer","version":"0.1.0"}}}\\n')
+        sys.stdout.flush()
+elif mode == "host":
+    async def main():
+        peers = []
+        async def handle(reader, writer):
+            sock = writer.get_extra_info("socket")
+            if sock:
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            peer = [writer, 1]
+            peers.append(peer)
+            rseq = 1
+            try:
+                while True:
+                    hdr = await reader.readexactly(4)
+                    n = struct.unpack(">I", hdr)[0]
+                    body = await reader.readexactly(n)
+                    pt = unseal(rseq, body)
+                    rseq += 1
+                    for dst in peers:
+                        if dst[0] is not writer:
+                            dst[0].write(seal(dst[1], pt))
+                            dst[1] += 1
+                            await dst[0].drain()
+            except Exception:
+                pass
+        srv = await asyncio.start_server(handle, "127.0.0.1", 0)
+        port = srv.sockets[0].getsockname()[1]
+        print(f"PORT {port}", flush=True)
+        async with srv:
+            await srv.serve_forever()
+    asyncio.run(main())
+elif mode == "client":
+    port = int(sys.argv[2])
+    def recvall(s, n):
+        b = bytearray()
+        while len(b) < n:
+            c = s.recv(n - len(b))
+            if not c:
+                raise EOFError()
+            b.extend(c)
+        return bytes(b)
+    c1 = socket.create_connection(("127.0.0.1", port))
+    c2 = socket.create_connection(("127.0.0.1", port))
+    c1.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    c2.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    s1, r2 = 1, 1
+    for _ in range(20):
+        c1.sendall(seal(s1, b"warmup")); s1 += 1
+        n = struct.unpack(">I", recvall(c2, 4))[0]
+        unseal(r2, recvall(c2, n)); r2 += 1
+    n_msgs = 300
+    t0 = time.perf_counter()
+    for i in range(n_msgs):
+        c1.sendall(seal(s1, f"benchmark payload frame {i}".encode())); s1 += 1
+        n = struct.unpack(">I", recvall(c2, 4))[0]
+        unseal(r2, recvall(c2, n)); r2 += 1
+    msg_us = (time.perf_counter() - t0) * 1e6 / n_msgs
+    buf = os.urandom(256 * 1024)
+    t1 = time.perf_counter()
+    for off in range(0, len(buf), 16384):
+        c1.sendall(seal(s1, buf[off:off+16384])); s1 += 1
+    h = hashlib.sha256()
+    for off in range(0, len(buf), 16384):
+        n = struct.unpack(">I", recvall(c2, 4))[0]
+        h.update(unseal(r2, recvall(c2, n))); r2 += 1
+    h.digest()
+    file_ms = (time.perf_counter() - t1) * 1000.0
+    print(json.dumps({"msg_us": msg_us, "file_ms": file_ms}))
+    c1.close(); c2.close()
+"""
+}
+
+## Benchmarks the Python stdlib baseline.
+## @param work Temporary tmpfs workspace directory.
+## @param initReqPath File containing JSON-RPC `initialize` request line.
+## @returns Formatted JSON object string for `python`.
+func benchPython(work: str, initReqPath: str) -> str {
+    src = work + "/bench_py.py"
+    file.writeAll(src, pyBenchSource())
+
+    startupMs = benchMcpStartup("python3 '" + src + "' mcp", initReqPath, 20)
+
+    hostLog = work + "/py_host.log"
+    hostPid = process.spawnBg("exec python3 '" + src + "' host > '" + hostLog + "' 2>&1", work)
+    port = ""
+    for tries in range(80) {
+        time.sleepMs(25)
+        port = extractPort(file.tryReadAll(hostLog))
+        if port != "" { break }
+    }
+    if port == "" {
+        _ = process.killGroup(hostPid)
+        print("ERROR: python host failed to print PORT")
+        os.exit(1)
+    }
+
+    out = process.capture("python3 '" + src + "' client '" + port + "'")
+    rssMb = readVmHwmMb(hostPid)
+    _ = process.killGroup(hostPid)
+
+    j = json.parse(lastNonEmptyLine(out))
+    return formatRowJson("python", startupMs, j.get("msg_us").asFloat(), j.get("file_ms").asFloat(), rssMb, false, 0)
+}
+
+## Formats a numeric metric value compactly with automatic unit scaling.
+## @param val Metric value in base units.
+## @param unit Display unit (`ms`, `us`, `MB`).
+## @returns Compact value label.
+func fmtVal(val: float, unit: str) -> str {
+    if unit == "ms" {
+        if val >= 1000.0 { return (val / 1000.0).toFloat(2) + " s" }
+        if val >= 10.0 { return val.toFloat(1) + " ms" }
+        return val.toFloat(2) + " ms"
+    }
+    if unit == "us" {
+        if val >= 1000.0 { return (val / 1000.0).toFloat(2) + " ms" }
+        return val.toFloat(1) + " us"
+    }
+    if unit == "MB" { return val.toFloat(1) + " MB" }
+    return val.toFloat(1)
+}
+
+## Formats a decade tick exponent (`10^e`) concisely (`1`, `10`, `100`, `1k`, `10k`, `100k`).
+## @param e Integer decade exponent.
+## @returns Compact tick label.
+func fmtTick(e: int) -> str {
+    if e == 0 { return "1" }
+    if e == 1 { return "10" }
+    if e == 2 { return "100" }
+    if e == 3 { return "1k" }
+    if e == 4 { return "10k" }
+    if e == 5 { return "100k" }
+    return "1e" + str(e)
+}
+
+## Renders the up-style 960x500 rounded-card 2x2 log-scale overview chart SVG for `theme`.
+## @param rawJson Raw `benchmarks/results.json` JSON array string.
+## @param theme Visual theme (`dark` or `light`).
+## @returns Complete standalone SVG markup string.
+func renderOverviewSvg(rawJson: str, theme: str) -> str {
+    arr = json.parse(rawJson)
+    if !arr.isValid() {
+        print("ERROR: invalid results.json payload")
+        os.exit(1)
+    }
+    rowCount = arr.len()
+
+    isDark = (theme == "dark")
+    cardBg = "#ffffff"
+    cardStroke = "#e5e7eb"
+    textMain = "#111111"
+    textMuted = "#6b7280"
+    gridColor = "#f3f4f6"
+    axisColor = "#111111"
+    upFill = "#111111"
+    barFillA = "#f9fafb"
+    barFillB = "#f3f4f6"
+    barStroke = "#9ca3af"
+
+    if isDark {
+        cardBg = "#0d1117"
+        cardStroke = "#30363d"
+        textMain = "#f3f4f6"
+        textMuted = "#8b949e"
+        gridColor = "#161b22"
+        axisColor = "#e5e7eb"
+        upFill = "#f3f4f6"
+        barFillA = "#161b22"
+        barFillB = "#1c2128"
+        barStroke = "#d1d5db"
+    }
+
+    headerTmpl = """<svg xmlns="http://www.w3.org/2000/svg" width="960" height="500" viewBox="0 0 960 500" role="img" aria-label="upcom performance benchmarks">
+  <defs>
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700&amp;display=swap');
+      text { font-family: 'Plus Jakarta Sans', 'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif; fill: __MAIN__; }
+      .title { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }
+      .unit { font-size: 12px; font-weight: 600; fill: __MUTED__; }
+      .panel { font-size: 13px; font-weight: 700; }
+      .lbl { font-size: 11.5px; font-weight: 400; fill: __MUTED__; }
+      .lbl-up { font-size: 11.5px; font-weight: 700; fill: __MAIN__; }
+      .val { font-size: 11px; font-weight: 400; fill: __MUTED__; }
+      .val-up { font-size: 11px; font-weight: 700; fill: __MAIN__; }
+      .tick { font-size: 10px; font-weight: 400; fill: __MUTED__; }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="958" height="498" rx="20" ry="20" fill="__BG__" stroke="__STROKE__" stroke-width="2"/>
+  <text x="36" y="46" class="title">Performance and Footprint</text>
+  <text x="924" y="44" text-anchor="end" class="unit">lower is better, log scale</text>
+"""
+    hdr = headerTmpl.replace("__MAIN__", textMain)
+        .replace("__MUTED__", textMuted)
+        .replace("__BG__", cardBg)
+        .replace("__STROKE__", cardStroke)
+
+    sb = StrBuf()
+    sb.append(hdr)
+
+    panelTitles = ["cold mcp startup", "e2ee message latency", "256 KiB e2ee file transfer", "peak host memory"]
+    panelKeys = ["startup_ms", "msg_us", "file_ms", "rss_mb"]
+    panelUnits = ["ms", "us", "ms", "MB"]
+    panelTx = [36, 496, 36, 496]
+    panelTy = [74, 74, 290, 290]
+
+    axisX = 66.0
+    maxBarW = 290.0
+
+    for pi in range(len(panelKeys)) {
+        title = panelTitles[pi]
+        key = panelKeys[pi]
+        unit = panelUnits[pi]
+        tx = panelTx[pi]
+        ty = panelTy[pi]
+
+        minV = 1000000000.0
+        maxV = 0.1
+        for ri in range(rowCount) {
+            v = arr.at(ri).get(key).asFloat()
+            if v < 0.1 { v = 0.1 }
+            if v < minV { minV = v }
+            if v > maxV { maxV = v }
+        }
+
+        minExp = floorInt(calcLog10(minV) + 0.000000001)
+        if minExp > 0 { minExp = 0 }
+        maxExp = ceilInt(calcLog10(maxV * 1.6) - 0.000000001)
+        if maxExp <= minExp + 1 { maxExp = minExp + 2 }
+        span = float(maxExp - minExp)
+
+        sb.append("  <g transform=\"translate(" + str(tx) + "," + str(ty) + ")\">\n")
+        sb.append("    <text x=\"0\" y=\"14\" class=\"panel\">" + title + "</text>\n")
+        sb.append("    <text x=\"410\" y=\"14\" text-anchor=\"end\" class=\"tick\">" + unit + "</text>\n")
+
+        yTop = 28.0
+        for e in range(minExp, maxExp + 1) {
+            gx = axisX + (float(e - minExp) / span) * maxBarW
+            sb.append("    <line x1=\"" + gx.toFloat(1) + "\" y1=\"28.0\" x2=\"" + gx.toFloat(1) + "\" y2=\"154.0\" stroke=\"" + gridColor + "\" stroke-width=\"2\"/>\n")
+            sb.append("    <text x=\"" + gx.toFloat(1) + "\" y=\"170.0\" text-anchor=\"middle\" class=\"tick\">" + fmtTick(e) + "</text>\n")
+        }
+
+        sb.append("    <line x1=\"66.0\" y1=\"28.0\" x2=\"66.0\" y2=\"154.0\" stroke=\"" + axisColor + "\" stroke-width=\"2\" stroke-linecap=\"round\"/>\n")
+
+        for idx in range(rowCount) {
+            obj = arr.at(idx)
+            rName = obj.get("name").asStr()
+            v = obj.get(key).asFloat()
+            if v < 0.1 { v = 0.1 }
+            by = yTop + 10.0 + float(idx) * 30.0
+            ratio = (calcLog10(v) - float(minExp)) / span
+            bw = ratio * maxBarW
+            if bw < 6.0 { bw = 6.0 }
+            if bw > maxBarW { bw = maxBarW }
+
+            isUp = (rName == "upcom")
+            lblCls = "lbl"
+            valCls = "val"
+            fill = barFillB
+            if (idx % 2) == 1 { fill = barFillA }
+            stroke = barStroke
+            if isUp {
+                lblCls = "lbl-up"
+                valCls = "val-up"
+                fill = upFill
+                stroke = upFill
+            }
+
+            txtY = by + 12.5
+            valX = axisX + bw + 8.0
+            sb.append("    <text x=\"56.0\" y=\"" + txtY.toFloat(1) + "\" text-anchor=\"end\" class=\"" + lblCls + "\">" + rName + "</text>\n")
+            sb.append("    <rect x=\"66.0\" y=\"" + by.toFloat(1) + "\" width=\"" + bw.toFloat(1) + "\" height=\"17\" rx=\"5\" ry=\"5\" fill=\"" + fill + "\" stroke=\"" + stroke + "\" stroke-width=\"2\"/>\n")
+            sb.append("    <text x=\"" + valX.toFloat(1) + "\" y=\"" + txtY.toFloat(1) + "\" class=\"" + valCls + "\">" + fmtVal(v, unit) + "</text>\n")
+        }
+
+        sb.append("  </g>\n")
+    }
+
+    sb.append("</svg>\n")
+    return sb.str()
+}
+
+func main() {
+    args = os.args()
+    chartsOnly = false
+    for ai in range(1, len(args)) {
+        if args[ai] == "--charts-only" { chartsOnly = true }
+    }
+
+    cwd = os.cwd()
+    repoDir = cwd
+    if !file.exists(repoDir + "/benchmarks/bench_upcom.up") && file.exists(cwd + "/bench_upcom.up") {
+        repoDir = cwd + "/.."
+    }
+    benchDir = repoDir + "/benchmarks"
+    assetsDir = repoDir + "/docs/assets"
+    outJson = benchDir + "/results.json"
+    file.mkdirAll(assetsDir)
+
+    rawJson = ""
+    if chartsOnly {
+        rawJson = file.readAll(outJson)
+    } else {
+        work = "/tmp/upcom_bench_" + str(os.pid())
+        file.mkdirAll(work)
+        initReqPath = work + "/init_req.json"
+        file.writeAll(initReqPath, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n")
+
+        rowUpcom = benchUpcom(repoDir, benchDir, work, initReqPath)
+        rowGo = benchGo(work, initReqPath)
+        rowNode = benchNode(work, initReqPath)
+        rowPy = benchPython(work, initReqPath)
+
+        _ = process.exec("rm -rf '" + work + "'")
+
+        sb = StrBuf()
+        sb.append("[\n")
+        sb.append(rowUpcom)
+        sb.append(",\n")
+        sb.append(rowGo)
+        sb.append(",\n")
+        sb.append(rowNode)
+        sb.append(",\n")
+        sb.append(rowPy)
+        sb.append("\n]\n")
+        rawJson = sb.str()
+
+        file.writeAll(outJson, rawJson)
+        print(rawJson)
+        io.flush()
+    }
+
+    themes = ["dark", "light"]
+    for ti in range(len(themes)) {
+        th = themes[ti]
+        svg = renderOverviewSvg(rawJson, th)
+        outSvg = assetsDir + "/bench_overview_" + th + ".svg"
+        file.writeAll(outSvg, svg)
+        print("Wrote " + outSvg)
+    }
+}

@@ -238,7 +238,7 @@ See [docs/COMMANDS.md](./docs/COMMANDS.md) for the complete CLI and slash-comman
 ## Benchmarks
 
 > [!NOTE]
-> **Benchmark environment:** Measured locally on **AMD Ryzen 9 3900X (12-Core / 24-Thread), 31 GiB RAM, Linux 5.15 WSL2** with all binaries and scripts executed on native tmpfs (`/tmp`). Reproducible sources and the runner live in [benchmarks/run_benchmarks.py](./benchmarks/run_benchmarks.py) and [benchmarks/bench_upcom.up](./benchmarks/bench_upcom.up).
+> **Benchmark environment:** Measured locally on **AMD Ryzen 9 3900X (12-Core / 24-Thread), 31 GiB RAM, Linux 5.15 WSL2** with all binaries and scripts executed on native tmpfs (`/tmp`). Reproducible sources and the runner live in [benchmarks/run_benchmarks.up](./benchmarks/run_benchmarks.up) and [benchmarks/bench_upcom.up](./benchmarks/bench_upcom.up).
 
 `upcom` (537 KB native LLVM 18 `-O2` binary) is compared against equivalent encrypted peer-to-peer and stdio MCP servers written in **Go** (`crypto/aes` GCM), **Node.js v24** (`node:crypto` AES-256-GCM), and **Python 3.13** (`asyncio` + `hmac`).
 

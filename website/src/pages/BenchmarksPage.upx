@@ -52,7 +52,7 @@ export func BenchmarksPage() {
                 <CodeBlock
                     title="Reproduce locally"
                     lang="bash"
-                    code={`git clone https://github.com/KennethanCeyer/upcom.git\ncd upcom\npython3 benchmarks/run_benchmarks.py`}
+                    code={`git clone https://github.com/KennethanCeyer/upcom.git\ncd upcom\nup run benchmarks/run_benchmarks.up`}
                 />
             </div>
         </div>
