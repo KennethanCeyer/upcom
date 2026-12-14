@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { AsciiHeroCanvas } from '../components/AsciiHeroCanvas.upx'
 import { CodeBlock } from '../components/CodeBlock.upx'
 import { BenchmarkChart } from '../components/BenchmarkChart.upx'
+import { TermrecCastPlayer } from '../components/TermrecCastPlayer.upx'
+import { UPCOM_SESSION_CAST } from '../data/casts.upx'
 
 const HERO_SNIPPET = `$ upcom host
 upcom host studio-mac ready
@@ -57,6 +59,7 @@ const INSTALL_CMD = "curl -fsSL https://raw.githubusercontent.com/KennethanCeyer
 
 export func HomePage({ navigate, theme }) {
     const [copiedInstall, setCopiedInstall] = useState(false)
+    const [demoView, setDemoView] = useState("cast")
 
     const copyInstall = () => {
         if typeof navigator !== "undefined" && navigator.clipboard {
@@ -80,7 +83,7 @@ export func HomePage({ navigate, theme }) {
                         <p className="section-eyebrow">Zero-Server E2EE P2P & MCP Bridge</p>
                         <h1 className="hero-title">Direct peers.<br />One join code.</h1>
                         <p className="hero-desc">
-                            End-to-end encrypted messaging, SHA-256 verified binary file transfer, clipboard sync, mobile web bridge, and MCP agent communication packed into a 537 KB native binary.
+                            Encrypted chat, SHA-256 verified files, clipboard sync, mobile web UI, and MCP tools in a 537 KB binary.
                         </p>
                         <div className="btn-row">
                             <a href="/install" className="btn-primary" onClick={(e) => go(e, "/install")}>
@@ -139,21 +142,53 @@ export func HomePage({ navigate, theme }) {
         <section className="section">
             <div className="container">
                 <p className="section-eyebrow">Live Terminal Split-View</p>
-                <h2 className="section-title">Host, join, transfer, and sync in seconds</h2>
-                <p className="section-lead">
-                    Every session links terminals, mobile browsers, and AI coding agents directly over a single Crockford Base32 join code with distinct peer handles.
-                </p>
-                <div className="demo-frame">
-                    <img
-                        src="/assets/demo_light.svg"
-                        alt="upcom host and client split-view terminal demo"
-                        className="demo-img demo-img-light"
-                    />
-                    <img
-                        src="/assets/demo_dark.svg"
-                        alt="upcom host and client split-view terminal demo"
-                        className="demo-img demo-img-dark"
-                    />
+                <h2 className="section-title section-title-sp">Host, join, and transfer directly.</h2>
+                <div className="termrec-shell">
+                    <div className="termrec-tabs" role="tablist" aria-label="Terminal demo mode">
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={demoView === "cast"}
+                            className={demoView === "cast" ? "termrec-tab is-active" : "termrec-tab"}
+                            onClick={() => setDemoView("cast")}
+                        >
+                            Live .cast Player
+                        </button>
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={demoView === "svg"}
+                            className={demoView === "svg" ? "termrec-tab is-active" : "termrec-tab"}
+                            onClick={() => setDemoView("svg")}
+                        >
+                            Static SVG
+                        </button>
+                    </div>
+                    {demoView === "cast" ? (
+                        <TermrecCastPlayer
+                            cast={UPCOM_SESSION_CAST}
+                            title="upcom p2p session"
+                            autoplay={true}
+                            loop={true}
+                            fontSize={13}
+                        />
+                    ) : (
+                        <div className="demo-frame">
+                            <img
+                                src="/assets/demo_light.svg"
+                                alt="upcom host and client split-view terminal demo"
+                                className="demo-img demo-img-light"
+                            />
+                            <img
+                                src="/assets/demo_dark.svg"
+                                alt="upcom host and client split-view terminal demo"
+                                className="demo-img demo-img-dark"
+                            />
+                        </div>
+                    )}
+                    <p className="termrec-caption">
+                        Powered by <a href="https://github.com/KennethanCeyer/termrec" target="_blank" rel="noopener noreferrer">termrec</a> (.cast)
+                    </p>
                 </div>
             </div>
         </section>
@@ -161,10 +196,7 @@ export func HomePage({ navigate, theme }) {
         <section className="section section-muted">
             <div className="container">
                 <p className="section-eyebrow">3-Step Quick Start</p>
-                <h2 className="section-title">Zero accounts, zero central relays</h2>
-                <p className="section-lead">
-                    Start a group on one computer, join from another terminal or phone, and exchange encrypted messages, files, and clipboards immediately.
-                </p>
+                <h2 className="section-title section-title-sp">Zero accounts, zero central relays.</h2>
                 <div className="steps-grid">
                     <div className="step-col">
                         <span className="step-index">01</span>
@@ -191,10 +223,7 @@ export func HomePage({ navigate, theme }) {
         <section className="section">
             <div className="container">
                 <p className="section-eyebrow">Security & Agent Architecture</p>
-                <h2 className="section-title">Built for hostile networks and autonomous agents</h2>
-                <p className="section-lead">
-                    Zero-banner handshake defense, authenticated encryption, and kernel epoll wakeups keep both human and AI peer workflows fast and quiet.
-                </p>
+                <h2 className="section-title section-title-sp">Built for hostile networks and local agents.</h2>
                 <div className="feature-grid">
                     {FEATURES.map((f) => <div key={f.title} className="feature-item">
                         <i className={f.icon + " feature-icon"} aria-hidden="true" />
@@ -208,10 +237,7 @@ export func HomePage({ navigate, theme }) {
         <section className="section section-muted">
             <div className="container">
                 <p className="section-eyebrow">Benchmarks</p>
-                <h2 className="section-title">Measured against Go, Node.js, and Python</h2>
-                <p className="section-lead">
-                    Compiled ahead of time to a 537 KB native LLVM 18 executable with scope-based memory reclamation, 4.35 ms cold MCP boot, and 3.83 MB peak RSS.
-                </p>
+                <h2 className="section-title section-title-sp">Direct peers, no relay tax.</h2>
                 <BenchmarkChart compact={false} />
                 <div style={{ marginTop: "24px" }}>
                     <a href="/benchmarks" className="btn-secondary" onClick={(e) => go(e, "/benchmarks")}>
@@ -225,7 +251,7 @@ export func HomePage({ navigate, theme }) {
         <section className="section">
             <div className="container">
                 <p className="section-eyebrow">Explore Further</p>
-                <h2 className="section-title">Inspect the wire protocol and MCP toolchain</h2>
+                <h2 className="section-title section-title-sp">Inspect the wire protocol and MCP tools.</h2>
                 <div className="feature-grid">
                     <a href="/playground" className="feature-item" onClick={(e) => go(e, "/playground")}>
                         <i className="ri-shield-flash-line feature-icon" aria-hidden="true" />

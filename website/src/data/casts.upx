@@ -1,0 +1,40 @@
+const ESC = String.fromCharCode(27)
+const CR = "\r\n"
+const B = ESC + "[1m"
+const D = ESC + "[2m"
+const G = ESC + "[32m"
+const C = ESC + "[36m"
+const R = ESC + "[0m"
+
+func buildCast(title, width, height, events) {
+    const header = JSON.stringify({
+        version: 2,
+        width: width,
+        height: height,
+        idle_time_limit: 1.5,
+        title: title
+    })
+    const lines = [header]
+    for (let i = 0; i < events.length; i = i + 1) {
+        lines.push(JSON.stringify(events[i]))
+    }
+    return lines.join("\n")
+}
+
+export const UPCOM_SESSION_CAST = buildCast("upcom p2p session", 80, 16, [
+    [0.15, "o", D + "[studio-mac]" + R + " " + B + "$" + R + " "],
+    [0.45, "o", "upcom host --name studio-mac" + CR],
+    [0.90, "o", G + "upcom host studio-mac ready" + R + " (TCP :43991  Web :43993)" + CR],
+    [1.20, "o", "  " + D + "code" + R + "  " + B + "461B-78A9-3T9P-8A75-GGSZ-B2G" + R + CR],
+    [1.45, "o", "  " + D + "web " + R + " http://192.168.0.10:43993/#code=461B-78A9-3T9P-8A75-GGSZ-B2G" + CR + CR],
+    [2.40, "o", D + "[dev-linux] " + R + " " + B + "$" + R + " upcom join 461B-78A9-3T9P-8A75-GGSZ-B2G --name dev-linux" + CR],
+    [2.90, "o", C + "[knock]" + R + " HMAC-SHA256 proof verified (zero-banner host accepted)" + CR],
+    [3.25, "o", G + "[aead] " + R + " ChaCha20 + HMAC-SHA256 directional keys established (365 us)" + CR],
+    [3.60, "o", D + "[peer] " + R + " joined @studio-mac (2 peers active)" + CR + CR],
+    [4.60, "o", B + "dev-linux>" + R + " " + C + "@studio-mac" + R + " Build green. Ready to ship." + CR],
+    [5.15, "o", B + "studio-mac>" + R + " " + C + "@dev-linux" + R + " Ack. Send the release tarball." + CR + CR],
+    [6.10, "o", B + "dev-linux>" + R + " /send ./dist/app.tar.gz @studio-mac" + CR],
+    [6.65, "o", D + "[file] " + R + " sending app.tar.gz (1.42 MB, 91 x 16 KiB AEAD chunks)..." + CR],
+    [7.35, "o", G + "[file] " + R + " delivered -> @studio-mac  sha256:9f4c2b8a...e71d  OK" + CR],
+    [9.50, "o", ""]
+])
