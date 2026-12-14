@@ -2,10 +2,11 @@
 
 import io
 import os
+import net
 import json
 import time
 import crypto
-import WireEnvelope, protoEnvelopeToJson, protoMakeMsg, protoMakeClip from core.protocol
+import WireEnvelope, protoDefaultPeerName, protoEnvelopeToJson, protoMakeMsg, protoMakeClip from core.protocol
 import GroupHub from session.hub
 import GroupClient from session.client
 import filePrepareEnvelopes from transfer.files
@@ -80,7 +81,7 @@ func mcpBuildTools() -> Json {
     tools = json.array()
 
     pHost = json.object()
-    pHost.set("name", mcpProp("string", "Display peer handle for this host (default: hostname)"))
+    pHost.set("name", mcpProp("string", "Display peer handle for this host (default: hostname or local IP)"))
     pHost.set("port", mcpProp("integer", "Optional TCP port (0 picks a free port)"))
     pHost.set("bind", mcpProp("string", "Bind address (default: 0.0.0.0)"))
     pHost.set("ip", mcpProp("string", "Optional IPv4 address encoded in the join code"))
@@ -90,7 +91,7 @@ func mcpBuildTools() -> Json {
 
     pJoin = json.object()
     pJoin.set("code", mcpProp("string", "join code issued by the host"))
-    pJoin.set("name", mcpProp("string", "Display peer handle for this agent or machine"))
+    pJoin.set("name", mcpProp("string", "Display peer handle for this agent or machine (default: hostname or local IP)"))
     pJoin.set("passphrase", mcpProp("string", "Optional shared passphrase if required by host"))
     pJoin.set("timeoutMs", mcpProp("integer", "Connection timeout in milliseconds (default: 2500)"))
     tools.push(mcpMakeTool("upcom_join", "Join an encrypted peer group using a join code", pJoin, ["code"]))
@@ -164,7 +165,7 @@ func mcpFormatEnvelopes(items: list<WireEnvelope>) -> str {
 func mcpDispatchTool(state: McpSessionState, name: str, args: Json) -> Json {
     if name == "upcom_host" {
         state.reset()
-        hostName = os.hostname()
+        hostName = protoDefaultPeerName(os.hostname(), net.localIpv4())
         if args.has("name") && args.get("name").asStr().trim() != "" {
             hostName = args.get("name").asStr().trim()
         }
@@ -200,7 +201,7 @@ func mcpDispatchTool(state: McpSessionState, name: str, args: Json) -> Json {
         state.reset()
         codeStr = ""
         if args.has("code") { codeStr = args.get("code").asStr() }
-        peerName = os.hostname()
+        peerName = protoDefaultPeerName(os.hostname(), net.localIpv4())
         if args.has("name") && args.get("name").asStr().trim() != "" {
             peerName = args.get("name").asStr().trim()
         }

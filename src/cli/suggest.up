@@ -1,0 +1,381 @@
+##! Context-aware auto-suggestion and tab-completion engine for @peer mentions, slash commands, local file paths, and command history.
+
+import file
+import path
+import term
+
+## Ranked auto-suggestion result for the active input buffer.
+class SuggestResult {
+    kind: str
+    tokenStart: int
+    prefix: str
+    candidates: list<str>
+    hints: list<str>
+    appendSpace: bool
+
+    ## Initializes an empty SuggestResult.
+    func init() {
+        this.kind = ""
+        this.tokenStart = 0
+        this.prefix = ""
+        this.candidates = list<str>()
+        this.hints = list<str>()
+        this.appendSpace = false
+    }
+}
+
+## Computes a fuzzy match score for `query` against `cand` (`0` = no match, higher = better).
+## Prioritizes exact prefix (`300`), word/hyphen boundary match (`220`), substring (`150`), and ordered subsequence (`80`).
+## @param cand Candidate string (e.g. `"studio-mac"`).
+## @param query Lowercase query string (e.g. `"sm"` or `"st"`).
+## @returns Integer match score (`0` if unmatched).
+func suggestMatchScore(cand: str, query: str) -> int {
+    q = query.toLower()
+    c = cand.toLower()
+    if q == "" { return 100 }
+    if c == q { return 400 }
+    if c.startsWith(q) { return 300 - len(c) }
+    subIdx = c.indexOf(q)
+    if subIdx > 0 {
+        prev = c.byteAt(subIdx - 1)
+        if prev == 45 || prev == 95 || prev == 47 || prev == 46 {
+            return 220 - subIdx
+        }
+        return 150 - subIdx
+    }
+    # Ordered fuzzy subsequence match (e.g. "sm" -> "studio-mac", "bb" -> "build-box")
+    qi = 0
+    qn = len(q)
+    cn = len(c)
+    boundaryHits = 0
+    for ci in range(cn) {
+        if qi >= qn { break }
+        if c.byteAt(ci) == q.byteAt(qi) {
+            if ci == 0 { boundaryHits += 1 }
+            else {
+                pb = c.byteAt(ci - 1)
+                if pb == 45 || pb == 95 || pb == 47 || pb == 46 { boundaryHits += 1 }
+            }
+            qi += 1
+        }
+    }
+    if qi == qn {
+        return 80 + boundaryHits * 20 - cn
+    }
+    return 0
+}
+
+## Inserts a candidate and hint into parallel score-sorted lists (descending score).
+## @param cands Candidate strings (mutated in place).
+## @param hints Candidate hints (mutated in place).
+## @param scores Parallel score array (mutated in place).
+## @param cand New candidate value.
+## @param hint Short descriptive hint.
+## @param score Match score.
+func suggestInsertSorted(cands: list<str>, hints: list<str>, scores: list<int>, cand: str, hint: str, score: int) -> nil {
+    for i in range(len(cands)) {
+        if cands[i] == cand { return }
+    }
+    cands.push(cand)
+    hints.push(hint)
+    scores.push(score)
+    idx = len(cands) - 1
+    while idx > 0 && scores[idx] > scores[idx - 1] {
+        tc = cands[idx - 1]
+        cands[idx - 1] = cands[idx]
+        cands[idx] = tc
+        th = hints[idx - 1]
+        hints[idx - 1] = hints[idx]
+        hints[idx] = th
+        ts = scores[idx - 1]
+        scores[idx - 1] = scores[idx]
+        scores[idx] = ts
+        idx -= 1
+    }
+}
+
+## Finds the starting byte index of the last whitespace-delimited token in `buf`.
+## @param buf Current raw input buffer.
+## @returns Byte offset of the active token start (`len(buf)` when trailing space).
+func suggestTokenStart(buf: str) -> int {
+    n = len(buf)
+    i = n - 1
+    while i >= 0 {
+        b = buf.byteAt(i)
+        if b == 32 || b == 9 { return i + 1 }
+        i -= 1
+    }
+    return 0
+}
+
+## Ranks active peer handles and `"all"` for `@mention` or `/to <peer>` completion.
+## Boosts `recentPeer` so the last peer you interacted with is suggested first on bare `@`.
+## @param query Partial peer name without leading `@`.
+## @param peers Active group peer handles.
+## @param selfPeer Local peer handle (deprioritized/excluded unless explicitly typed).
+## @param recentPeer Most recently active peer handle.
+## @param withAt Whether to prepend `@` to returned candidates.
+## @param tokenStart Start byte index in the input buffer.
+## @param rawPrefix Original active token text.
+## @returns Populated SuggestResult.
+func suggestPeers(query: str, peers: list<str>, selfPeer: str, recentPeer: str, withAt: bool, tokenStart: int, rawPrefix: str) -> SuggestResult {
+    res = SuggestResult()
+    res.kind = "peer"
+    res.tokenStart = tokenStart
+    res.prefix = rawPrefix
+    res.appendSpace = true
+
+    scores = list<int>()
+    qLo = query.toLower()
+    atPfx = ""
+    if withAt { atPfx = "@" }
+
+    for i in range(len(peers)) {
+        p = peers[i].trim()
+        if p == "" { continue }
+        if p == selfPeer && qLo == "" && len(peers) > 1 { continue }
+        sc = suggestMatchScore(p, qLo)
+        if sc <= 0 { continue }
+        hint = "peer"
+        if p == recentPeer && p != selfPeer {
+            sc += 45
+            hint = "recent"
+        }
+        if p == selfPeer {
+            sc -= 50
+            hint = "self"
+        }
+        suggestInsertSorted(res.candidates, res.hints, scores, atPfx + p, hint, sc)
+    }
+
+    allSc = suggestMatchScore("all", qLo)
+    if allSc > 0 {
+        if qLo == "" { allSc = 90 }
+        suggestInsertSorted(res.candidates, res.hints, scores, atPfx + "all", "broadcast", allSc)
+    }
+    return res
+}
+
+## Ranks interactive slash commands matching `rawPrefix` (such as `"/"` or `"/se"`).
+## @param rawPrefix Active slash token starting with `/`.
+## @returns Populated SuggestResult.
+func suggestSlashCommands(rawPrefix: str) -> SuggestResult {
+    res = SuggestResult()
+    res.kind = "cmd"
+    res.tokenStart = 0
+    res.prefix = rawPrefix
+    res.appendSpace = true
+
+    cmds = ["/send", "/clip", "/peers", "/to", "/code", "/doctor", "/clear", "/help", "/quit"]
+    descs = ["send file", "push clipboard", "list peers", "direct msg", "show code", "network check", "clear screen", "commands", "leave"]
+    q = rawPrefix.stripPrefix("/").toLower()
+    scores = list<int>()
+    for i in range(len(cmds)) {
+        name = cmds[i].stripPrefix("/")
+        sc = suggestMatchScore(name, q)
+        if sc > 0 {
+            suggestInsertSorted(res.candidates, res.hints, scores, cmds[i], descs[i], sc)
+        }
+    }
+    if len(res.candidates) > 0 {
+        top = res.candidates[0]
+        if top == "/peers" || top == "/code" || top == "/doctor" || top == "/clear" || top == "/help" || top == "/quit" {
+            res.appendSpace = false
+        }
+    }
+    return res
+}
+
+## Suggests local files and subdirectories for `/send <path>`.
+## @param tokenStart Start byte index of the path token.
+## @param rawPrefix Current partial path token.
+## @returns Populated SuggestResult.
+func suggestFilePath(tokenStart: int, rawPrefix: str) -> SuggestResult {
+    res = SuggestResult()
+    res.kind = "file"
+    res.tokenStart = tokenStart
+    res.prefix = rawPrefix
+    res.appendSpace = true
+
+    dirPrefix = ""
+    scanDir = "."
+    nameQuery = rawPrefix
+    lastSlash = -1
+    for i in range(len(rawPrefix)) {
+        if rawPrefix.byteAt(i) == 47 { lastSlash = i }
+    }
+    if lastSlash >= 0 {
+        dirPrefix = rawPrefix.readN(0, lastSlash + 1).toStr()
+        nameQuery = rawPrefix.readN(lastSlash + 1, len(rawPrefix) - lastSlash - 1).toStr()
+        if dirPrefix == "/" { scanDir = "/" }
+        else { scanDir = dirPrefix.readN(0, len(dirPrefix) - 1).toStr() }
+    }
+
+    if !file.exists(scanDir) || !file.isDir(scanDir) {
+        return res
+    }
+    entries = file.listDir(scanDir)
+    scores = list<int>()
+    showHidden = nameQuery.startsWith(".")
+    for i in range(len(entries)) {
+        ent = entries[i]
+        if ent == "" || ent == "." || ent == ".." { continue }
+        if !showHidden && ent.startsWith(".") { continue }
+        sc = suggestMatchScore(ent, nameQuery)
+        if sc <= 0 { continue }
+        fullFs = path.join(scanDir, ent)
+        isD = file.isDir(fullFs)
+        cand = dirPrefix + ent
+        hint = "file"
+        if isD {
+            cand = cand + "/"
+            hint = "dir"
+        }
+        suggestInsertSorted(res.candidates, res.hints, scores, cand, hint, sc)
+    }
+
+    # Cap to 8 entries for minimal latency and clean display
+    while len(res.candidates) > 8 {
+        res.candidates.pop()
+        res.hints.pop()
+    }
+    if len(res.candidates) > 0 && res.candidates[0].endsWith("/") {
+        res.appendSpace = false
+    }
+    return res
+}
+
+## Scans persistent terminal command history (newest first) for an inline prefix autosuggestion.
+## @param buf Current raw input buffer.
+## @returns SuggestResult with at most one history completion.
+func suggestHistory(buf: str) -> SuggestResult {
+    res = SuggestResult()
+    if len(buf) < 2 { return res }
+    hlen = term.historyLen()
+    if hlen <= 0 { return res }
+    i = hlen - 1
+    while i >= 0 {
+        h = term.historyGet(i)
+        if len(h) > len(buf) && h.startsWith(buf) {
+            res.kind = "history"
+            res.tokenStart = 0
+            res.prefix = buf
+            res.candidates.push(h)
+            res.hints.push("history")
+            res.appendSpace = false
+            return res
+        }
+        i -= 1
+    }
+    return res
+}
+
+## Analyzes the active interactive input buffer and returns context-aware completions.
+## Supports `@peer` mentions anywhere in the line, `/` slash commands, `/to <peer>`,
+## `/send <local-path>`, and command history autosuggestions.
+## @param buf Current edit buffer.
+## @param peers Live connected peer handles.
+## @param selfPeer Local peer handle.
+## @param recentPeer Most recently active peer handle.
+## @returns Ranked SuggestResult.
+func suggestAnalyze(buf: str, peers: list<str>, selfPeer: str, recentPeer: str) -> SuggestResult {
+    if buf == "" { return SuggestResult() }
+    tokStart = suggestTokenStart(buf)
+    tok = buf.readN(tokStart, len(buf) - tokStart).toStr()
+
+    # 1. `@` peer mention anywhere in the line (`@st`, `/send app.bin @st`, `/clip @st`, ...)
+    if tok.startsWith("@") {
+        q = tok.stripPrefix("@")
+        return suggestPeers(q, peers, selfPeer, recentPeer, true, tokStart, tok)
+    }
+
+    # 2. `/` slash command at the beginning of the line
+    if tokStart == 0 && tok.startsWith("/") {
+        return suggestSlashCommands(tok)
+    }
+
+    # 3. `/to <peer>` bare handle completion for the second token
+    if buf.startsWith("/to ") {
+        pre = buf.readN(0, tokStart).toStr().trim()
+        if pre == "/to" {
+            return suggestPeers(tok, peers, selfPeer, recentPeer, false, tokStart, tok)
+        }
+    }
+
+    # 4. `/send <path>` local file completion for the second token
+    if buf.startsWith("/send ") {
+        pre = buf.readN(0, tokStart).toStr().trim()
+        if pre == "/send" {
+            return suggestFilePath(tokStart, tok)
+        }
+    }
+
+    # 5. Inline fish-style history autosuggestion
+    return suggestHistory(buf)
+}
+
+## Applies candidate `selIdx` from `res` onto `buf`, replacing the active token.
+## @param buf Current edit buffer.
+## @param res Active SuggestResult.
+## @param selIdx Candidate index to apply.
+## @returns Updated edit buffer string.
+func suggestApply(buf: str, res: SuggestResult, selIdx: int) -> str {
+    if len(res.candidates) == 0 { return buf }
+    idx = selIdx % len(res.candidates)
+    if idx < 0 { idx = 0 }
+    cand = res.candidates[idx]
+    before = buf.readN(0, res.tokenStart).toStr()
+    out = before + cand
+    if res.appendSpace && !cand.endsWith("/") && !out.endsWith(" ") {
+        out = out + " "
+    }
+    return out
+}
+
+## Formats a concise dimmed inline ghost suffix and compact multi-match preview for the active prompt line.
+## Stays strictly single-line so `\r\x1b[2K` erases it cleanly with zero scrollback pollution.
+## @param res Active SuggestResult.
+## @param selIdx Active candidate index (`0` by default, incremented by Tab).
+## @returns ANSI-dimmed inline preview string (or `""` when no candidates match).
+func suggestFormatGhost(res: SuggestResult, selIdx: int) -> str {
+    n = len(res.candidates)
+    if n == 0 { return "" }
+    idx = selIdx % n
+    if idx < 0 { idx = 0 }
+    cand = res.candidates[idx]
+    pfx = res.prefix
+
+    ghost = ""
+    if cand.toLower().startsWith(pfx.toLower()) && len(cand) > len(pfx) {
+        ghost = cand.readN(len(pfx), len(cand) - len(pfx)).toStr()
+    } else if cand != pfx {
+        ghost = " -> " + cand
+    }
+
+    sb = StrBuf()
+    if ghost != "" {
+        sb.append(term.dim(ghost))
+    }
+
+    # Show compact hint or candidate strip only for explicit triggers (`@`, `/`, `/send`)
+    if res.kind == "cmd" || res.kind == "peer" || res.kind == "file" {
+        if n == 1 {
+            if idx < len(res.hints) && res.hints[idx] != "" {
+                sb.append(term.dim("  (" + res.hints[idx] + ")"))
+            }
+        } else {
+            shown = list<str>()
+            limit = n
+            if limit > 4 { limit = 4 }
+            for i in range(limit) {
+                lbl = res.candidates[i]
+                if i == idx { lbl = "*" + lbl }
+                shown.push(lbl)
+            }
+            more = ""
+            if n > limit { more = ", +" + str(n - limit) }
+            sb.append(term.dim("  [" + shown.join(", ") + more + "]"))
+        }
+    }
+    return sb.str()
+}

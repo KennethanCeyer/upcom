@@ -63,6 +63,23 @@ func protoSanitizePeerName(raw: str) -> str {
     return res
 }
 
+## Picks a default peer handle from `hostname`, falling back to `ip` when `hostname` is empty or generic (`localhost`, `unknown`).
+## @param hostname Local OS hostname.
+## @param ip Local IPv4 address fallback.
+## @returns Clean peer handle defaulting to hostname, IP, or `"peer"`.
+func protoDefaultPeerName(hostname: str, ip: str) -> str {
+    h = hostname.trim().toLower()
+    if h != "" && h != "localhost" && h != "localhost.localdomain" && h != "unknown" && h != "peer" {
+        cleanH = protoSanitizePeerName(h)
+        if cleanH != "peer" { return cleanH }
+    }
+    if ip.trim() != "" {
+        cleanIp = protoSanitizePeerName(ip)
+        if cleanIp != "peer" { return cleanIp }
+    }
+    return "peer"
+}
+
 ## Resolves a unique peer handle within a group, appending `-2`, `-3`, etc. on collision.
 ## @param requested Desired peer name.
 ## @param existing Active peer handles currently in the group.

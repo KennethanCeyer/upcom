@@ -2,11 +2,12 @@
 
 import os
 import io
+import net
 import term
 import signal
 import time
 import JoinCode, codeDecode from core.code
-import WireEnvelope from core.protocol
+import WireEnvelope, protoDefaultPeerName from core.protocol
 import GroupHub from session.hub
 import GroupClient from session.client
 import storeLoadSession, storeReadInbox, storeClearInbox from session.store
@@ -24,9 +25,9 @@ func cmdPrintHelp() -> nil {
 Usage:
   upcom host [--name N] [--port P] [--ip IP] [--pass S] [--web] [--web-port P] [--chat]
   upcom join <code> [--name N] [--pass S] [--timeout MS]
-  upcom send <peer|all> <message> [--code C] [--name N]
-  upcom file <peer|all> <path> [--code C] [--name N]
-  upcom clip <peer|all> [text] [--code C] [--name N]
+  upcom send [peer] <message> [--code C] [--name N]
+  upcom file [peer] <path> [--code C] [--name N]
+  upcom clip [peer] [text] [--code C] [--name N]
   upcom peers [--code C]
   upcom inbox [--wait MS] [--clear]
   upcom code [<code>]
@@ -41,7 +42,7 @@ Usage:
 ## @param args CLI arguments starting after `host`.
 ## @returns Process exit code.
 func cmdHost(args: list<str>) -> int {
-    name = os.hostname()
+    name = protoDefaultPeerName(os.hostname(), net.localIpv4())
     bindHost = "0.0.0.0"
     advIp = ""
     port = 0
@@ -128,7 +129,7 @@ func cmdJoin(args: list<str>) -> int {
         return 1
     }
     codeStr = args[0]
-    name = os.hostname()
+    name = protoDefaultPeerName(os.hostname(), net.localIpv4())
     passphrase = ""
     toMs = 2500
     i = 1
@@ -167,12 +168,12 @@ func cmdResolveCode(explicitCode: str) -> str {
     return rec.code
 }
 
-## Runs `upcom send <peer|all> <message>` as a fast one-shot encrypted dispatch.
+## Runs `upcom send [peer] <message>` as a fast one-shot encrypted dispatch (defaults target to `all`).
 ## @param args CLI arguments starting after `send`.
 ## @returns Process exit code.
 func cmdSend(args: list<str>) -> int {
     codeStr = ""
-    name = os.hostname()
+    name = protoDefaultPeerName(os.hostname(), net.localIpv4())
     passphrase = ""
     pos = list<str>()
     i = 0
@@ -184,14 +185,18 @@ func cmdSend(args: list<str>) -> int {
         else { pos.push(a) }
         i += 1
     }
-    if len(pos) < 2 {
-        print(uiErr("usage: upcom send <peer|all> <message> [--code C]"))
+    if len(pos) < 1 {
+        print(uiErr("usage: upcom send [peer] <message> [--code C]"))
         return 1
     }
-    target = pos[0].stripPrefix("@")
-    msgParts = list<str>()
-    for j in range(1, len(pos)) { msgParts.push(pos[j]) }
-    msg = msgParts.join(" ")
+    target = "all"
+    msg = pos[0]
+    if len(pos) >= 2 {
+        target = pos[0].stripPrefix("@")
+        msgParts = list<str>()
+        for j in range(1, len(pos)) { msgParts.push(pos[j]) }
+        msg = msgParts.join(" ")
+    }
 
     rc = cmdResolveCode(codeStr)
     if rc == "" {
@@ -214,12 +219,12 @@ func cmdSend(args: list<str>) -> int {
     return 0
 }
 
-## Runs `upcom file <peer|all> <path>` for binary-safe encrypted chunked transfer.
+## Runs `upcom file [peer] <path>` for binary-safe encrypted chunked transfer (defaults target to `all`).
 ## @param args CLI arguments starting after `file`.
 ## @returns Process exit code.
 func cmdFile(args: list<str>) -> int {
     codeStr = ""
-    name = os.hostname()
+    name = protoDefaultPeerName(os.hostname(), net.localIpv4())
     passphrase = ""
     pos = list<str>()
     i = 0
@@ -231,12 +236,16 @@ func cmdFile(args: list<str>) -> int {
         else { pos.push(a) }
         i += 1
     }
-    if len(pos) < 2 {
-        print(uiErr("usage: upcom file <peer|all> <path> [--code C]"))
+    if len(pos) < 1 {
+        print(uiErr("usage: upcom file [peer] <path> [--code C]"))
         return 1
     }
-    target = pos[0].stripPrefix("@")
-    fp = pos[1]
+    target = "all"
+    fp = pos[0]
+    if len(pos) >= 2 {
+        target = pos[0].stripPrefix("@")
+        fp = pos[1]
+    }
     rc = cmdResolveCode(codeStr)
     if rc == "" {
         print(uiErr("no active join code; pass --code <code>"))
@@ -263,7 +272,7 @@ func cmdFile(args: list<str>) -> int {
 ## @returns Process exit code.
 func cmdClip(args: list<str>) -> int {
     codeStr = ""
-    name = os.hostname()
+    name = protoDefaultPeerName(os.hostname(), net.localIpv4())
     passphrase = ""
     pos = list<str>()
     i = 0

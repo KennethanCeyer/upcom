@@ -12,6 +12,11 @@ test "peer name sanitization unique disambiguation and envelope roundtrip" {
     assertEq(protoSanitizePeerName("!!!"), "peer")
     assertEq(len(protoSanitizePeerName("abcdefghijklmnopqrstuvwxyz0123456789")), 24)
 
+    assertEq(protoDefaultPeerName("studio-mac", "192.168.0.10"), "studio-mac")
+    assertEq(protoDefaultPeerName("localhost", "192.168.0.22"), "192-168-0-22")
+    assertEq(protoDefaultPeerName("", "10.0.0.5"), "10-0-0-5")
+    assertEq(protoDefaultPeerName("", ""), "peer")
+
     existing = ["studio", "agent", "agent-2"]
     assertEq(protoUniquePeerName("laptop", existing), "laptop")
     assertEq(protoUniquePeerName("agent", existing), "agent-3")

@@ -282,6 +282,8 @@ test "interactive shell commands and top-level CLI dispatch" {
     assertEq(cmdDispatch(["unknown-cmd"]), 1)
     assertEq(cmdDispatch(["join"]), 1)
     assertEq(cmdDispatch(["join", "BAD-CODE", "--name", "x", "--pass", "p", "--timeout", "100"]), 1)
+    assertEq(cmdDispatch(["send"]), 1)
+    assertEq(cmdDispatch(["file"]), 1)
     assertEq(cmdDispatch(["send", "onlyone"]), 1)
     assertEq(cmdDispatch(["file", "onlyone"]), 1)
     assertEq(cmdDispatch(["code", "BAD"]), 1)
