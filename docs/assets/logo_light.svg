@@ -1,17 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 654 150" width="654" height="150" role="img" aria-label="upcom logo">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 100" width="380" height="100" role="img" aria-label="upcom logo">
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;700&amp;display=swap');
-    .m { font-family: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; font-weight: 500; white-space: pre; }
+    .b { font-family: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; font-weight: 500; fill: #71717a; white-space: pre; }
+    .a { font-family: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; font-weight: 700; fill: #09090b; white-space: pre; }
+    .w { font-family: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 34px; font-weight: 700; letter-spacing: -0.6px; fill: #09090b; }
   </style>
-  <rect width="654" height="150" fill="#ffffff"/>
-  <text x="30" y="79.875" class="m" fill="#6e6e6e" xml:space="preserve">    ▄▄▄                                                           </text>
-  <text x="30" y="94.500" class="m" fill="#6e6e6e" xml:space="preserve">  ▄████▄▄▄▄▄▄▄                                                    </text>
-  <text x="30" y="109.125" class="m" fill="#6e6e6e" xml:space="preserve"> ▀████████████                                                    </text>
-  <text x="30" y="123.750" class="m" fill="#6e6e6e" xml:space="preserve">   ▀███                                                           </text>
-  <text x="30" y="36.000" class="m" fill="#0a0a0a" xml:space="preserve">          ▄▄                                                      </text>
-  <text x="30" y="50.625" class="m" fill="#0a0a0a" xml:space="preserve">  ▄▄▄▄▄▄▄▄███        ▄▄   ▄▄  ▄▄▄▄▄▄    ▄▄▄▄▄    ▄▄▄▄▄   ▄▄▄   ▄▄▄</text>
-  <text x="30" y="65.250" class="m" fill="#0a0a0a" xml:space="preserve">  ███████████▀       ██   ██  ██▀▀▀██  ██▀▀▀██  ██▀▀▀██  ████▄████</text>
-  <text x="30" y="79.875" class="m" fill="#0a0a0a" xml:space="preserve">          ██▀        ██   ██  ██▄▄▄██  ██       ██   ██  ██ ▀█▀ ██</text>
-  <text x="30" y="94.500" class="m" fill="#0a0a0a" xml:space="preserve">                     ██   ██  ██▀▀▀▀   ██   ▄▄  ██   ██  ██     ██</text>
-  <text x="30" y="109.125" class="m" fill="#0a0a0a" xml:space="preserve">                     ▀█████▀  ██       ▀█████▀  ▀█████▀  ██     ██</text>
+  <rect x="1" y="1" width="378" height="98" rx="18" ry="18" fill="#ffffff" stroke="#e4e4e7" stroke-width="1.5"/>
+  <g id="lockup" transform="translate(6, 0)">
+    <text x="56" y="40.0" class="b" xml:space="preserve">╭───╮     ╭───╮</text>
+    <text x="56" y="40.0" class="a" xml:space="preserve">      ──▸      </text>
+    <text x="56" y="55.2" class="b" xml:space="preserve">│   │     │   │</text>
+    <text x="56" y="55.2" class="a" xml:space="preserve">  &gt;         &lt;  </text>
+    <text x="56" y="70.4" class="b" xml:space="preserve">╰───╯     ╰───╯</text>
+    <text x="56" y="70.4" class="a" xml:space="preserve">      ◂──      </text>
+    <text x="218" y="61.0" class="w">upcom</text>
+  </g>
 </svg>
