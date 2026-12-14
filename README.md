@@ -18,8 +18,8 @@
 
 Every participant in the group gets a distinct peer handle so you or an AI agent can address one machine (`@studio-mac`) or broadcast to everyone (`all`).
 
-![upcom quick start demo](./docs/assets/demo_dark.svg#gh-dark-mode-only)
-![upcom quick start demo](./docs/assets/demo_light.svg#gh-light-mode-only)
+![upcom host and client split-view demo](./docs/assets/demo_dark.svg#gh-dark-mode-only)
+![upcom host and client split-view demo](./docs/assets/demo_light.svg#gh-light-mode-only)
 
 ## Quick Start
 
@@ -78,12 +78,12 @@ upcom peers
 upcom inbox
 ```
 
-## Interactive Chat, Files, and Clipboard
+## Multi-Peer Group Chat, Files, and Clipboard
 
-Inside the interactive shell (`upcom join <CODE>` or `upcom host --chat`), type plain text to message the group, `@handle` to target one peer, `/send` for binary-safe file transfer verified with [SHA-256](https://en.wikipedia.org/wiki/SHA-2), or `/clip` to push text straight into the remote clipboard.
+Inside the interactive shell (`upcom join <CODE>` or `upcom host --chat`), any number of devices can join the same room with distinct handles. Type plain text to broadcast to everyone, `@handle` to address one peer directly, `/send` for binary-safe file transfer verified with [SHA-256](https://en.wikipedia.org/wiki/SHA-2), or `/clip` to push text straight into a remote clipboard.
 
-![upcom interactive chat demo](./docs/assets/demo_chat_dark.svg#gh-dark-mode-only)
-![upcom interactive chat demo](./docs/assets/demo_chat_light.svg#gh-light-mode-only)
+![upcom 3-peer compound split-view demo](./docs/assets/demo_chat_dark.svg#gh-dark-mode-only)
+![upcom 3-peer compound split-view demo](./docs/assets/demo_chat_light.svg#gh-light-mode-only)
 
 Received files are saved to `~/.upcom/received/`. Received clipboard items are written directly to the local clipboard (`pbcopy` on macOS, `clip.exe` on Windows and WSL, `wl-copy` or `xclip`/`xsel` on Linux, and [ANSI OSC 52](https://en.wikipedia.org/wiki/ANSI_escape_code) over SSH).
 
@@ -95,8 +95,8 @@ Received files are saved to `~/.upcom/received/`. Received clipboard items are w
 upcom plug
 ```
 
-![upcom MCP and agent plug demo](./docs/assets/demo_agent_dark.svg#gh-dark-mode-only)
-![upcom MCP and agent plug demo](./docs/assets/demo_agent_light.svg#gh-light-mode-only)
+![upcom multi-agent MCP split-view demo](./docs/assets/demo_agent_dark.svg#gh-dark-mode-only)
+![upcom multi-agent MCP split-view demo](./docs/assets/demo_agent_light.svg#gh-light-mode-only)
 
 Once attached, an agent on Computer A can start a group (`upcom_host`) and wait reactively on [epoll](https://en.wikipedia.org/wiki/Epoll) (`upcom_wait`) while an agent on Computer B joins (`upcom_join`), exchanges messages (`upcom_send`), and transfers artifacts (`upcom_send_file`). Existing entries in your agent configuration files are preserved untouched. Run `upcom unplug` to detach at any time.
 
