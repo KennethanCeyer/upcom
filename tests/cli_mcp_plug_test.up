@@ -234,7 +234,6 @@ test "mcp JSON-RPC 2.0 server lifecycle host join send wait file clipboard docto
     mcpDispatchTool(cliState, "upcom_inbox", inArgs)
     mcpDispatchTool(cliState, "upcom_leave", json.object())
     assertEq(cliState.mode, "idle")
-    mcpDispatchTool(cliState, "upcom_inbox", inArgs)
 
     # Exercise mcpServeStdio cleanly under /dev/null EOF and idle/error branches
     assertEq(mcpServeStdio(), 0)
@@ -265,6 +264,7 @@ test "mcp JSON-RPC 2.0 server lifecycle host join send wait file clipboard docto
     stopFreed = true
     atomic.free(stopA)
     atomic.free(readyA)
+    mcpDispatchTool(cliState, "upcom_inbox", inArgs)
     assertTrue(file.readAll(path.join(base, "host_got.txt")).contains("please run lint"))
     assertTrue(file.readAll(path.join(base, "host_peers.txt")).contains("agent-b"))
 
@@ -377,6 +377,7 @@ test "interactive shell commands and top-level CLI dispatch" {
     }
     fHub = up bgCliHub(stopA, readyA, base)
     while atomic.load(readyA) == 0 { time.sleepMs(5) }
+    assertEq(atomic.load(readyA), 1)
     liveCode = file.readAll(path.join(base, "cli_code.txt")).trim()
 
     cli = GroupClient()
@@ -422,8 +423,6 @@ test "interactive shell commands and top-level CLI dispatch" {
     assertEq(cmdDispatch(["file", "sh-host", path.join(base, "no_such_file_upcom.bin"), "--code", liveCode]), 1)
     assertEq(cmdDispatch(["clip", "sh-host", "one-shot-clip", "--code", liveCode, "--name", "cli-three", "--pass", ""]), 0)
     assertEq(cmdDispatch(["peers", "--code", liveCode, "--pass", ""]), 0)
-    assertEq(cmdDispatch(["inbox"]), 0)
-    assertEq(cmdDispatch(["inbox", "--clear"]), 0)
 
     # Error paths against unreachable host
     badHostCode = codeEncode("127.0.0.1", 1, "0123456789abcdef0123", false, false, false)
@@ -431,14 +430,16 @@ test "interactive shell commands and top-level CLI dispatch" {
     assertEq(cmdDispatch(["file", "all", tf, "--code", badHostCode]), 1)
     assertEq(cmdDispatch(["clip", "all", "x", "--code", badHostCode]), 1)
     assertEq(cmdDispatch(["peers", "--code", badHostCode]), 1)
-    file.remove(clipF)
-    assertEq(cmdDispatch(["clip", "all"]), 1)
 
     atomic.store(stopA, 1)
     assertEq(down fHub, 1)
     hubStopFreed = true
     atomic.free(stopA)
     atomic.free(readyA)
+    assertEq(cmdDispatch(["inbox"]), 0)
+    assertEq(cmdDispatch(["inbox", "--clear"]), 0)
+    file.remove(clipF)
+    assertEq(cmdDispatch(["clip", "all"]), 1)
     file.remove(tf)
 }
 

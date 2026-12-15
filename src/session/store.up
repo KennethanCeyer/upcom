@@ -113,19 +113,17 @@ func storeLoadSession() -> SessionRecord {
 ## Clears the active session metadata file.
 func storeClearSession() -> nil {
     fp = storeSessionFile()
-    if file.exists(fp) { file.remove(fp) }
+    if file.exists(fp) { file.writeAll(fp, "") }
 }
 
 ## Appends a received WireEnvelope as one JSON line in `~/.upcom/inbox.jsonl`.
 ## @param env Received envelope to record.
 func storeAppendInbox(env: WireEnvelope) -> nil {
     fp = storeInboxFile()
-    prev = ""
-    if file.exists(fp) {
-        prev = file.readAll(fp)
-    }
     line = protoEnvelopeToJson(env) + "\n"
-    file.writeAll(fp, prev + line)
+    fh = file.open(fp, "a")
+    _ = fh.write(line)
+    fh.close()
 }
 
 ## Reads all buffered WireEnvelopes from `~/.upcom/inbox.jsonl`.
@@ -150,5 +148,5 @@ func storeReadInbox() -> List<WireEnvelope> {
 ## Clears `~/.upcom/inbox.jsonl`.
 func storeClearInbox() -> nil {
     fp = storeInboxFile()
-    if file.exists(fp) { file.remove(fp) }
+    if file.exists(fp) { file.writeAll(fp, "") }
 }
