@@ -31,7 +31,7 @@ const FEATURES = [
     {
         icon: "ri-lock-2-line",
         title: "ChaCha20 + HMAC-SHA256 AEAD",
-        text: "Crockford Base32 join codes pack IPv4, port, flags, an 80-bit CSPRNG secret, and CRC-8. Separate directional session keys and monotonic counters block replay."
+        text: "Crockford Base32 join codes pack IPv4 (v1) or IPv6 (v2), port, flags, an 80-bit CSPRNG secret, and CRC-8. Separate directional session keys and monotonic counters block replay."
     },
     {
         icon: "ri-file-shield-2-line",
@@ -50,8 +50,8 @@ const FEATURES = [
     },
     {
         icon: "ri-route-line",
-        title: "Direct P2P, VPN & SSH Ready",
-        text: "No accounts, cloud relays, or TLS cert stores. Connect over LAN Wi-Fi, pass a Tailscale or WireGuard IPv4 with --ip, or forward one port over SSH."
+        title: "Dual-Stack IPv6/IPv4, VPN & SSH",
+        text: "No accounts, cloud relays, or TLS cert stores. Hosts bind dual-stack [::] sockets accepting both IPv4 and IPv6 peers, or pass a Tailscale/WireGuard IP with --ip or --ipv6."
     }
 ]
 

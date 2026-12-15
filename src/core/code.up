@@ -1,4 +1,4 @@
-##! Zero-server join code codec encoding IPv4 endpoint, port, flags, 80-bit CSPRNG room secret, and CRC-8 checksum in Crockford Base32.
+##! Zero-server join code codec encoding IPv4 (v1) or IPv6 (v2) endpoint, port, flags, 80-bit CSPRNG room secret, and CRC-8 checksum in Crockford Base32.
 
 import crypto
 
@@ -189,8 +189,213 @@ func codeB32Decode(text: str) -> List<int> {
     return out
 }
 
-## Encodes an IPv4 host, port, flags, and 10-byte (80-bit) secret hex into a zero-server join code.
-## @param host Dotted IPv4 address.
+## Returns true if `host` looks like an IPv6 address (contains `:`).
+## @param host Host string (with or without surrounding `[...]`).
+## @returns True if IPv6 literal.
+func codeIsIpv6(host: str) -> bool {
+    return host.trim().contains(":")
+}
+
+## Formats `host` and `port` as `host:port` (IPv4) or `[host]:port` (IPv6).
+## @param host IPv4 or IPv6 host string.
+## @param port TCP/UDP port number.
+## @returns Formatted host:port string.
+func codeFormatHostPort(host: str, port: int) -> str {
+    h = host.trim()
+    if h.startsWith("[") && h.endsWith("]") {
+        return h + ":" + str(port)
+    }
+    if h.contains(":") {
+        return "[" + h + "]:" + str(port)
+    }
+    return h + ":" + str(port)
+}
+
+## Parses a single 1..4 hex-digit IPv6 hextet into 0..65535, or -1 if invalid.
+func codeParseHextet(s: str) -> int {
+    t = s.trim()
+    if len(t) == 0 || len(t) > 4 { return -1 }
+    val = 0
+    for i in range(len(t)) {
+        n = codeHexNibble(t.byteAt(i))
+        if n < 0 { return -1 }
+        val = (val << 4) | n
+    }
+    return val
+}
+
+## Parses an IPv6 address (full, `::` compressed, bracketed `[...]`, optional `%zone`, or IPv4-embedded `::ffff:a.b.c.d`) into 16 integer bytes (0..255), or empty list if invalid.
+## @param ip IPv6 literal string.
+## @returns 16 bytes `[b0..b15]` or empty list on parse error.
+func codeParseIpv6(ip: str) -> List<int> {
+    s = ip.trim()
+    if s.startsWith("[") && s.endsWith("]") && len(s) >= 2 {
+        s = s.slice(1, len(s) - 1).trim()
+    }
+    pct = s.indexOf("%")
+    if pct >= 0 {
+        s = s.slice(0, pct)
+    }
+    if s == "" || !s.contains(":") { return List<int>() }
+
+    # Reject triple colons or multiple `::`
+    if s.contains(":::") { return List<int>() }
+    dd = s.indexOf("::")
+    if dd >= 0 {
+        restAfter = s.slice(dd + 2, len(s))
+        if restAfter.contains("::") { return List<int>() }
+    }
+
+    leftStr = s
+    rightStr = ""
+    hasCompress = dd >= 0
+    if hasCompress {
+        leftStr = s.slice(0, dd)
+        rightStr = s.slice(dd + 2, len(s))
+    }
+
+    leftGroups = List<int>()
+    rightGroups = List<int>()
+
+    # Parse left side (may contain embedded IPv4 only if !hasCompress)
+    if leftStr != "" {
+        lparts = leftStr.split(":")
+        for i in range(len(lparts)) {
+            p = lparts[i]
+            if p == "" { return List<int>() }
+            if !hasCompress && i == len(lparts) - 1 && p.contains(".") {
+                v4 = codeParseIpv4(p)
+                if len(v4) != 4 { return List<int>() }
+                leftGroups.push((v4[0] << 8) | v4[1])
+                leftGroups.push((v4[2] << 8) | v4[3])
+            } else {
+                v = codeParseHextet(p)
+                if v < 0 { return List<int>() }
+                leftGroups.push(v)
+            }
+        }
+    }
+
+    if hasCompress && rightStr != "" {
+        rparts = rightStr.split(":")
+        for i in range(len(rparts)) {
+            p = rparts[i]
+            if p == "" { return List<int>() }
+            if i == len(rparts) - 1 && p.contains(".") {
+                v4 = codeParseIpv4(p)
+                if len(v4) != 4 { return List<int>() }
+                rightGroups.push((v4[0] << 8) | v4[1])
+                rightGroups.push((v4[2] << 8) | v4[3])
+            } else {
+                v = codeParseHextet(p)
+                if v < 0 { return List<int>() }
+                rightGroups.push(v)
+            }
+        }
+    }
+
+    groups = List<int>()
+    if hasCompress {
+        missing = 8 - len(leftGroups) - len(rightGroups)
+        if missing < 1 { return List<int>() }
+        for i in range(len(leftGroups)) { groups.push(leftGroups[i]) }
+        for i in range(missing) { groups.push(0) }
+        for i in range(len(rightGroups)) { groups.push(rightGroups[i]) }
+    } else {
+        if len(leftGroups) != 8 { return List<int>() }
+        groups = leftGroups
+    }
+
+    out = List<int>()
+    for i in range(8) {
+        g = groups[i]
+        out.push((g >> 8) & 255)
+        out.push(g & 255)
+    }
+    return out
+}
+
+## Formats a 16-bit integer (0..65535) as minimal lowercase hex without leading zeros.
+func codeHex16Min(v: int) -> str {
+    hex = "0123456789abcdef"
+    if v == 0 { return "0" }
+    sb = StrBuf()
+    started = false
+    for shift in [12, 8, 4, 0] {
+        nib = (v >> shift) & 15
+        if nib != 0 || started {
+            started = true
+            sb.appendByte(byte(hex.byteAt(nib)))
+        }
+    }
+    return sb.str()
+}
+
+## Formats 16 raw IPv6 bytes into canonical RFC 5952 compressed lowercase IPv6 text (or IPv4-mapped `::ffff:a.b.c.d`).
+## @param data 16 bytes `[b0..b15]`.
+## @returns Canonical IPv6 string.
+func codeFormatIpv6(data: List<int>) -> str {
+    if len(data) != 16 { return "" }
+    # Check IPv4-mapped IPv6 ::ffff:a.b.c.d
+    isV4Mapped = true
+    for i in range(10) {
+        if data[i] != 0 { isV4Mapped = false }
+    }
+    if isV4Mapped && data[10] == 255 && data[11] == 255 {
+        return "::ffff:" + str(data[12]) + "." + str(data[13]) + "." + str(data[14]) + "." + str(data[15])
+    }
+
+    groups = List<int>()
+    for i in range(8) {
+        groups.push(((data[i * 2] & 255) << 8) | (data[i * 2 + 1] & 255))
+    }
+
+    # Find longest run of >= 2 consecutive zero hextets (RFC 5952)
+    bestStart = -1
+    bestLen = 0
+    curStart = -1
+    curLen = 0
+    for i in range(8) {
+        if groups[i] == 0 {
+            if curStart < 0 {
+                curStart = i
+                curLen = 1
+            } else {
+                curLen += 1
+            }
+            if curLen > bestLen {
+                bestStart = curStart
+                bestLen = curLen
+            }
+        } else {
+            curStart = -1
+            curLen = 0
+        }
+    }
+    if bestLen < 2 {
+        bestStart = -1
+        bestLen = 0
+    }
+
+    sb = StrBuf()
+    i = 0
+    while i < 8 {
+        if i == bestStart {
+            sb.append("::")
+            i += bestLen
+            continue
+        }
+        if i > 0 && i != bestStart + bestLen {
+            sb.append(":")
+        }
+        sb.append(codeHex16Min(groups[i]))
+        i += 1
+    }
+    return sb.str()
+}
+
+## Encodes an IPv4 (v1) or IPv6 (v2) host, port, flags, and 10-byte (80-bit) secret hex into a zero-server join code.
+## @param host Dotted IPv4 or IPv6 address.
 ## @param port TCP port in range 1..65535.
 ## @param secretHex 20-char hex string (80-bit CSPRNG secret); generated automatically if empty.
 ## @param webEnabled True when mobile Web UI bridge is active.
@@ -198,8 +403,6 @@ func codeB32Decode(text: str) -> List<int> {
 ## @param hasPassphrase True when an additional passphrase is required.
 ## @returns Hyphenated Crockford Base32 join code, or empty string on invalid arguments.
 func codeEncode(host: str, port: int, secretHex: str, webEnabled: bool, wanHint: bool, hasPassphrase: bool) -> str {
-    octets = codeParseIpv4(host)
-    if len(octets) != 4 { return "" }
     if port <= 0 || port > 65535 { return "" }
 
     sec = secretHex
@@ -209,35 +412,56 @@ func codeEncode(host: str, port: int, secretHex: str, webEnabled: bool, wanHint:
     secBytes = codeHexToBytes(sec)
     if len(secBytes) != 10 { return "" }
 
-    ipMode = 3
-    if octets[0] == 127 && octets[1] == 0 && octets[2] == 0 && octets[3] == 1 {
-        ipMode = 0
-    } else if octets[0] == 192 && octets[1] == 168 {
-        ipMode = 1
-    } else if octets[0] == 10 {
-        ipMode = 2
-    }
-
     flags = 0
     if webEnabled { flags = flags | 1 }
     if wanHint { flags = flags | 2 }
     if hasPassphrase { flags = flags | 4 }
 
-    hdr = ((1 & 7) << 5) | ((ipMode & 3) << 3) | (flags & 7)
     raw = List<int>()
-    raw.push(hdr)
-    if ipMode == 1 {
-        raw.push(octets[2])
-        raw.push(octets[3])
-    } else if ipMode == 2 {
-        raw.push(octets[1])
-        raw.push(octets[2])
-        raw.push(octets[3])
-    } else if ipMode == 3 {
-        raw.push(octets[0])
-        raw.push(octets[1])
-        raw.push(octets[2])
-        raw.push(octets[3])
+    if codeIsIpv6(host) {
+        v6 = codeParseIpv6(host)
+        if len(v6) != 16 { return "" }
+        isLoopback = true
+        for i in range(15) {
+            if v6[i] != 0 { isLoopback = false }
+        }
+        if v6[15] != 1 { isLoopback = false }
+
+        ipMode = 3
+        if isLoopback { ipMode = 0 }
+        hdr = ((2 & 7) << 5) | ((ipMode & 3) << 3) | (flags & 7)
+        raw.push(hdr)
+        if ipMode == 3 {
+            for i in range(16) { raw.push(v6[i]) }
+        }
+    } else {
+        octets = codeParseIpv4(host)
+        if len(octets) != 4 { return "" }
+
+        ipMode = 3
+        if octets[0] == 127 && octets[1] == 0 && octets[2] == 0 && octets[3] == 1 {
+            ipMode = 0
+        } else if octets[0] == 192 && octets[1] == 168 {
+            ipMode = 1
+        } else if octets[0] == 10 {
+            ipMode = 2
+        }
+
+        hdr = ((1 & 7) << 5) | ((ipMode & 3) << 3) | (flags & 7)
+        raw.push(hdr)
+        if ipMode == 1 {
+            raw.push(octets[2])
+            raw.push(octets[3])
+        } else if ipMode == 2 {
+            raw.push(octets[1])
+            raw.push(octets[2])
+            raw.push(octets[3])
+        } else if ipMode == 3 {
+            raw.push(octets[0])
+            raw.push(octets[1])
+            raw.push(octets[2])
+            raw.push(octets[3])
+        }
     }
 
     raw.push((port >> 8) & 255)
@@ -249,7 +473,7 @@ func codeEncode(host: str, port: int, secretHex: str, webEnabled: bool, wanHint:
     return codeB32EncodeGrouped(raw)
 }
 
-## Decodes and validates a join code into a JoinCode structure.
+## Decodes and validates a v1 (IPv4) or v2 (IPv6) join code into a JoinCode structure.
 ## @param codeStr User-entered join code (case-insensitive, spaces/hyphens ignored).
 ## @returns Decoded JoinCode with `valid=true` or descriptive `err`.
 func codeDecode(codeStr: str) -> JoinCode {
@@ -266,7 +490,7 @@ func codeDecode(codeStr: str) -> JoinCode {
     }
     hdr = raw[0]
     ver = (hdr >> 5) & 7
-    if ver != 1 {
+    if ver != 1 && ver != 2 {
         jc.err = "unsupported join code version"
         return jc
     }
@@ -274,9 +498,19 @@ func codeDecode(codeStr: str) -> JoinCode {
     flags = hdr & 7
 
     ipLen = 4
-    if ipMode == 0 { ipLen = 0 }
-    else if ipMode == 1 { ipLen = 2 }
-    else if ipMode == 2 { ipLen = 3 }
+    if ver == 1 {
+        if ipMode == 0 { ipLen = 0 }
+        else if ipMode == 1 { ipLen = 2 }
+        else if ipMode == 2 { ipLen = 3 }
+        else { ipLen = 4 }
+    } else {
+        if ipMode == 0 { ipLen = 0 }
+        else if ipMode == 3 { ipLen = 16 }
+        else {
+            jc.err = "unsupported ipv6 join code mode"
+            return jc
+        }
+    }
 
     expectedLen = 1 + ipLen + 2 + 10 + 1
     if len(raw) != expectedLen {
@@ -296,12 +530,24 @@ func codeDecode(codeStr: str) -> JoinCode {
     }
 
     host = "127.0.0.1"
-    if ipMode == 1 {
-        host = "192.168." + str(raw[1]) + "." + str(raw[2])
-    } else if ipMode == 2 {
-        host = "10." + str(raw[1]) + "." + str(raw[2]) + "." + str(raw[3])
-    } else if ipMode == 3 {
-        host = str(raw[1]) + "." + str(raw[2]) + "." + str(raw[3]) + "." + str(raw[4])
+    if ver == 1 {
+        if ipMode == 1 {
+            host = "192.168." + str(raw[1]) + "." + str(raw[2])
+        } else if ipMode == 2 {
+            host = "10." + str(raw[1]) + "." + str(raw[2]) + "." + str(raw[3])
+        } else if ipMode == 3 {
+            host = str(raw[1]) + "." + str(raw[2]) + "." + str(raw[3]) + "." + str(raw[4])
+        }
+    } else {
+        if ipMode == 0 {
+            host = "::1"
+        } else {
+            v6Bytes = List<int>()
+            for i in range(16) {
+                v6Bytes.push(raw[1 + i])
+            }
+            host = codeFormatIpv6(v6Bytes)
+        }
     }
 
     portOff = 1 + ipLen

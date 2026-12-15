@@ -7,11 +7,12 @@ import time
 import crypto
 import file
 import path
-import codeEncode from core.code
+import codeEncode, codeIsIpv6 from core.code
 import E2eeSession, RateLimiter, e2eeDeriveRoomKey from core.crypto_e2ee
 import WireEnvelope, protoSanitizePeerName, protoOpenEnvelope, protoSealEnvelope, protoEncodeFastEnvelope, protoDecodeFastEnvelope, protoMakePeers, protoMakeMsg, protoMakeClip, protoMakePresence, protoFormatPresenceSnapshot, protoEnvelopeFromJson from core.protocol
 import PeerChannel, peerAcceptAuth, peerAcceptIpcAuth from transport.tcp_peer
 import ipcSupported, ipcSocketPath, ipcListen, ipcUnlink from transport.ipc_peer
+import net6Supported, net6ListenTcp, net6LocalPort, net6UdpBind, net6UdpSendTo, net6UdpRecvFrom, net6LocalIpv6 from transport.net6
 import udpHandleProbePacket from transport.udp_probe
 import FileTransferState, fileBeginReceive, fileAcceptChunk, filePrepareEnvelopes from transfer.files
 import clipWrite from platform.clipboard
@@ -60,8 +61,10 @@ class GroupHub {
     localOnly: bool
     ipcPath: str
     tcpListenFd: int
+    tcpIsV6: bool
     ipcListenFd: int
     udpFd: int
+    udpIsV6: bool
     webListenFd: int
     loopId: int
     limiter: RateLimiter
@@ -101,8 +104,10 @@ class GroupHub {
         this.localOnly = false
         this.ipcPath = ""
         this.tcpListenFd = -1
+        this.tcpIsV6 = false
         this.ipcListenFd = -1
         this.udpFd = -1
+        this.udpIsV6 = false
         this.webListenFd = -1
         this.loopId = 0
         this.limiter = RateLimiter(5, 2000)
@@ -190,39 +195,101 @@ class GroupHub {
             this.advertisedHost = "127.0.0.1"
             this.joinCode = codeEncode("127.0.0.1", 1, this.secretHex, false, false, this.passphrase != "")
         } else {
-            lfd = net.listenReuse(this.bindHost, this.port, 128)
+            lfd = -1
+            this.tcpIsV6 = false
+            this.udpIsV6 = false
+            bh = this.bindHost.trim()
+            wantDualStack = (bh == "" || bh == "0.0.0.0" || bh == "::")
+            if codeIsIpv6(bh) {
+                lfd = net6ListenTcp(bh, this.port, 128, bh == "::")
+                if lfd >= 0 { this.tcpIsV6 = true }
+            } else if wantDualStack && net6Supported() {
+                # Dual-stack [::] with IPV6_V6ONLY=0 accepts BOTH IPv4 and IPv6 peers on one socket
+                lfd = net6ListenTcp("::", this.port, 128, true)
+                if lfd >= 0 {
+                    this.tcpIsV6 = true
+                } else {
+                    lfd = net.listenReuse("0.0.0.0", this.port, 128)
+                }
+            } else {
+                lfd = net.listenReuse(bh, this.port, 128)
+            }
             if lfd < 0 {
                 this.stop()
                 return false
             }
             this.tcpListenFd = lfd
-            this.port = net.port(lfd)
+            if this.tcpIsV6 {
+                this.port = net6LocalPort(lfd)
+            } else {
+                this.port = net.port(lfd)
+            }
 
             # Bind UDP reachability probe on same port if available, otherwise ephemeral
-            ufd = net.udpBind(this.bindHost, this.port)
-            if ufd < 0 {
-                ufd = net.udpBind(this.bindHost, 0)
-            }
-            if ufd >= 0 {
-                net.setNonBlocking(ufd, true)
-                this.udpFd = ufd
-                this.udpPort = net.port(ufd)
-            }
-
-            if this.webEnabled {
-                wfd = net.listenReuse(this.bindHost, this.webPort, 64)
-                if wfd >= 0 {
-                    this.webListenFd = wfd
-                    this.webPort = net.port(wfd)
-                } else {
-                    this.webEnabled = false
+            ufd = -1
+            if this.tcpIsV6 {
+                udpBindAddr = bh
+                if wantDualStack { udpBindAddr = "::" }
+                ufd = net6UdpBind(udpBindAddr, this.port, wantDualStack)
+                if ufd < 0 {
+                    ufd = net6UdpBind(udpBindAddr, 0, wantDualStack)
+                }
+                if ufd >= 0 {
+                    net.setNonBlocking(ufd, true)
+                    this.udpFd = ufd
+                    this.udpIsV6 = true
+                    this.udpPort = net6LocalPort(ufd)
+                }
+            } else {
+                ufd = net.udpBind(bh, this.port)
+                if ufd < 0 {
+                    ufd = net.udpBind(bh, 0)
+                }
+                if ufd >= 0 {
+                    net.setNonBlocking(ufd, true)
+                    this.udpFd = ufd
+                    this.udpPort = net.port(ufd)
                 }
             }
 
-            adv = this.advertisedHost
-            if adv == "" { adv = net.localIpv4() }
-            if this.bindHost == "127.0.0.1" && this.advertisedHost == "" {
-                adv = "127.0.0.1"
+            if this.webEnabled {
+                wfd = -1
+                if this.tcpIsV6 {
+                    webBindAddr = bh
+                    if wantDualStack { webBindAddr = "::" }
+                    wfd = net6ListenTcp(webBindAddr, this.webPort, 64, wantDualStack)
+                    if wfd >= 0 {
+                        this.webListenFd = wfd
+                        this.webPort = net6LocalPort(wfd)
+                    } else {
+                        this.webEnabled = false
+                    }
+                } else {
+                    wfd = net.listenReuse(bh, this.webPort, 64)
+                    if wfd >= 0 {
+                        this.webListenFd = wfd
+                        this.webPort = net.port(wfd)
+                    } else {
+                        this.webEnabled = false
+                    }
+                }
+            }
+
+            adv = this.advertisedHost.trim()
+            if adv == "" {
+                if bh == "::1" {
+                    adv = "::1"
+                } else if bh == "::" {
+                    v6 = net6LocalIpv6()
+                    if v6 != "" { adv = v6 }
+                    else { adv = net.localIpv4() }
+                } else if codeIsIpv6(bh) {
+                    adv = bh
+                } else if bh == "127.0.0.1" {
+                    adv = "127.0.0.1"
+                } else {
+                    adv = net.localIpv4()
+                }
             }
             this.advertisedHost = adv
             this.joinCode = codeEncode(adv, this.port, this.secretHex, this.webEnabled, false, this.passphrase != "")
@@ -400,7 +467,7 @@ class GroupHub {
         if clean == this.hostName { return false }
         this.bannedPeers[clean] = 1
         this.webState.bannedPeers[clean] = 1
-        if raw.contains(".") {
+        if raw.contains(".") || raw.contains(":") {
             this.bannedIps[raw] = 1
         }
         i = 0
@@ -408,7 +475,7 @@ class GroupHub {
         while i < len(this.peers) {
             p = this.peers[i]
             if p.name == clean || p.remoteHost == raw {
-                if p.remoteHost != "" && p.remoteHost != "127.0.0.1" {
+                if p.remoteHost != "" && p.remoteHost != "127.0.0.1" && p.remoteHost != "::1" {
                     this.bannedIps[p.remoteHost] = 1
                 }
                 if this.loopId != 0 { asyncio.loopDel(this.loopId, p.fd) }
@@ -615,6 +682,15 @@ class GroupHub {
 
     ## Handles one incoming UDP reachability probe packet with silent drop on invalid auth.
     func handleUdpReadable() -> nil {
+        if this.udpIsV6 {
+            upkt = net6UdpRecvFrom(this.udpFd, 1024)
+            if upkt.data == "" { return }
+            reply = udpHandleProbePacket(this.roomKey, upkt.data)
+            if reply != "" && upkt.peerHost != "" && upkt.peerPort > 0 {
+                net6UdpSendTo(this.udpFd, upkt.peerHost, upkt.peerPort, reply)
+            }
+            return
+        }
         pkt = net.udpRecvFrom(this.udpFd, 1024)
         if pkt == "" { return }
         reply = udpHandleProbePacket(this.roomKey, pkt)

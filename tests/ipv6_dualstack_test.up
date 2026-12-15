@@ -1,0 +1,100 @@
+##! Unit and live loopback E2E tests for IPv6 JoinCode v2 and dual-stack AF_INET6 TCP/UDP transport.
+
+import net
+import JoinCode, codeParseIpv6, codeFormatIpv6, codeFormatHostPort, codeEncode, codeDecode from core.code
+import net6Supported, net6ListenTcp, net6LocalPort, net6ConnectTimeout, net6PeerHost from transport.net6
+import GroupHub from session.hub
+
+test "ipv6 parse format and join code v2 roundtrip" {
+    b1 = codeParseIpv6("::1")
+    assert_eq(len(b1), 16)
+    assert_eq(b1[15], 1)
+    assert_eq(codeFormatIpv6(b1), "::1")
+    assert_eq(codeFormatHostPort("::1", 43991), "[::1]:43991")
+    assert_eq(codeFormatHostPort("127.0.0.1", 43991), "127.0.0.1:43991")
+
+    assert_eq(codeFormatIpv6(codeParseIpv6("2001:0db8:0000:0000:0000:0000:0000:0001")), "2001:db8::1")
+    assert_eq(codeFormatIpv6(codeParseIpv6("[2001:db8::1]")), "2001:db8::1")
+    assert_eq(codeFormatIpv6(codeParseIpv6("fe80::1%eth0")), "fe80::1")
+    assert_eq(codeFormatIpv6(codeParseIpv6("fd7a:115c:a1e0::42")), "fd7a:115c:a1e0::42")
+    assert_eq(codeFormatIpv6(codeParseIpv6("::ffff:192.0.2.128")), "::ffff:192.0.2.128")
+
+    assert_eq(len(codeParseIpv6("2001::db8::1")), 0)
+    assert_eq(len(codeParseIpv6("2001:::1")), 0)
+    assert_eq(len(codeParseIpv6("zzzz::1")), 0)
+    assert_eq(len(codeParseIpv6("192.168.0.1")), 0)
+
+    sec = "0123456789abcdef0123"
+    cLoop = codeEncode("::1", 41234, sec, true, false, true)
+    assert(len(cLoop) > 15)
+    jLoop = codeDecode(cLoop.toLower())
+    assert(jLoop.valid)
+    assert_eq(jLoop.version, 2)
+    assert_eq(jLoop.ipMode, 0)
+    assert_eq(jLoop.host, "::1")
+    assert_eq(jLoop.port, 41234)
+    assert_eq(jLoop.secretHex, sec)
+    assert(jLoop.webEnabled)
+    assert(jLoop.hasPassphrase)
+
+    cGlob = codeEncode("2001:db8:85a3::8a2e:370:7334", 55001, sec, false, true, false)
+    assert(len(cGlob) > 35)
+    jGlob = codeDecode(cGlob)
+    assert(jGlob.valid)
+    assert_eq(jGlob.version, 2)
+    assert_eq(jGlob.ipMode, 3)
+    assert_eq(jGlob.host, "2001:db8:85a3::8a2e:370:7334")
+    assert_eq(jGlob.port, 55001)
+    assert(jGlob.wanHint)
+    assert(!jGlob.webEnabled)
+
+    tampered = "Z" + cGlob.slice(1, len(cGlob))
+    if cGlob.startsWith("Z") { tampered = "A" + cGlob.slice(1, len(cGlob)) }
+    jBad = codeDecode(tampered)
+    assert(!jBad.valid)
+
+    cV4 = codeEncode("192.168.1.42", 42000, sec, true, false, false)
+    jV4 = codeDecode(cV4)
+    assert(jV4.valid)
+    assert_eq(jV4.version, 1)
+    assert_eq(jV4.host, "192.168.1.42")
+    assert_eq(jV4.port, 42000)
+}
+
+test "ipv6 dual-stack listener accepts both ipv6 and ipv4 peers and boots ipv6 hub" {
+    if !net6Supported() { return }
+
+    lfd = net6ListenTcp("::", 0, 16, true)
+    if lfd < 0 { return }
+    lport = net6LocalPort(lfd)
+    assert(lport > 0)
+
+    c6 = net6ConnectTimeout("::1", lport, 1500)
+    assert(c6 >= 0)
+    a6 = net.acceptNb(lfd)
+    assert(a6 >= 0)
+    assert_eq(net6PeerHost(a6), "::1")
+    net.closeFd(c6)
+    net.closeFd(a6)
+
+    c4 = net.connectTimeout("127.0.0.1", lport, 1500)
+    assert(c4 >= 0)
+    a4 = net.acceptNb(lfd)
+    assert(a4 >= 0)
+    assert_eq(net6PeerHost(a4), "127.0.0.1")
+    net.closeFd(c4)
+    net.closeFd(a4)
+    net.closeFd(lfd)
+
+    hub = GroupHub("host-v6", "::1", "::1", 0, "", false, 0)
+    assert(hub.start())
+    assert(hub.tcpIsV6)
+    assert(hub.udpIsV6)
+    assert_eq(hub.advertisedHost, "::1")
+    jc = codeDecode(hub.joinCode)
+    assert(jc.valid)
+    assert_eq(jc.version, 2)
+    assert_eq(jc.host, "::1")
+    assert(hub.udpPort > 0)
+    hub.stop()
+}

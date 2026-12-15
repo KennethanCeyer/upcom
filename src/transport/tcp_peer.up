@@ -4,10 +4,11 @@ import tcp
 import net
 import crypto
 import time
-import JoinCode, codeDecode from core.code
+import JoinCode, codeDecode, codeIsIpv6, codeFormatHostPort from core.code
 import E2eeSession, RateLimiter, e2eeDeriveRoomKey, e2eeKnockTag, e2eeVerifyKnock, e2eeWelcomeTag, e2eeVerifyWelcome from core.crypto_e2ee
 import WireEnvelope, protoSanitizePeerName, protoBuildKnockLine, protoBuildWelcomeLine, protoSealEnvelope, protoOpenEnvelope, protoEncodeFastEnvelope, protoDecodeFastEnvelope from core.protocol
 import ipcSocketPath, ipcConnect from transport.ipc_peer
+import net6ConnectTimeout, net6PeerHost, net6PeerPort from transport.net6
 
 ## Result of a client or server authenticated peer connection attempt (E2EE TCP or fast local Unix IPC).
 class PeerChannel {
@@ -209,9 +210,14 @@ func peerDialCode(codeStr: str, peerName: str, passphrase: str, timeoutMs: int) 
         return ipcCh
     }
 
-    fd = net.connectTimeout(jc.host, jc.port, toMs)
+    fd = -1
+    if codeIsIpv6(jc.host) {
+        fd = net6ConnectTimeout(jc.host, jc.port, toMs)
+    } else {
+        fd = net.connectTimeout(jc.host, jc.port, toMs)
+    }
     if fd < 0 {
-        ch.err = "unable to reach " + jc.host + ":" + str(jc.port)
+        ch.err = "unable to reach " + codeFormatHostPort(jc.host, jc.port)
         ch.errKind = "connect"
         return ch
     }
@@ -277,7 +283,8 @@ func peerDialCode(codeStr: str, peerName: str, passphrase: str, timeoutMs: int) 
 func peerAcceptAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List<str>, limiter: RateLimiter, handshakeTimeoutMs: int) -> PeerChannel {
     ch = PeerChannel()
     nowMs = time.nowMs()
-    remoteIp = net.peerHost(fd)
+    remoteIp = net6PeerHost(fd)
+    if remoteIp == "" { remoteIp = net.peerHost(fd) }
     if remoteIp == "" { remoteIp = "unknown" }
     if limiter.isBlocked(remoteIp, nowMs) {
         net.closeFd(fd)
@@ -349,7 +356,9 @@ func peerAcceptAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List<st
     ch.peerId = hostPeer
     ch.remotePeer = assigned
     ch.remoteHost = remoteIp
-    ch.remotePort = net.peerPort(fd)
+    rp = net6PeerPort(fd)
+    if rp <= 0 { rp = net.peerPort(fd) }
+    ch.remotePort = rp
     ch.transport = "tcp"
     ch.fastPlain = false
     ch.sess = E2eeSession(roomKey, clientNonce, serverNonce, true)

@@ -1,0 +1,367 @@
+##! Native dual-stack IPv6 (`AF_INET6`) TCP and UDP socket helpers using POSIX libc (`socket`, `setsockopt`, `bind`, `listen`, `connect`, `poll`, `getsockname`, `getpeername`, `sendto`, `recvfrom`).
+
+import c
+import os
+import net
+import codeParseIpv4, codeParseIpv6, codeFormatIpv6, codeIsIpv6 from core.code
+
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "socket")
+func net6CSocket(domain: int32, ty: int32, proto: int32) -> int32
+
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "setsockopt")
+func net6CSetsockopt(fd: int32, level: int32, optname: int32, optval: Ptr, optlen: int32) -> int32
+
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "getsockopt")
+func net6CGetsockopt(fd: int32, level: int32, optname: int32, optval: Ptr, optlen: Ptr) -> int32
+
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "bind")
+func net6CBind(fd: int32, addr: Ptr, addrlen: int32) -> int32
+
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "listen")
+func net6CListen(fd: int32, backlog: int32) -> int32
+
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "connect")
+func net6CConnect(fd: int32, addr: Ptr, addrlen: int32) -> int32
+
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "getsockname")
+func net6CGetsockname(fd: int32, addr: Ptr, addrlen: Ptr) -> int32
+
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "getpeername")
+func net6CGetpeername(fd: int32, addr: Ptr, addrlen: Ptr) -> int32
+
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "poll")
+func net6CPoll(fds: Ptr, nfds: int64, timeout: int32) -> int32
+
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "sendto")
+func net6CSendto(fd: int32, buf: str, buflen: int64, flags: int32, dest: Ptr, addrlen: int32) -> int64
+
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "recvfrom")
+func net6CRecvfrom(fd: int32, buf: Ptr, buflen: int64, flags: int32, src: Ptr, addrlen: Ptr) -> int64
+
+## Received IPv6/dual-stack UDP datagram with decoded sender endpoint.
+class Net6UdpPacket {
+    data: str
+    peerHost: str
+    peerPort: int
+
+    func init() {
+        this.data = ""
+        this.peerHost = ""
+        this.peerPort = 0
+    }
+}
+
+## Returns true on Darwin/macOS/BSD layouts (where sockaddr has leading uint8 length byte).
+func net6IsBsd() -> bool {
+    plat = os.platform().toLower()
+    return plat.contains("darwin") || plat.contains("mac") || plat.contains("bsd")
+}
+
+## Returns the platform-specific `AF_INET6` family constant (Linux = 10, macOS/BSD = 30).
+func net6AfInet6() -> int {
+    if net6IsBsd() { return 30 }
+    return 10
+}
+
+## Returns the platform-specific `SOL_SOCKET` constant (Linux = 1, macOS/BSD = 65535).
+func net6SolSocket() -> int {
+    if net6IsBsd() { return 65535 }
+    return 1
+}
+
+## Returns the platform-specific `SO_REUSEADDR` constant (Linux = 2, macOS/BSD = 4).
+func net6SoReuseAddr() -> int {
+    if net6IsBsd() { return 4 }
+    return 2
+}
+
+## Returns the platform-specific `SO_ERROR` constant (Linux = 4, macOS/BSD = 4103).
+func net6SoError() -> int {
+    if net6IsBsd() { return 4103 }
+    return 4
+}
+
+## Returns the platform-specific `IPV6_V6ONLY` option constant (Linux = 26, macOS/BSD = 27).
+func net6Ipv6V6Only() -> int {
+    if net6IsBsd() { return 27 }
+    return 26
+}
+
+## Returns whether native POSIX `AF_INET6` sockets are available on this platform.
+func net6Supported() -> bool {
+    plat = os.platform().toLower()
+    if plat.contains("win") { return false }
+    return c.has_sym("libc.so.6|libSystem.B.dylib", "socket")
+        && c.has_sym("libc.so.6|libSystem.B.dylib", "bind")
+        && c.has_sym("libc.so.6|libSystem.B.dylib", "connect")
+        && c.has_sym("libc.so.6|libSystem.B.dylib", "poll")
+}
+
+## Populates a platform-correct 28-byte `struct sockaddr_in6` in CMem for IPv6 or IPv4-mapped IPv6.
+## @param host IPv6 literal (`::`, `::1`, `2001:db8::1`) or dotted IPv4 (mapped to `::ffff:a.b.c.d`).
+## @param port Port number 0..65535.
+## @returns Allocated 28-byte CMem (family byte zeroed if `host` could not be parsed).
+func net6MakeSockaddr6(host: str, port: int) -> CMem {
+    mem = c.alloc(28)
+    mem.zero()
+    h = host.trim()
+    v6 = List<int>()
+    if h == "" || h == "::" {
+        for i in range(16) { v6.push(0) }
+    } else if codeIsIpv6(h) {
+        v6 = codeParseIpv6(h)
+    } else {
+        v4 = codeParseIpv4(h)
+        if len(v4) == 4 {
+            for i in range(10) { v6.push(0) }
+            v6.push(255)
+            v6.push(255)
+            for i in range(4) { v6.push(v4[i]) }
+        }
+    }
+    if len(v6) != 16 { return mem }
+
+    af6 = net6AfInet6()
+    if net6IsBsd() {
+        mem.write_u8(0, 28)
+        mem.write_u8(1, af6)
+    } else {
+        mem.write_u16(0, af6)
+    }
+    mem.write_u8(2, (port >> 8) & 255)
+    mem.write_u8(3, port & 255)
+    for i in range(16) {
+        mem.write_u8(8 + i, v6[i] & 255)
+    }
+    return mem
+}
+
+## Sets an integer socket option on `fd`.
+func net6SetIntOpt(fd: int, level: int, opt: int, val: int) -> bool {
+    optMem = c.alloc(4)
+    optMem.zero()
+    optMem.write_i32(0, val)
+    return net6CSetsockopt(fd, level, opt, optMem.ptr(), 4) == 0
+}
+
+## Extracts the address family from a populated `sockaddr_storage` buffer (Linux or BSD/macOS).
+func net6ReadFamily(sa: CMem) -> int {
+    if net6IsBsd() { return sa.read_u8(1) }
+    return sa.read_u16(0)
+}
+
+## Formats a `sockaddr_storage` buffer into an IPv4 or canonical IPv6 string (unmapping `::ffff:a.b.c.d` to IPv4).
+func net6FormatSockaddrHost(sa: CMem) -> str {
+    fam = net6ReadFamily(sa)
+    if fam == 2 {
+        return str(sa.read_u8(4)) + "." + str(sa.read_u8(5)) + "." + str(sa.read_u8(6)) + "." + str(sa.read_u8(7))
+    }
+    if fam == net6AfInet6() {
+        b = List<int>()
+        for i in range(16) {
+            b.push(sa.read_u8(8 + i))
+        }
+        # Unmap IPv4-mapped IPv6 ::ffff:a.b.c.d to plain IPv4 for clean peer logs and rate limits
+        isMapped = true
+        for i in range(10) {
+            if b[i] != 0 { isMapped = false }
+        }
+        if isMapped && b[10] == 255 && b[11] == 255 {
+            return str(b[12]) + "." + str(b[13]) + "." + str(b[14]) + "." + str(b[15])
+        }
+        return codeFormatIpv6(b)
+    }
+    return ""
+}
+
+## Reads the big-endian port number (offset 2 in both `sockaddr_in` and `sockaddr_in6`).
+func net6ReadSockaddrPort(sa: CMem) -> int {
+    hi = sa.read_u8(2)
+    lo = sa.read_u8(3)
+    return (hi << 8) | lo
+}
+
+## Creates, configures (`SO_REUSEADDR`, optional dual-stack `IPV6_V6ONLY=0`), binds, and listens on a non-blocking IPv6 TCP socket.
+## @param bindHost IPv6 address such as `"::"` or `"::1"`.
+## @param port Port number (0 selects an ephemeral port).
+## @param backlog Listen queue length.
+## @param dualStack When true (typical for `"::"`), clears `IPV6_V6ONLY` so both IPv4 and IPv6 clients connect.
+## @returns Listening fd (>= 0) or -1 on error.
+func net6ListenTcp(bindHost: str, port: int, backlog: int, dualStack: bool) -> int {
+    if !net6Supported() { return -1 }
+    addr = net6MakeSockaddr6(bindHost, port)
+    if net6ReadFamily(addr) != net6AfInet6() { return -1 }
+
+    fd = net6CSocket(net6AfInet6(), 1, 0)
+    if fd < 0 { return -1 }
+    net6SetIntOpt(fd, net6SolSocket(), net6SoReuseAddr(), 1)
+    if dualStack {
+        net6SetIntOpt(fd, 41, net6Ipv6V6Only(), 0)
+    } else {
+        net6SetIntOpt(fd, 41, net6Ipv6V6Only(), 1)
+    }
+    if net6CBind(fd, addr.ptr(), 28) != 0 {
+        net.closeFd(fd)
+        return -1
+    }
+    bl = backlog
+    if bl <= 0 { bl = 64 }
+    if net6CListen(fd, bl) != 0 {
+        net.closeFd(fd)
+        return -1
+    }
+    net.setNonBlocking(fd, true)
+    return fd
+}
+
+## Returns the bound local TCP/UDP port for either an `AF_INET` or `AF_INET6` socket descriptor.
+func net6LocalPort(fd: int) -> int {
+    if !net6Supported() || fd < 0 { return 0 }
+    sa = c.alloc(128)
+    sa.zero()
+    lenMem = c.alloc(4)
+    lenMem.write_i32(0, 128)
+    if net6CGetsockname(fd, sa.ptr(), lenMem.ptr()) != 0 { return 0 }
+    return net6ReadSockaddrPort(sa)
+}
+
+## Returns the remote peer IP string for either an `AF_INET` or `AF_INET6` connected socket descriptor.
+func net6PeerHost(fd: int) -> str {
+    if !net6Supported() || fd < 0 { return "" }
+    sa = c.alloc(128)
+    sa.zero()
+    lenMem = c.alloc(4)
+    lenMem.write_i32(0, 128)
+    if net6CGetpeername(fd, sa.ptr(), lenMem.ptr()) != 0 { return "" }
+    return net6FormatSockaddrHost(sa)
+}
+
+## Returns the remote peer port for either an `AF_INET` or `AF_INET6` connected socket descriptor.
+func net6PeerPort(fd: int) -> int {
+    if !net6Supported() || fd < 0 { return 0 }
+    sa = c.alloc(128)
+    sa.zero()
+    lenMem = c.alloc(4)
+    lenMem.write_i32(0, 128)
+    if net6CGetpeername(fd, sa.ptr(), lenMem.ptr()) != 0 { return 0 }
+    return net6ReadSockaddrPort(sa)
+}
+
+## Connects over `AF_INET6` with bounded non-blocking timeout (`poll` + `SO_ERROR`).
+## @param host Target IPv6 address (e.g. `"::1"` or `"2001:db8::1"`).
+## @param port Target TCP port.
+## @param timeoutMs Timeout in milliseconds.
+## @returns Connected blocking socket fd (>= 0) with `TCP_NODELAY`, or -1 on error/timeout.
+func net6ConnectTimeout(host: str, port: int, timeoutMs: int) -> int {
+    if !net6Supported() || port <= 0 || port > 65535 { return -1 }
+    addr = net6MakeSockaddr6(host, port)
+    if net6ReadFamily(addr) != net6AfInet6() { return -1 }
+
+    fd = net6CSocket(net6AfInet6(), 1, 0)
+    if fd < 0 { return -1 }
+    net.setNonBlocking(fd, true)
+
+    rc = net6CConnect(fd, addr.ptr(), 28)
+    if rc != 0 {
+        toMs = timeoutMs
+        if toMs <= 0 { toMs = 1500 }
+        # struct pollfd { int fd; short events; short revents; } = 8 bytes
+        pfd = c.alloc(8)
+        pfd.zero()
+        pfd.write_i32(0, fd)
+        pfd.write_u16(4, 4) # POLLOUT = 4
+        prc = net6CPoll(pfd.ptr(), 1, toMs)
+        if prc <= 0 {
+            net.closeFd(fd)
+            return -1
+        }
+        errMem = c.alloc(4)
+        errMem.write_i32(0, 0)
+        lenMem = c.alloc(4)
+        lenMem.write_i32(0, 4)
+        if net6CGetsockopt(fd, net6SolSocket(), net6SoError(), errMem.ptr(), lenMem.ptr()) != 0 || errMem.read_i32(0) != 0 {
+            net.closeFd(fd)
+            return -1
+        }
+    }
+
+    net.setNonBlocking(fd, false)
+    net.setNoDelay(fd, true)
+    return fd
+}
+
+## Creates and binds an `AF_INET6` UDP socket (optionally dual-stack on `"::"`).
+func net6UdpBind(bindHost: str, port: int, dualStack: bool) -> int {
+    if !net6Supported() { return -1 }
+    addr = net6MakeSockaddr6(bindHost, port)
+    if net6ReadFamily(addr) != net6AfInet6() { return -1 }
+
+    fd = net6CSocket(net6AfInet6(), 2, 0) # SOCK_DGRAM = 2
+    if fd < 0 { return -1 }
+    net6SetIntOpt(fd, net6SolSocket(), net6SoReuseAddr(), 1)
+    if dualStack {
+        net6SetIntOpt(fd, 41, net6Ipv6V6Only(), 0)
+    } else {
+        net6SetIntOpt(fd, 41, net6Ipv6V6Only(), 1)
+    }
+    if net6CBind(fd, addr.ptr(), 28) != 0 {
+        net.closeFd(fd)
+        return -1
+    }
+    return fd
+}
+
+## Sends a UDP datagram over an `AF_INET6` (or dual-stack) socket to an IPv6 or IPv4 destination.
+func net6UdpSendTo(fd: int, host: str, port: int, payload: str) -> int {
+    if !net6Supported() || fd < 0 || port <= 0 || port > 65535 { return -1 }
+    addr = net6MakeSockaddr6(host, port)
+    if net6ReadFamily(addr) != net6AfInet6() { return -1 }
+    return net6CSendto(fd, payload, len(payload), 0, addr.ptr(), 28)
+}
+
+## Receives one UDP datagram and decodes the sender's host and port from an `AF_INET6` / dual-stack socket.
+func net6UdpRecvFrom(fd: int, maxBytes: int) -> Net6UdpPacket {
+    pkt = Net6UdpPacket()
+    if !net6Supported() || fd < 0 { return pkt }
+    cap = maxBytes
+    if cap <= 0 { cap = 1024 }
+    if cap > 65536 { cap = 65536 }
+    buf = c.alloc(cap + 1)
+    buf.zero()
+    sa = c.alloc(128)
+    sa.zero()
+    lenMem = c.alloc(4)
+    lenMem.write_i32(0, 128)
+    n = net6CRecvfrom(fd, buf.ptr(), cap, 0, sa.ptr(), lenMem.ptr())
+    if n <= 0 { return pkt }
+    sb = StrBuf()
+    for i in range(n) {
+        sb.appendByte(byte(buf.read_u8(i)))
+    }
+    pkt.data = sb.str()
+    pkt.peerHost = net6FormatSockaddrHost(sa)
+    pkt.peerPort = net6ReadSockaddrPort(sa)
+    return pkt
+}
+
+## Detects the primary routable local IPv6 address via zero-packet UDP route lookup (returns `""` if no IPv6 route exists).
+func net6LocalIpv6() -> str {
+    if !net6Supported() { return "" }
+    fd = net6CSocket(net6AfInet6(), 2, 0)
+    if fd < 0 { return "" }
+    dst = net6MakeSockaddr6("2001:4860:4860::8888", 53)
+    if net6CConnect(fd, dst.ptr(), 28) != 0 {
+        net.closeFd(fd)
+        return ""
+    }
+    sa = c.alloc(128)
+    sa.zero()
+    lenMem = c.alloc(4)
+    lenMem.write_i32(0, 128)
+    rc = net6CGetsockname(fd, sa.ptr(), lenMem.ptr())
+    net.closeFd(fd)
+    if rc != 0 { return "" }
+    ip = net6FormatSockaddrHost(sa)
+    if ip == "::" || ip == "::1" || ip == "" { return "" }
+    return ip
+}

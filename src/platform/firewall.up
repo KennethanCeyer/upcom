@@ -4,13 +4,16 @@ import os
 import net
 import tcp
 import udp
-import JoinCode, codeDecode from core.code
+import JoinCode, codeDecode, codeIsIpv6, codeFormatHostPort from core.code
 import clipDetectBackend from platform.clipboard
+import net6Supported, net6ListenTcp, net6ConnectTimeout, net6LocalIpv6 from transport.net6
 
 ## Diagnostic snapshot produced by `upcom doctor`.
 class DoctorReport {
     localIp: str
+    localIpv6: str
     tcpBindOk: bool
+    ipv6BindOk: bool
     udpBindOk: bool
     clipBackend: str
     targetChecked: bool
@@ -22,7 +25,9 @@ class DoctorReport {
     ## Initializes a DoctorReport with defaults.
     func init() {
         this.localIp = ""
+        this.localIpv6 = ""
         this.tcpBindOk = false
+        this.ipv6BindOk = false
         this.udpBindOk = false
         this.clipBackend = ""
         this.targetChecked = false
@@ -78,6 +83,7 @@ func fwFallbackSteps(host: str, port: int, errKind: str) -> List<str> {
 func fwRunDoctor(optionalCode: str, timeoutMs: int) -> DoctorReport {
     rep = DoctorReport()
     rep.localIp = net.localIpv4()
+    rep.localIpv6 = net6LocalIpv6()
     rep.clipBackend = clipDetectBackend()
 
     tl = tcp.listen("127.0.0.1", 0, 8)
@@ -86,6 +92,14 @@ func fwRunDoctor(optionalCode: str, timeoutMs: int) -> DoctorReport {
         tl.close()
     } else {
         rep.notes.push("Local TCP bind check failed")
+    }
+
+    if net6Supported() {
+        v6fd = net6ListenTcp("::1", 0, 8, false)
+        if v6fd >= 0 {
+            rep.ipv6BindOk = true
+            net.closeFd(v6fd)
+        }
     }
 
     us = udp.bind("127.0.0.1", 0)
@@ -107,7 +121,12 @@ func fwRunDoctor(optionalCode: str, timeoutMs: int) -> DoctorReport {
         rep.targetPort = jc.port
         toMs = timeoutMs
         if toMs <= 0 { toMs = 1500 }
-        fd = net.connectTimeout(jc.host, jc.port, toMs)
+        fd = -1
+        if codeIsIpv6(jc.host) {
+            fd = net6ConnectTimeout(jc.host, jc.port, toMs)
+        } else {
+            fd = net.connectTimeout(jc.host, jc.port, toMs)
+        }
         if fd >= 0 {
             rep.targetReachable = true
             net.closeFd(fd)

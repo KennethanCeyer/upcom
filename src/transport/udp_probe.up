@@ -1,7 +1,10 @@
 ##! Authenticated UDP reachability probe and NAT keepalive responder built on up's first-class `udp` module.
 
 import udp
+import net
 import crypto
+import codeIsIpv6 from core.code
+import net6UdpBind, net6UdpSendTo, net6UdpRecvFrom from transport.net6
 
 ## Builds an authenticated UDP probe packet (`UP1|<nonce>|<tag>`) that cannot be answered without `roomKey`.
 ## @param roomKey Master room key.
@@ -45,20 +48,35 @@ func udpVerifyProbeReply(roomKey: str, nonce: str, packet: str) -> bool {
     return crypto.constEq(expected, parts[2])
 }
 
-## Sends an authenticated UDP reachability probe to `host:port` and waits up to `timeoutMs` for a signed reply.
-## @param host Target IPv4 host.
+## Sends an authenticated UDP reachability probe to `host:port` (IPv4 or IPv6) and waits up to `timeoutMs` for a signed reply.
+## @param host Target IPv4 or IPv6 host.
 ## @param port Target UDP port.
 ## @param roomKey Master room key.
 ## @param timeoutMs Receive timeout in milliseconds.
 ## @returns True if the host responded with a valid signed reply.
 func udpProbeHost(host: str, port: int, roomKey: str, timeoutMs: int) -> bool {
-    sock = udp.new()
-    if !sock.isValid() { return false }
     toMs = timeoutMs
     if toMs <= 0 { toMs = 500 }
-    sock.setTimeout(toMs, toMs)
     nonce = crypto.randomHex(8)
     pkt = udpBuildProbe(roomKey, nonce)
+
+    if codeIsIpv6(host) {
+        fd = net6UdpBind("::", 0, false)
+        if fd < 0 { return false }
+        net.setTimeout(fd, toMs, toMs)
+        sent = net6UdpSendTo(fd, host, port, pkt)
+        if sent <= 0 {
+            net.closeFd(fd)
+            return false
+        }
+        res = net6UdpRecvFrom(fd, 512)
+        net.closeFd(fd)
+        return udpVerifyProbeReply(roomKey, nonce, res.data)
+    }
+
+    sock = udp.new()
+    if !sock.isValid() { return false }
+    sock.setTimeout(toMs, toMs)
     sent = sock.sendTo(host, port, pkt)
     if sent <= 0 { return false }
     reply = sock.recv(512)

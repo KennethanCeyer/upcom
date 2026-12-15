@@ -6,7 +6,8 @@ import net
 import term
 import signal
 import time
-import JoinCode, codeDecode from core.code
+import JoinCode, codeDecode, codeIsIpv6, codeFormatHostPort from core.code
+import net6LocalIpv6 from transport.net6
 import WireEnvelope, protoDefaultPeerName from core.protocol
 import GroupHub from session.hub
 import GroupClient from session.client
@@ -23,7 +24,7 @@ func cmdPrintHelp() -> nil {
     print(uiHeader("upcom 0.1.0", "encrypted zero-server peer & agent communication"))
     print("""
 Usage:
-  upcom host [--name N] [--local] [--port P] [--ip IP] [--pass S] [--web-port P] [--no-web] [--chat]
+  upcom host [--name N] [--local] [--ipv6] [--port P] [--ip IP] [--pass S] [--web-port P] [--no-web] [--chat]
   upcom join [<code>] [--name N] [--pass S] [--timeout MS]
   upcom send [peer] <message> [--code C] [--name N]
   upcom file [peer] <path> [--code C] [--name N]
@@ -50,6 +51,7 @@ func cmdHost(args: List<str>) -> int {
     webOn = true
     webPort = 0
     localOnly = false
+    preferIpv6 = false
     chatMode = false
     onceMs = 0
 
@@ -59,6 +61,7 @@ func cmdHost(args: List<str>) -> int {
         if a == "--name" && i + 1 < len(args) { i += 1; name = args[i] }
         else if a == "--bind" && i + 1 < len(args) { i += 1; bindHost = args[i] }
         else if a == "--ip" && i + 1 < len(args) { i += 1; advIp = args[i] }
+        else if a == "--ipv6" || a == "-6" { preferIpv6 = true }
         else if a == "--port" && i + 1 < len(args) { i += 1; port = args[i].toInt() }
         else if a == "--pass" && i + 1 < len(args) { i += 1; passphrase = args[i] }
         else if a == "--local" || a == "--ipc" { localOnly = true; webOn = false }
@@ -70,10 +73,21 @@ func cmdHost(args: List<str>) -> int {
         i += 1
     }
 
+    if preferIpv6 {
+        if bindHost == "0.0.0.0" { bindHost = "::" }
+        if advIp == "" {
+            v6 = net6LocalIpv6()
+            if v6 != "" { advIp = v6 }
+            else { advIp = "::1" }
+        }
+    } else if codeIsIpv6(advIp) && bindHost == "0.0.0.0" {
+        bindHost = "::"
+    }
+
     hub = GroupHub(name, bindHost, advIp, port, passphrase, webOn, webPort)
     if localOnly { hub.setLocalOnly(true) }
     if !hub.start() {
-        print(uiErr("failed to bind " + bindHost + ":" + str(port)))
+        print(uiErr("failed to bind " + codeFormatHostPort(bindHost, port)))
         return 1
     }
 
@@ -81,12 +95,13 @@ func cmdHost(args: List<str>) -> int {
     print(uiKv("code", term.bold(term.green(hub.joinCode))))
     if hub.ipcPath != "" {
         modeTag = "tcp + local ipc"
+        if hub.tcpIsV6 { modeTag = "dual-stack ipv6/ipv4 + local ipc" }
         if hub.localOnly && hub.tcpListenFd < 0 { modeTag = "local ipc only (zero network ports)" }
         print(uiKv("transport", modeTag + " (" + hub.ipcPath + ")"))
     }
     print(uiKv("join", "upcom join " + hub.joinCode))
     if hub.webEnabled {
-        print(uiKv("mobile web", "http://" + hub.advertisedHost + ":" + str(hub.webPort) + "/#code=" + hub.joinCode))
+        print(uiKv("mobile web", "http://" + codeFormatHostPort(hub.advertisedHost, hub.webPort) + "/#code=" + hub.joinCode))
     }
     io.flush()
 
@@ -344,7 +359,7 @@ func cmdCode(args: List<str>) -> int {
         return 1
     }
     print(uiHeader("upcom code", "valid v" + str(jc.version)))
-    print(uiKv("endpoint", jc.host + ":" + str(jc.port)))
+    print(uiKv("endpoint", codeFormatHostPort(jc.host, jc.port)))
     webStr = "off"
     if jc.webEnabled { webStr = "on" }
     print(uiKv("web ui", webStr))
@@ -362,15 +377,17 @@ func cmdDoctor(args: List<str>) -> int {
     if len(args) >= 1 { codeStr = args[0] }
     rep = fwRunDoctor(codeStr, 1500)
     print(uiHeader("upcom doctor", "network & firewall check"))
-    print(uiKv("local ip", rep.localIp))
-    if rep.tcpBindOk { print(uiOk("tcp listener bind")) } else { print(uiErr("tcp listener bind")) }
+    print(uiKv("local ipv4", rep.localIp))
+    if rep.localIpv6 != "" { print(uiKv("local ipv6", rep.localIpv6)) }
+    if rep.tcpBindOk { print(uiOk("tcp ipv4 listener bind")) } else { print(uiErr("tcp ipv4 listener bind")) }
+    if rep.ipv6BindOk { print(uiOk("tcp ipv6 listener bind")) } else { print(uiWarn("tcp ipv6 listener bind")) }
     if rep.udpBindOk { print(uiOk("udp probe bind")) } else { print(uiErr("udp probe bind")) }
     print(uiKv("clipboard", rep.clipBackend))
     if rep.targetChecked {
         if rep.targetReachable {
-            print(uiOk("reachable " + rep.targetHost + ":" + str(rep.targetPort)))
+            print(uiOk("reachable " + codeFormatHostPort(rep.targetHost, rep.targetPort)))
         } else {
-            print(uiWarn("unreachable " + rep.targetHost + ":" + str(rep.targetPort)))
+            print(uiWarn("unreachable " + codeFormatHostPort(rep.targetHost, rep.targetPort)))
         }
     }
     for i in range(len(rep.notes)) {
