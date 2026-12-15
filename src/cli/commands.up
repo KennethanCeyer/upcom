@@ -23,8 +23,8 @@ func cmdPrintHelp() -> nil {
     print(uiHeader("upcom 0.1.0", "encrypted zero-server peer & agent communication"))
     print("""
 Usage:
-  upcom host [--name N] [--port P] [--ip IP] [--pass S] [--web-port P] [--no-web] [--chat]
-  upcom join <code> [--name N] [--pass S] [--timeout MS]
+  upcom host [--name N] [--local] [--port P] [--ip IP] [--pass S] [--web-port P] [--no-web] [--chat]
+  upcom join [<code>] [--name N] [--pass S] [--timeout MS]
   upcom send [peer] <message> [--code C] [--name N]
   upcom file [peer] <path> [--code C] [--name N]
   upcom clip [peer] [text] [--code C] [--name N]
@@ -49,6 +49,7 @@ func cmdHost(args: list<str>) -> int {
     passphrase = ""
     webOn = true
     webPort = 0
+    localOnly = false
     chatMode = false
     onceMs = 0
 
@@ -60,6 +61,7 @@ func cmdHost(args: list<str>) -> int {
         else if a == "--ip" && i + 1 < len(args) { i += 1; advIp = args[i] }
         else if a == "--port" && i + 1 < len(args) { i += 1; port = args[i].toInt() }
         else if a == "--pass" && i + 1 < len(args) { i += 1; passphrase = args[i] }
+        else if a == "--local" || a == "--ipc" { localOnly = true; webOn = false }
         else if a == "--web" { webOn = true }
         else if a == "--no-web" { webOn = false }
         else if a == "--web-port" && i + 1 < len(args) { i += 1; webOn = true; webPort = args[i].toInt() }
@@ -69,6 +71,7 @@ func cmdHost(args: list<str>) -> int {
     }
 
     hub = GroupHub(name, bindHost, advIp, port, passphrase, webOn, webPort)
+    if localOnly { hub.setLocalOnly(true) }
     if !hub.start() {
         print(uiErr("failed to bind " + bindHost + ":" + str(port)))
         return 1
@@ -76,6 +79,11 @@ func cmdHost(args: list<str>) -> int {
 
     print(uiHeader("upcom host", hub.hostName + " ready"))
     print(uiKv("code", term.bold(term.green(hub.joinCode))))
+    if hub.ipcPath != "" {
+        modeTag = "tcp + local ipc"
+        if hub.localOnly && hub.tcpListenFd < 0 { modeTag = "local ipc only (zero network ports)" }
+        print(uiKv("transport", modeTag + " (" + hub.ipcPath + ")"))
+    }
     print(uiKv("join", "upcom join " + hub.joinCode))
     if hub.webEnabled {
         print(uiKv("mobile web", "http://" + hub.advertisedHost + ":" + str(hub.webPort) + "/#code=" + hub.joinCode))

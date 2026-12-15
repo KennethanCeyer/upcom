@@ -200,6 +200,23 @@ func protoOpenEnvelope(sess: E2eeSession, line: str) -> WireEnvelope {
     return protoEnvelopeFromJson(plain)
 }
 
+## Encodes a WireEnvelope into a zero-crypto fast local IPC frame (`P|<json>\n`) for `0600` owner-isolated Unix sockets.
+## @param env WireEnvelope to encode.
+## @returns Newline-terminated fast IPC wire frame.
+func protoEncodeFastEnvelope(env: WireEnvelope) -> str {
+    return "P|" + protoEnvelopeToJson(env) + "\n"
+}
+
+## Decodes a zero-crypto fast local IPC frame (`P|<json>`) into a WireEnvelope.
+## @param line Received IPC frame line.
+## @returns Decoded WireEnvelope (empty `kind` on invalid format).
+func protoDecodeFastEnvelope(line: str) -> WireEnvelope {
+    empty = WireEnvelope()
+    t = line.trim()
+    if !t.startsWith("P|") { return empty }
+    return protoEnvelopeFromJson(t.slice(2, len(t)))
+}
+
 ## Convenience helper creating a chat/agent message envelope.
 ## @param fromPeer Sender handle.
 ## @param toPeer Target peer handle or `"all"`.
@@ -247,4 +264,90 @@ func protoMakePeers(hostPeer: str, peerList: list<str>, tsMs: int) -> WireEnvelo
         e.peers.push(peerList[i])
     }
     return e
+}
+
+## Convenience helper creating a compact out-of-band agent presence/worktree status envelope.
+## Presence updates never enter chat history or agent transcript context.
+## @param fromPeer Peer handle publishing its current structured status.
+## @param statusJson Compact JSON object describing worktree, branch, task, 1-line plan, and touched files.
+## @param tsMs Timestamp in milliseconds.
+## @returns Populated WireEnvelope of kind `"presence"`.
+func protoMakePresence(fromPeer: str, statusJson: str, tsMs: int) -> WireEnvelope {
+    e = WireEnvelope()
+    e.kind = "presence"
+    e.fromPeer = fromPeer
+    e.toPeer = "all"
+    e.body = statusJson
+    e.timestampMs = tsMs
+    return e
+}
+
+## Builds a compact structured JSON presence payload for an active agent session (zero transcript bloat).
+func protoBuildPresenceJson(peer: str, state: str, worktree: str, branch: str, task: str, plan: str, filesCsv: str, transport: str, tsMs: int) -> str {
+    o = json.object()
+    o.setStr("peer", peer)
+    st = state.trim()
+    if st == "" { st = "working" }
+    o.setStr("state", st)
+    if worktree.trim() != "" { o.setStr("worktree", worktree.trim()) }
+    if branch.trim() != "" { o.setStr("branch", branch.trim()) }
+    if task.trim() != "" { o.setStr("task", task.trim()) }
+    if plan.trim() != "" { o.setStr("plan", plan.trim()) }
+    fArr = json.array()
+    if filesCsv.trim() != "" {
+        parts = filesCsv.split(",")
+        for i in range(len(parts)) {
+            fp = parts[i].trim()
+            if fp != "" { fArr.pushStr(fp) }
+        }
+    }
+    o.set("files", fArr)
+    if transport != "" { o.setStr("transport", transport) }
+    o.setInt("updatedAt", tsMs)
+    return o.stringify()
+}
+
+## Formats a compact peer-presence table and optional file/worktree conflict check against other active sessions.
+func protoFormatPresenceSnapshot(selfPeer: str, statusMap: Map<str, str>, checkPath: str) -> str {
+    out = json.object()
+    pArr = json.array()
+    cArr = json.array()
+    chk = checkPath.trim()
+    ks = statusMap.keys()
+    for i in range(len(ks)) {
+        k = ks[i]
+        raw = statusMap[k]
+        doc = json.parse(raw)
+        if !doc.isValid() || doc.kind() != "object" { continue }
+        pArr.push(doc)
+        if chk != "" && k != selfPeer {
+            matched = false
+            if doc.has("worktree") {
+                wt = doc.get("worktree").asStr()
+                if wt != "" && (wt == chk || chk.startsWith(wt + "/") || wt.startsWith(chk + "/")) {
+                    matched = true
+                }
+            }
+            if !matched && doc.has("files") && doc.get("files").kind() == "array" {
+                fs = doc.get("files")
+                for fi in range(fs.len()) {
+                    f = fs.at(fi).asStr()
+                    if f != "" && (f == chk || chk.endsWith("/" + f) || f.endsWith("/" + chk) || chk.startsWith(f + "/")) {
+                        matched = true
+                        break
+                    }
+                }
+            }
+            if matched {
+                cArr.push(doc)
+            }
+        }
+    }
+    out.set("peers", pArr)
+    if chk != "" {
+        out.setStr("checkedPath", chk)
+        out.setBool("hasConflict", cArr.len() > 0)
+        out.set("conflicts", cArr)
+    }
+    return out.stringify()
 }

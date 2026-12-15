@@ -1,0 +1,140 @@
+##! Near-zero-cost same-machine IPC transport using OS-native Unix Domain Sockets (`AF_UNIX`, `SOCK_STREAM`) with `0600` owner-only permissions and zero-CPU `asyncio` epoll/kqueue readiness.
+
+import c
+import os
+import file
+import path
+import net
+import crypto
+
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "socket")
+func ipcCSocket(domain: int32, ty: int32, proto: int32) -> int32
+
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "bind")
+func ipcCBind(fd: int32, addr: Ptr, addrlen: int32) -> int32
+
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "listen")
+func ipcCListen(fd: int32, backlog: int32) -> int32
+
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "connect")
+func ipcCConnect(fd: int32, addr: Ptr, addrlen: int32) -> int32
+
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "chmod")
+func ipcCChmod(sockPath: str, mode: int32) -> int32
+
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "unlink")
+func ipcCUnlink(sockPath: str) -> int32
+
+## Returns whether native POSIX Unix Domain Socket IPC is supported on the current platform.
+## @returns True on Linux and macOS when libc socket syscalls are available and IPC is not disabled.
+func ipcSupported() -> bool {
+    if os.env("UPCOM_DISABLE_IPC") == "1" { return false }
+    plat = os.platform().toLower()
+    if plat.contains("win") { return false }
+    return c.has_sym("libc.so.6|libSystem.B.dylib", "socket") && c.has_sym("libc.so.6|libSystem.B.dylib", "bind") && c.has_sym("libc.so.6|libSystem.B.dylib", "connect")
+}
+
+## Resolves a short, writable directory for Unix Domain Socket files (keeping total sun_path < 100 bytes).
+## @returns Directory path string.
+func ipcSocketDir() -> str {
+    ov = os.env("UPCOM_IPC_DIR").trim()
+    if ov != "" {
+        file.mkdirAll(ov)
+        return ov
+    }
+    xdg = os.env("XDG_RUNTIME_DIR").trim()
+    if xdg != "" && len(xdg) <= 60 && file.isDir(xdg) {
+        return xdg
+    }
+    return "/tmp"
+}
+
+## Computes the deterministic per-room local Unix socket path from `roomKey`.
+## @param roomKey 64-char hex master room key.
+## @returns Absolute socket path such as `/tmp/upcom-<16hex>.sock`.
+func ipcSocketPath(roomKey: str) -> str {
+    h = crypto.sha256("upcom-ipc-v1|" + roomKey).slice(0, 16)
+    return path.join(ipcSocketDir(), "upcom-" + h + ".sock")
+}
+
+## Checks whether a local IPC socket file currently exists for `roomKey`.
+## @param roomKey Master room key.
+## @returns True if IPC is supported and the socket path exists on disk.
+func ipcSocketExists(roomKey: str) -> bool {
+    if !ipcSupported() { return false }
+    sp = ipcSocketPath(roomKey)
+    return file.exists(sp)
+}
+
+## Populates a platform-correct `struct sockaddr_un` buffer in CMem (Linux vs macOS/BSD layout).
+## @param sockPath Null-terminated socket path (must be <= 100 bytes).
+## @returns Allocated CMem containing the populated `sockaddr_un`.
+func ipcMakeSockaddrUn(sockPath: str) -> CMem {
+    mem = c.alloc(112)
+    mem.zero()
+    plat = os.platform().toLower()
+    if plat.contains("darwin") || plat.contains("mac") || plat.contains("bsd") {
+        # BSD/macOS sockaddr_un: uint8 sun_len, uint8 sun_family = AF_UNIX(1), char sun_path[104]
+        mem.write_u8(0, 2 + len(sockPath) + 1)
+        mem.write_u8(1, 1)
+    } else {
+        # Linux sockaddr_un: uint16 sun_family = AF_UNIX(1), char sun_path[108]
+        mem.write_u16(0, 1)
+    }
+    mem.write_str(2, sockPath)
+    return mem
+}
+
+## Creates, binds, chmod-0600 hardens, and listens on a non-blocking Unix Domain Socket.
+## @param sockPath Filesystem path for the local Unix socket.
+## @param backlog Listen backlog size.
+## @returns Listening socket fd (>= 0) on success, or -1 on error.
+func ipcListen(sockPath: str, backlog: int) -> int {
+    if !ipcSupported() { return -1 }
+    if sockPath == "" || len(sockPath) > 100 { return -1 }
+    ipcCUnlink(sockPath)
+    fd = ipcCSocket(1, 1, 0)
+    if fd < 0 { return -1 }
+    addr = ipcMakeSockaddrUn(sockPath)
+    addrLen = 2 + len(sockPath) + 1
+    if ipcCBind(fd, addr.ptr(), addrLen) != 0 {
+        net.closeFd(fd)
+        return -1
+    }
+    # Owner-only permissions (0600 = 384) prevent other local OS users from connecting
+    ipcCChmod(sockPath, 384)
+    bl = backlog
+    if bl <= 0 { bl = 64 }
+    if ipcCListen(fd, bl) != 0 {
+        net.closeFd(fd)
+        ipcCUnlink(sockPath)
+        return -1
+    }
+    net.setNonBlocking(fd, true)
+    return fd
+}
+
+## Connects to an existing local Unix Domain Socket without touching the TCP/IP stack.
+## @param sockPath Filesystem path for the local Unix socket.
+## @returns Connected socket fd (>= 0) on success, or -1 if unreachable/unsupported.
+func ipcConnect(sockPath: str) -> int {
+    if !ipcSupported() { return -1 }
+    if sockPath == "" || len(sockPath) > 100 { return -1 }
+    if !file.exists(sockPath) { return -1 }
+    fd = ipcCSocket(1, 1, 0)
+    if fd < 0 { return -1 }
+    addr = ipcMakeSockaddrUn(sockPath)
+    addrLen = 2 + len(sockPath) + 1
+    if ipcCConnect(fd, addr.ptr(), addrLen) != 0 {
+        net.closeFd(fd)
+        return -1
+    }
+    return fd
+}
+
+## Safely removes a local Unix Domain Socket file on shutdown.
+## @param sockPath Socket file path to unlink.
+func ipcUnlink(sockPath: str) -> nil {
+    if !ipcSupported() || sockPath == "" { return }
+    ipcCUnlink(sockPath)
+}

@@ -45,8 +45,8 @@ const FEATURES = [
     },
     {
         icon: "ri-robot-2-line",
-        title: "10 Reactive MCP Agent Tools",
-        text: "Attach Claude Code, Gemini, Codex, Cursor, Copilot, and OpenCode with upcom plug. Agents wait reactively on Linux epoll (upcom_wait) with near-zero idle CPU."
+        title: "11 Reactive MCP Tools & Local IPC",
+        text: "Same-machine sessions auto-upgrade to owner-only (0600) AF_UNIX IPC with zero open ports (--local). Out-of-band upcom_status shares worktrees, plans, and file claims without polluting context."
     },
     {
         icon: "ri-route-line",
@@ -133,8 +133,8 @@ export func HomePage({ navigate, theme }) {
                     <span className="metric-label">E2EE message latency over loopback</span>
                 </div>
                 <div className="metric-item">
-                    <span className="metric-value tnum">537 KB</span>
-                    <span className="metric-label">Native LLVM 18 binary, zero relay servers</span>
+                    <span className="metric-value tnum">0 Ports</span>
+                    <span className="metric-label">Same-machine AF_UNIX (0600) IPC via --local</span>
                 </div>
             </div>
         </section>

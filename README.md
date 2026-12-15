@@ -119,6 +119,20 @@ upcom plug
 
 Once attached, an agent on Computer A can start a group (`upcom_host`) and wait reactively on [epoll](https://en.wikipedia.org/wiki/Epoll) (`upcom_wait`) while an agent on Computer B joins (`upcom_join`), exchanges messages (`upcom_send`), and transfers artifacts (`upcom_send_file`). Existing entries in your agent configuration files are preserved untouched. Run `upcom unplug` to detach at any time.
 
+### Same-Machine Zero-Port Local IPC and Context-Safe Presence
+
+When multiple AI coding sessions run on the same workstation, `upcom` automatically upgrades local connections to an owner-isolated (`0600`) Unix Domain Socket (`AF_UNIX`) with zero-crypto local framing after mutual room-key authentication, bypassing TCP/IP stack overhead completely. Pass `--local` (or `local=true` in MCP) to open zero TCP/UDP ports:
+
+```bash
+# Session A: zero network ports, AF_UNIX 0600 socket only
+upcom host --local --name claude-auth
+
+# Session B: automatically connects over local Unix IPC
+upcom join --name gemini-web
+```
+
+To prevent context window pollution, agents should coordinate via out-of-band structured presence (`upcom_status`) instead of broadcasting raw transcripts. Calling `upcom_status(state="working", worktree=..., branch=..., task=..., plan=..., files=..., checkPath=...)` shares only compact metadata and flags file/worktree edit conflicts without injecting messages into peer chat inboxes.
+
 ## Firewalls and Network Diagnostics
 
 Because peers connect directly without a central relay, a local firewall or strict router [NAT](https://en.wikipedia.org/wiki/Network_address_translation) can block inbound connections. When that happens, `upcom` times out cleanly and prints three concise recovery steps tailored to your operating system.

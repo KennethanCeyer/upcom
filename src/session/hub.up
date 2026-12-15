@@ -9,8 +9,9 @@ import file
 import path
 import codeEncode from core.code
 import E2eeSession, RateLimiter, e2eeDeriveRoomKey from core.crypto_e2ee
-import WireEnvelope, protoSanitizePeerName, protoOpenEnvelope, protoSealEnvelope, protoMakePeers, protoMakeMsg, protoMakeClip, protoEnvelopeFromJson from core.protocol
-import PeerChannel, peerAcceptAuth from transport.tcp_peer
+import WireEnvelope, protoSanitizePeerName, protoOpenEnvelope, protoSealEnvelope, protoEncodeFastEnvelope, protoDecodeFastEnvelope, protoMakePeers, protoMakeMsg, protoMakeClip, protoMakePresence, protoFormatPresenceSnapshot, protoEnvelopeFromJson from core.protocol
+import PeerChannel, peerAcceptAuth, peerAcceptIpcAuth from transport.tcp_peer
+import ipcSupported, ipcSocketPath, ipcListen, ipcUnlink from transport.ipc_peer
 import udpHandleProbePacket from transport.udp_probe
 import FileTransferState, fileBeginReceive, fileAcceptChunk, filePrepareEnvelopes from transfer.files
 import clipWrite from platform.clipboard
@@ -18,12 +19,14 @@ import storeReceivedDir, storeAppendInbox, storeSaveSession, SessionRecord from 
 import Router from uplift.routing.router
 import WebBridgeState, webBuildRouter, webServeRawRequest from web.server
 
-## Active authenticated TCP peer slot tracked by the GroupHub event loop.
+## Active authenticated peer slot tracked by the GroupHub event loop (TCP or local Unix IPC).
 class HubPeer {
     fd: int
     name: str
     remoteHost: str
     remotePort: int
+    transport: str
+    fastPlain: bool
     sess: E2eeSession
     rxBuf: str
 
@@ -34,12 +37,14 @@ class HubPeer {
         this.name = ch.remotePeer
         this.remoteHost = ch.remoteHost
         this.remotePort = ch.remotePort
+        this.transport = ch.transport
+        this.fastPlain = ch.fastPlain
         this.sess = ch.sess
         this.rxBuf = ""
     }
 }
 
-## Multi-peer encrypted group host driven by a single non-blocking `asyncio` event loop.
+## Multi-peer encrypted group host driven by a single non-blocking `asyncio` event loop (bridging local zero-cost IPC, E2EE TCP/UDP, and optional Web UI).
 class GroupHub {
     hostName: str
     bindHost: str
@@ -52,12 +57,16 @@ class GroupHub {
     roomKey: str
     joinCode: str
     webEnabled: bool
+    localOnly: bool
+    ipcPath: str
     tcpListenFd: int
+    ipcListenFd: int
     udpFd: int
     webListenFd: int
     loopId: int
     limiter: RateLimiter
     peers: list<HubPeer>
+    peerStatus: Map<str, str>
     transfers: Map<str, FileTransferState>
     hostInbox: list<WireEnvelope>
     receivedDir: str
@@ -89,12 +98,16 @@ class GroupHub {
         this.roomKey = e2eeDeriveRoomKey(this.secretHex, passphrase)
         this.joinCode = ""
         this.webEnabled = webEnabled
+        this.localOnly = false
+        this.ipcPath = ""
         this.tcpListenFd = -1
+        this.ipcListenFd = -1
         this.udpFd = -1
         this.webListenFd = -1
         this.loopId = 0
         this.limiter = RateLimiter(5, 2000)
         this.peers = list<HubPeer>()
+        this.peerStatus = Map<str, str>()
         this.transfers = Map<str, FileTransferState>()
         this.hostInbox = list<WireEnvelope>()
         this.receivedDir = storeReceivedDir()
@@ -128,7 +141,10 @@ class GroupHub {
         this.roomKey = e2eeDeriveRoomKey(this.secretHex, passphrase)
         this.joinCode = ""
         this.webEnabled = webEnabled
+        this.localOnly = false
+        this.ipcPath = ""
         this.peers.clear()
+        this.peerStatus = Map<str, str>()
         this.hostInbox.clear()
         this.webState.roomKey = this.roomKey
         this.webState.passphrase = passphrase
@@ -145,42 +161,72 @@ class GroupHub {
         this.webState.bannedPeers = Map<str, int>()
     }
 
-    ## Binds TCP, UDP, and optional uplift Web Bridge sockets and registers them on the `asyncio` event loop.
+    ## Switches the hub to zero-port local-only IPC mode (Unix Domain Socket only, no TCP/UDP/Web ports opened).
+    ## @param enabled True to disable network sockets and serve only same-machine IPC peers.
+    func setLocalOnly(enabled: bool) -> nil {
+        this.localOnly = enabled
+        if enabled {
+            this.webEnabled = false
+        }
+    }
+
+    ## Binds local Unix Domain Socket IPC (plus TCP, UDP, and optional uplift Web Bridge unless `localOnly` is set) and registers them on the `asyncio` event loop.
     ## @returns True on successful startup.
     func start() -> bool {
-        lfd = net.listenReuse(this.bindHost, this.port, 128)
-        if lfd < 0 { return false }
-        this.tcpListenFd = lfd
-        this.port = net.port(lfd)
-
-        # Bind UDP reachability probe on same port if available, otherwise ephemeral
-        ufd = net.udpBind(this.bindHost, this.port)
-        if ufd < 0 {
-            ufd = net.udpBind(this.bindHost, 0)
-        }
-        if ufd >= 0 {
-            net.setNonBlocking(ufd, true)
-            this.udpFd = ufd
-            this.udpPort = net.port(ufd)
-        }
-
-        if this.webEnabled {
-            wfd = net.listenReuse(this.bindHost, this.webPort, 64)
-            if wfd >= 0 {
-                this.webListenFd = wfd
-                this.webPort = net.port(wfd)
-            } else {
-                this.webEnabled = false
+        if ipcSupported() {
+            sp = ipcSocketPath(this.roomKey)
+            ifd = ipcListen(sp, 64)
+            if ifd >= 0 {
+                this.ipcListenFd = ifd
+                this.ipcPath = sp
             }
         }
 
-        adv = this.advertisedHost
-        if adv == "" { adv = net.localIpv4() }
-        if this.bindHost == "127.0.0.1" && this.advertisedHost == "" {
-            adv = "127.0.0.1"
+        if this.localOnly && this.ipcListenFd >= 0 {
+            this.port = 1
+            this.udpPort = 0
+            this.webPort = 0
+            this.webEnabled = false
+            this.advertisedHost = "127.0.0.1"
+            this.joinCode = codeEncode("127.0.0.1", 1, this.secretHex, false, false, this.passphrase != "")
+        } else {
+            lfd = net.listenReuse(this.bindHost, this.port, 128)
+            if lfd < 0 {
+                this.stop()
+                return false
+            }
+            this.tcpListenFd = lfd
+            this.port = net.port(lfd)
+
+            # Bind UDP reachability probe on same port if available, otherwise ephemeral
+            ufd = net.udpBind(this.bindHost, this.port)
+            if ufd < 0 {
+                ufd = net.udpBind(this.bindHost, 0)
+            }
+            if ufd >= 0 {
+                net.setNonBlocking(ufd, true)
+                this.udpFd = ufd
+                this.udpPort = net.port(ufd)
+            }
+
+            if this.webEnabled {
+                wfd = net.listenReuse(this.bindHost, this.webPort, 64)
+                if wfd >= 0 {
+                    this.webListenFd = wfd
+                    this.webPort = net.port(wfd)
+                } else {
+                    this.webEnabled = false
+                }
+            }
+
+            adv = this.advertisedHost
+            if adv == "" { adv = net.localIpv4() }
+            if this.bindHost == "127.0.0.1" && this.advertisedHost == "" {
+                adv = "127.0.0.1"
+            }
+            this.advertisedHost = adv
+            this.joinCode = codeEncode(adv, this.port, this.secretHex, this.webEnabled, false, this.passphrase != "")
         }
-        this.advertisedHost = adv
-        this.joinCode = codeEncode(adv, this.port, this.secretHex, this.webEnabled, false, this.passphrase != "")
 
         lp = asyncio.loopNew(128)
         if lp == 0 {
@@ -188,12 +234,17 @@ class GroupHub {
             return false
         }
         this.loopId = lp
-        asyncio.loopAdd(lp, this.tcpListenFd, 1, 1)
+        if this.tcpListenFd >= 0 {
+            asyncio.loopAdd(lp, this.tcpListenFd, 1, 1)
+        }
         if this.udpFd >= 0 {
             asyncio.loopAdd(lp, this.udpFd, 1, 2)
         }
         if this.webListenFd >= 0 {
             asyncio.loopAdd(lp, this.webListenFd, 1, 3)
+        }
+        if this.ipcListenFd >= 0 {
+            asyncio.loopAdd(lp, this.ipcListenFd, 1, 4)
         }
         this.running = true
 
@@ -205,6 +256,7 @@ class GroupHub {
         rec.host = this.advertisedHost
         rec.port = this.port
         rec.webPort = this.webPort
+        rec.ipcPath = this.ipcPath
         storeSaveSession(rec)
         return true
     }
@@ -228,20 +280,54 @@ class GroupHub {
         return names
     }
 
-    ## Broadcasts the updated peer roster to all connected TCP peers and updates the Web Bridge state.
+    ## Formats a wire frame using the zero-crypto fast path for local IPC peers and E2EE AEAD for TCP peers.
+    func encodeForPeer(p: HubPeer, env: WireEnvelope) -> str {
+        if p.fastPlain {
+            return protoEncodeFastEnvelope(env)
+        }
+        return protoSealEnvelope(p.sess, env)
+    }
+
+    ## Updates the host's structured presence snapshot and broadcasts it out-of-band without polluting chat inboxes.
+    func setHostStatus(statusJson: str) -> nil {
+        this.peerStatus[this.hostName] = statusJson
+        env = protoMakePresence(this.hostName, statusJson, time.nowMs())
+        for i in range(len(this.peers)) {
+            frame = this.encodeForPeer(this.peers[i], env)
+            net.writeAllFd(this.peers[i].fd, frame)
+        }
+    }
+
+    ## Sends all currently cached peer presence snapshots to a newly connected peer.
+    func syncPresenceToPeer(p: HubPeer) -> nil {
+        ks = this.peerStatus.keys()
+        for i in range(len(ks)) {
+            k = ks[i]
+            env = protoMakePresence(k, this.peerStatus[k], time.nowMs())
+            frame = this.encodeForPeer(p, env)
+            net.writeAllFd(p.fd, frame)
+        }
+    }
+
+    ## Returns a compact JSON presence snapshot and optional file/worktree conflict check across active sessions.
+    func statusSnapshotJson(checkPath: str) -> str {
+        return protoFormatPresenceSnapshot(this.hostName, this.peerStatus, checkPath)
+    }
+
+    ## Broadcasts the updated peer roster to all connected TCP and IPC peers and updates the Web Bridge state.
     func broadcastPeers() -> nil {
         names = this.peerNames()
         this.webState.setPeers(names)
         env = protoMakePeers(this.hostName, names, time.nowMs())
         for i in range(len(this.peers)) {
-            frame = protoSealEnvelope(this.peers[i].sess, env)
+            frame = this.encodeForPeer(this.peers[i], env)
             net.writeAllFd(this.peers[i].fd, frame)
         }
     }
 
     ## Sends an envelope from the host to a specific peer or broadcasts to all connected peers.
     ## @param env WireEnvelope to deliver.
-    ## @returns Number of TCP peers written to.
+    ## @returns Number of connected peers written to.
     func sendFromHost(env: WireEnvelope) -> int {
         env.fromPeer = this.hostName
         this.webState.recordMessage(env)
@@ -249,7 +335,7 @@ class GroupHub {
         for i in range(len(this.peers)) {
             p = this.peers[i]
             if env.toPeer == "all" || env.toPeer == p.name {
-                frame = protoSealEnvelope(p.sess, env)
+                frame = this.encodeForPeer(p, env)
                 if net.writeAllFd(p.fd, frame) == len(frame) {
                     sent += 1
                 }
@@ -388,6 +474,19 @@ class GroupHub {
             this.broadcastPeers()
             return
         }
+        if env.kind == "presence" {
+            if this.bannedPeers.has(protoSanitizePeerName(senderName)) {
+                return
+            }
+            this.peerStatus[senderName] = env.body
+            for i in range(len(this.peers)) {
+                p = this.peers[i]
+                if p.name == senderName { continue }
+                frame = this.encodeForPeer(p, env)
+                net.writeAllFd(p.fd, frame)
+            }
+            return
+        }
         if this.paused && senderName != this.hostName {
             return
         }
@@ -430,12 +529,12 @@ class GroupHub {
             }
         }
 
-        # Relay to other connected TCP peers
+        # Relay to other connected TCP/IPC peers
         for i in range(len(this.peers)) {
             p = this.peers[i]
             if p.name == senderName { continue }
             if env.toPeer == "all" || env.toPeer == p.name {
-                frame = protoSealEnvelope(p.sess, env)
+                frame = this.encodeForPeer(p, env)
                 net.writeAllFd(p.fd, frame)
             }
         }
@@ -456,7 +555,11 @@ class GroupHub {
             }
         }
         if idx >= 0 {
+            gone = this.peers[idx].name
             this.peers.remove(idx)
+            if this.peerStatus.has(gone) {
+                this.peerStatus.delete(gone)
+            }
             this.broadcastPeers()
         }
     }
@@ -482,6 +585,32 @@ class GroupHub {
         this.peers.push(hp)
         asyncio.loopAdd(this.loopId, hp.fd, 1, 100 + hp.fd)
         this.broadcastPeers()
+        this.syncPresenceToPeer(hp)
+    }
+
+    ## Accepts one incoming same-machine Unix Domain Socket connection, enforcing room-key knock auth, pause state, and deny list.
+    func handleIpcAccept() -> nil {
+        if this.ipcListenFd < 0 { return }
+        cfd = net.acceptNb(this.ipcListenFd)
+        if cfd < 0 { return }
+        if this.paused {
+            net.closeFd(cfd)
+            return
+        }
+        ch = peerAcceptIpcAuth(cfd, this.roomKey, this.hostName, this.peerNames(), this.limiter, 2000)
+        if !ch.ok {
+            return
+        }
+        if this.isDenied(ch.remotePeer, ch.remoteHost) {
+            net.closeFd(ch.fd)
+            return
+        }
+        net.setNonBlocking(ch.fd, true)
+        hp = HubPeer(ch)
+        this.peers.push(hp)
+        asyncio.loopAdd(this.loopId, hp.fd, 1, 100 + hp.fd)
+        this.broadcastPeers()
+        this.syncPresenceToPeer(hp)
     }
 
     ## Handles one incoming UDP reachability probe packet with silent drop on invalid auth.
@@ -557,7 +686,12 @@ class GroupHub {
             line = this.peers[idx].rxBuf.readN(0, nl).toStr().trim()
             this.peers[idx].rxBuf = this.peers[idx].rxBuf.readN(nl + 1, len(this.peers[idx].rxBuf) - nl - 1).toStr()
             if line == "" { continue }
-            env = protoOpenEnvelope(this.peers[idx].sess, line)
+            env = WireEnvelope()
+            if this.peers[idx].fastPlain && line.startsWith("P|") {
+                env = protoDecodeFastEnvelope(line)
+            } else {
+                env = protoOpenEnvelope(this.peers[idx].sess, line)
+            }
             if env.kind == "" {
                 # Tampered or replayed frame -> drop peer immediately
                 this.dropPeerFd(fd)
@@ -585,6 +719,8 @@ class GroupHub {
                 this.handleUdpReadable()
             } else if tag == 3 {
                 this.handleWebAccept()
+            } else if tag == 4 {
+                this.handleIpcAccept()
             } else if tag >= 100 {
                 this.handlePeerReadable(tag - 100)
             }
@@ -604,6 +740,7 @@ class GroupHub {
         this.peers = list<HubPeer>()
         if this.loopId != 0 {
             if this.tcpListenFd >= 0 { asyncio.loopDel(this.loopId, this.tcpListenFd) }
+            if this.ipcListenFd >= 0 { asyncio.loopDel(this.loopId, this.ipcListenFd) }
             if this.udpFd >= 0 { asyncio.loopDel(this.loopId, this.udpFd) }
             if this.webListenFd >= 0 { asyncio.loopDel(this.loopId, this.webListenFd) }
             asyncio.loopClose(this.loopId)
@@ -612,6 +749,14 @@ class GroupHub {
         if this.tcpListenFd >= 0 {
             net.closeFd(this.tcpListenFd)
             this.tcpListenFd = -1
+        }
+        if this.ipcListenFd >= 0 {
+            net.closeFd(this.ipcListenFd)
+            this.ipcListenFd = -1
+        }
+        if this.ipcPath != "" {
+            ipcUnlink(this.ipcPath)
+            this.ipcPath = ""
         }
         if this.udpFd >= 0 {
             net.closeFd(this.udpFd)

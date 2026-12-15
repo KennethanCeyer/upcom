@@ -6,13 +6,13 @@ import net
 import json
 import time
 import crypto
-import WireEnvelope, protoDefaultPeerName, protoEnvelopeToJson, protoMakeMsg, protoMakeClip from core.protocol
+import WireEnvelope, protoDefaultPeerName, protoEnvelopeToJson, protoMakeMsg, protoMakeClip, protoBuildPresenceJson from core.protocol
 import GroupHub from session.hub
 import GroupClient from session.client
 import filePrepareEnvelopes from transfer.files
 import clipRead, clipWrite from platform.clipboard
 import fwRunDoctor, fwFallbackSteps from platform.firewall
-import storeReadInbox, storeClearInbox from session.store
+import storeReadInbox, storeClearInbox, storeLoadSession from session.store
 
 ## Stateful runtime held by the MCP server across JSON-RPC tool invocations.
 class McpSessionState {
@@ -87,16 +87,27 @@ func mcpBuildTools() -> Json {
     pHost.set("ip", mcpProp("string", "Optional IPv4 address encoded in the join code"))
     pHost.set("passphrase", mcpProp("string", "Optional extra shared passphrase"))
     pHost.set("web", mcpProp("boolean", "Enable uplift-powered Mobile Web UI bridge (default: true)"))
-    tools.push(mcpMakeTool("upcom_host", "Start an encrypted zero-server peer group and return its join code", pHost, list<str>()))
+    pHost.set("local", mcpProp("boolean", "Zero-port local-only IPC mode (Unix Domain Socket only for same-machine sessions; skips TCP/UDP/Web)"))
+    tools.push(mcpMakeTool("upcom_host", "Start an encrypted zero-server peer group (with automatic near-zero-cost same-machine Unix IPC) and return its join code", pHost, list<str>()))
 
     pJoin = json.object()
-    pJoin.set("code", mcpProp("string", "join code issued by the host"))
+    pJoin.set("code", mcpProp("string", "Join code issued by the host (omit to auto-join the active local session on this machine)"))
     pJoin.set("name", mcpProp("string", "Display peer handle for this agent or machine (default: hostname or local IP)"))
     pJoin.set("passphrase", mcpProp("string", "Optional shared passphrase if required by host"))
     pJoin.set("timeoutMs", mcpProp("integer", "Connection timeout in milliseconds (default: 2500)"))
-    tools.push(mcpMakeTool("upcom_join", "Join an encrypted peer group using a join code", pJoin, ["code"]))
+    tools.push(mcpMakeTool("upcom_join", "Join a peer group (automatically uses zero-cost Unix IPC on the same machine, or E2EE TCP across the network)", pJoin, list<str>()))
 
     tools.push(mcpMakeTool("upcom_peers", "List distinct peer handles currently in the active group", json.object(), list<str>()))
+
+    pStatus = json.object()
+    pStatus.set("state", mcpProp("string", "Optional session state to publish: working, idle, blocked, or done"))
+    pStatus.set("worktree", mcpProp("string", "Optional git worktree or repo directory path this session is working in"))
+    pStatus.set("branch", mcpProp("string", "Optional git branch name"))
+    pStatus.set("task", mcpProp("string", "Optional 1-line summary of the active task"))
+    pStatus.set("plan", mcpProp("string", "Optional concise 1-line execution plan (never paste full transcripts)"))
+    pStatus.set("files", mcpProp("string", "Optional comma-separated file paths currently being edited or claimed"))
+    pStatus.set("checkPath", mcpProp("string", "Optional file or worktree path to check for conflicts with other active sessions before editing"))
+    tools.push(mcpMakeTool("upcom_status", "Publish or inspect lightweight out-of-band agent presence (worktree, branch, task, 1-line plan, claimed files) and detect edit conflicts without polluting chat context", pStatus, list<str>()))
 
     pSend = json.object()
     pSend.set("to", mcpProp("string", "Target peer handle or 'all' for group broadcast"))
@@ -181,8 +192,12 @@ func mcpDispatchTool(state: McpSessionState, name: str, args: Json) -> Json {
         if args.has("passphrase") { passphrase = args.get("passphrase").asStr() }
         webOn = true
         if args.has("web") { webOn = args.get("web").asBool() }
+        localOnly = false
+        if args.has("local") { localOnly = args.get("local").asBool() }
+        if localOnly { webOn = false }
 
         state.hub.configure(hostName, bindHost, advIp, port, passphrase, webOn, 0)
+        if localOnly { state.hub.setLocalOnly(true) }
         if !state.hub.start() {
             return mcpTextResult("failed to start upcom host on " + bindHost + ":" + str(port), true)
         }
@@ -194,13 +209,24 @@ func mcpDispatchTool(state: McpSessionState, name: str, args: Json) -> Json {
         out.setStr("host", state.hub.advertisedHost)
         out.setInt("port", state.hub.port)
         out.setInt("webPort", state.hub.webPort)
+        tr = "tcp"
+        if state.hub.ipcPath != "" {
+            if state.hub.localOnly && state.hub.tcpListenFd < 0 { tr = "ipc" }
+            else { tr = "tcp+ipc" }
+            out.setStr("ipcPath", state.hub.ipcPath)
+        }
+        out.setStr("transport", tr)
         return mcpTextResult(out.stringify(), false)
     }
 
     if name == "upcom_join" {
         state.reset()
         codeStr = ""
-        if args.has("code") { codeStr = args.get("code").asStr() }
+        if args.has("code") { codeStr = args.get("code").asStr().trim() }
+        if codeStr == "" {
+            rec = storeLoadSession()
+            codeStr = rec.code
+        }
         peerName = protoDefaultPeerName(os.hostname(), net.localIpv4())
         if args.has("name") && args.get("name").asStr().trim() != "" {
             peerName = args.get("name").asStr().trim()
@@ -222,6 +248,7 @@ func mcpDispatchTool(state: McpSessionState, name: str, args: Json) -> Json {
         out.setStr("role", "client")
         out.setStr("peer", state.client.channel.peerId)
         out.setStr("hostPeer", state.client.channel.remotePeer)
+        out.setStr("transport", state.client.channel.transport)
         pArr = json.array()
         for i in range(len(state.client.peers)) { pArr.pushStr(state.client.peers[i]) }
         out.set("peers", pArr)
@@ -241,6 +268,46 @@ func mcpDispatchTool(state: McpSessionState, name: str, args: Json) -> Json {
             pArr = json.array()
             for i in range(len(state.client.peers)) { pArr.pushStr(state.client.peers[i]) }
             return mcpTextResult(pArr.stringify(), false)
+        }
+        return mcpTextResult("no active group; call upcom_host or upcom_join first", true)
+    }
+
+    if name == "upcom_status" {
+        st = ""
+        wt = ""
+        br = ""
+        tk = ""
+        pl = ""
+        fl = ""
+        chk = ""
+        if args.has("state") { st = args.get("state").asStr() }
+        if args.has("worktree") { wt = args.get("worktree").asStr() }
+        if args.has("branch") { br = args.get("branch").asStr() }
+        if args.has("task") { tk = args.get("task").asStr() }
+        if args.has("plan") { pl = args.get("plan").asStr() }
+        if args.has("files") { fl = args.get("files").asStr() }
+        if args.has("checkPath") { chk = args.get("checkPath").asStr() }
+        hasUpdate = st != "" || wt != "" || br != "" || tk != "" || pl != "" || fl != ""
+        if state.mode == "host" {
+            state.hub.step(0)
+            if hasUpdate {
+                tr = "tcp"
+                if state.hub.ipcPath != "" {
+                    if state.hub.localOnly && state.hub.tcpListenFd < 0 { tr = "ipc" }
+                    else { tr = "tcp+ipc" }
+                }
+                payload = protoBuildPresenceJson(state.hub.hostName, st, wt, br, tk, pl, fl, tr, time.nowMs())
+                state.hub.setHostStatus(payload)
+            }
+            return mcpTextResult(state.hub.statusSnapshotJson(chk), false)
+        }
+        if state.mode == "client" {
+            state.client.drainReadable()
+            if hasUpdate {
+                payload = protoBuildPresenceJson(state.client.channel.peerId, st, wt, br, tk, pl, fl, state.client.channel.transport, time.nowMs())
+                state.client.publishStatus(payload)
+            }
+            return mcpTextResult(state.client.statusSnapshotJson(chk), false)
         }
         return mcpTextResult("no active group; call upcom_host or upcom_join first", true)
     }

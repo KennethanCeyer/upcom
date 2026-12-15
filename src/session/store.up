@@ -61,6 +61,7 @@ class SessionRecord {
     host: str
     port: int
     webPort: int
+    ipcPath: str
 
     ## Initializes an empty SessionRecord.
     func init() {
@@ -71,6 +72,7 @@ class SessionRecord {
         this.host = ""
         this.port = 0
         this.webPort = 0
+        this.ipcPath = ""
     }
 }
 
@@ -85,6 +87,7 @@ func storeSaveSession(rec: SessionRecord) -> nil {
     o.setStr("host", rec.host)
     o.setInt("port", rec.port)
     o.setInt("webPort", rec.webPort)
+    if rec.ipcPath != "" { o.setStr("ipcPath", rec.ipcPath) }
     file.writeAll(storeSessionFile(), o.stringify() + "\n")
 }
 
@@ -103,6 +106,7 @@ func storeLoadSession() -> SessionRecord {
     if doc.has("host") { rec.host = doc.get("host").asStr() }
     if doc.has("port") { rec.port = doc.get("port").asInt() }
     if doc.has("webPort") { rec.webPort = doc.get("webPort").asInt() }
+    if doc.has("ipcPath") { rec.ipcPath = doc.get("ipcPath").asStr() }
     return rec
 }
 

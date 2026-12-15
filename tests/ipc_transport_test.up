@@ -1,0 +1,181 @@
+##! Tests for near-zero-cost same-machine Unix Domain Socket IPC, zero-port local-only mode, hybrid IPC+TCP bridging, and security checks.
+
+import os
+import file
+import path
+import net
+import time
+import atomic
+import process
+import GroupHub from session.hub
+import GroupClient from session.client
+import protoBuildPresenceJson from core.protocol
+import ipcSupported from transport.ipc_peer
+
+func bgRunIpcHub(stopAtom: int, readyAtom: int, peerCountAtom: int, localOnly: bool, tmpDir: str) -> int {
+    os.setEnv("UPCOM_HOME", tmpDir)
+    os.setEnv("UPCOM_IPC_DIR", tmpDir)
+    hub = GroupHub("session-a", "127.0.0.1", "127.0.0.1", 0, "", false, 0)
+    if localOnly { hub.setLocalOnly(true) }
+    if !hub.start() {
+        atomic.store(readyAtom, -1)
+        return -1
+    }
+    file.writeAll(path.join(tmpDir, "join_code.txt"), hub.joinCode)
+    file.writeAll(path.join(tmpDir, "ipc_path.txt"), hub.ipcPath)
+    if localOnly {
+        if hub.tcpListenFd != -1 || hub.udpFd != -1 || hub.webListenFd != -1 || hub.ipcListenFd < 0 {
+            hub.stop()
+            atomic.store(readyAtom, -2)
+            return -2
+        }
+    } else {
+        if hub.tcpListenFd < 0 || hub.ipcListenFd < 0 {
+            hub.stop()
+            atomic.store(readyAtom, -3)
+            return -3
+        }
+    }
+    atomic.store(readyAtom, 1)
+
+    deadline = time.nowMs() + 10000
+    while atomic.load(stopAtom) == 0 && time.nowMs() < deadline {
+        hub.step(10)
+        atomic.store(peerCountAtom, len(hub.peers))
+    }
+    finalPeers = len(hub.peers)
+    hub.stop()
+    return finalPeers
+}
+
+test "local-only IPC mode uses zero network ports and delivers fast same-machine messages" {
+    if !ipcSupported() { return }
+    tmpDir = path.join(file.tempDir(), "upcom_ipc_t1_" + str(os.pid()))
+    process.exec("rm -rf '" + tmpDir + "'")
+    file.mkdirAll(tmpDir)
+    os.setEnv("UPCOM_HOME", tmpDir)
+    os.setEnv("UPCOM_IPC_DIR", tmpDir)
+    os.setEnv("UPCOM_DISABLE_IPC", "")
+
+    stopA = atomic.new(0)
+    readyA = atomic.new(0)
+    peersA = atomic.new(0)
+
+    fHub = up bgRunIpcHub(stopA, readyA, peersA, true, tmpDir)
+    while atomic.load(readyA) == 0 {
+        time.sleepMs(5)
+    }
+    assertEq(atomic.load(readyA), 1)
+    joinCode = file.readAll(path.join(tmpDir, "join_code.txt")).trim()
+    sockFile = file.readAll(path.join(tmpDir, "ipc_path.txt")).trim()
+    assertTrue(file.exists(sockFile))
+
+    # Connect two local sessions over fast Unix Domain Socket IPC
+    c1 = GroupClient()
+    c2 = GroupClient()
+    assertTrue(c1.connect(joinCode, "session-b", "", 1500))
+    assertEq(c1.channel.transport, "ipc")
+    assertTrue(c1.channel.fastPlain)
+
+    assertTrue(c2.connect(joinCode, "session-c", "", 1500))
+    assertEq(c2.channel.transport, "ipc")
+    assertTrue(c2.channel.fastPlain)
+
+    # Out-of-band presence: session-b publishes worktree/branch/plan/files -> session-c detects conflict with ZERO inbox pollution
+    pJson = protoBuildPresenceJson("session-b", "working", "/repo/wt-auth", "feat/oauth", "Refactor OAuth", "Swap token store then run tests", "src/auth.up,src/session.up", "ipc", time.nowMs())
+    assertTrue(c1.publishStatus(pJson))
+    time.sleepMs(40)
+    c2.drainReadable()
+    # Presence MUST NOT pollute chat inbox
+    assertEq(len(c2.inbox), 0)
+    snapConflict = c2.statusSnapshotJson("src/auth.up")
+    assertTrue(snapConflict.contains("\"hasConflict\":true"))
+    assertTrue(snapConflict.contains("feat/oauth"))
+    snapSafe = c2.statusSnapshotJson("src/ui.up")
+    assertTrue(snapSafe.contains("\"hasConflict\":false"))
+
+    # Burst 200 messages end-to-end across local IPC sessions
+    t0 = time.nowMs()
+    for i in range(200) {
+        assertTrue(c1.sendMessage("session-c", "msg-" + str(i)))
+    }
+    deadline = time.nowMs() + 3000
+    while len(c2.inbox) < 200 && time.nowMs() < deadline {
+        c2.waitReactive(50)
+    }
+    elapsed = time.nowMs() - t0
+    assertEq(len(c2.inbox), 200)
+    assertEq(c2.inbox[0].body, "msg-0")
+    assertEq(c2.inbox[199].body, "msg-199")
+    assertTrue(elapsed < 1000)
+
+    c1.disconnect()
+    c2.disconnect()
+    atomic.store(stopA, 1)
+    down fHub
+    # Socket file cleaned up on shutdown
+    assertFalse(file.exists(sockFile))
+
+    os.setEnv("UPCOM_IPC_DIR", "")
+    process.exec("rm -rf '" + tmpDir + "'")
+}
+
+test "hybrid hub seamlessly bridges same-machine fast IPC peers with remote E2EE TCP peers" {
+    if !ipcSupported() { return }
+    tmpDir = path.join(file.tempDir(), "upcom_ipc_t2_" + str(os.pid()))
+    process.exec("rm -rf '" + tmpDir + "'")
+    file.mkdirAll(tmpDir)
+    os.setEnv("UPCOM_HOME", tmpDir)
+    os.setEnv("UPCOM_IPC_DIR", tmpDir)
+    os.setEnv("UPCOM_DISABLE_IPC", "")
+
+    stopA = atomic.new(0)
+    readyA = atomic.new(0)
+    peersA = atomic.new(0)
+
+    fHub = up bgRunIpcHub(stopA, readyA, peersA, false, tmpDir)
+    while atomic.load(readyA) == 0 {
+        time.sleepMs(5)
+    }
+    assertEq(atomic.load(readyA), 1)
+    joinCode = file.readAll(path.join(tmpDir, "join_code.txt")).trim()
+
+    # Peer 1 joins locally -> auto-upgrades to zero-cost IPC
+    localPeer = GroupClient()
+    assertTrue(localPeer.connect(joinCode, "local-agent", "", 1500))
+    assertEq(localPeer.channel.transport, "ipc")
+    assertTrue(localPeer.channel.fastPlain)
+
+    # Peer 2 joins with IPC disabled (simulating remote machine) -> E2EE TCP
+    os.setEnv("UPCOM_DISABLE_IPC", "1")
+    remotePeer = GroupClient()
+    assertTrue(remotePeer.connect(joinCode, "remote-agent", "", 1500))
+    assertEq(remotePeer.channel.transport, "tcp")
+    assertFalse(remotePeer.channel.fastPlain)
+    os.setEnv("UPCOM_DISABLE_IPC", "")
+
+    # Message from fast IPC peer reaches E2EE TCP peer seamlessly
+    assertTrue(localPeer.sendMessage("remote-agent", "hello-from-ipc"))
+    remotePeer.waitReactive(500)
+    assertTrue(len(remotePeer.inbox) >= 1)
+    assertEq(remotePeer.inbox[len(remotePeer.inbox) - 1].body, "hello-from-ipc")
+
+    # Reply from E2EE TCP peer reaches fast IPC peer seamlessly
+    assertTrue(remotePeer.sendMessage("local-agent", "hello-from-tcp"))
+    localPeer.waitReactive(500)
+    assertTrue(len(localPeer.inbox) >= 1)
+    assertEq(localPeer.inbox[len(localPeer.inbox) - 1].body, "hello-from-tcp")
+
+    # Security: raw plaintext P| frame injected over TCP MUST be rejected (peer dropped)
+    rawTcpFrame = "P|{\"kind\":\"msg\",\"from\":\"remote-agent\",\"to\":\"all\",\"body\":\"forged\"}\n"
+    net.writeAllFd(remotePeer.channel.fd, rawTcpFrame)
+    time.sleepMs(80)
+    assertEq(atomic.load(peersA), 1)
+
+    localPeer.disconnect()
+    remotePeer.disconnect()
+    atomic.store(stopA, 1)
+    down fHub
+    os.setEnv("UPCOM_IPC_DIR", "")
+    process.exec("rm -rf '" + tmpDir + "'")
+}

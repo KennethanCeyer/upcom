@@ -169,7 +169,7 @@ test "mcp JSON-RPC 2.0 server lifecycle host join send wait file clipboard docto
     assertTrue(pingResp.has("result"))
 
     listResp = json.parse(mcpHandleLine(cliState, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/list\"}"))
-    assertEq(listResp.get("result").get("tools").len(), 10)
+    assertEq(listResp.get("result").get("tools").len(), 11)
 
     assertEq(mcpHandleLine(cliState, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"), "")
     assertTrue(mcpHandleLine(cliState, "{bad").contains("-32700"))

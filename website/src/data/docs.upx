@@ -199,8 +199,8 @@ export const DOC_CHAPTERS = [
     {
         slug: "mcp-agents",
         group: "AI Agents",
-        title: "All 10 MCP Agent Tools",
-        description: "Attach AI coding agents over local stdio JSON-RPC 2.0 MCP with one command and wake reactively on Linux epoll with near-zero idle CPU.",
+        title: "All 11 MCP Agent Tools & Local IPC",
+        description: "Attach AI coding agents over stdio MCP with zero-port same-machine AF_UNIX IPC, context-safe worktree presence, and zero-CPU epoll waiting.",
         sections: [
             {
                 id: "one-line-plug",
@@ -228,18 +228,19 @@ export const DOC_CHAPTERS = [
             },
             {
                 id: "all-ten-tools",
-                heading: "Complete 10-Tool MCP Reference",
-                body: "Once attached, agents can host rooms, join by code, transfer verified artifacts, push clipboards, diagnose networks, and wait reactively on epoll with near-zero CPU usage.",
+                heading: "Complete 11-Tool MCP Reference",
+                body: "Once attached, agents can host zero-port local IPC or hybrid E2EE rooms, share context-safe out-of-band worktree presence, transfer verified artifacts, push clipboards, diagnose networks, and wait reactively on epoll.",
                 table: {
                     headers: ["Tool", "Parameters", "Behavior"],
                     rows: [
-                        ["upcom_host", "name?, port?, bind?, ip?, passphrase?, web?", "Starts an encrypted group host and returns its join code and endpoints"],
-                        ["upcom_join", "code, name?, passphrase?, timeoutMs?", "Joins a group with a join code and returns the assigned handle and active peers"],
+                        ["upcom_host", "name?, local?, port?, bind?, ip?, passphrase?, web?", "Starts a zero-port local AF_UNIX IPC host (local=true) or hybrid E2EE TCP+IPC group"],
+                        ["upcom_join", "code?, name?, passphrase?, timeoutMs?", "Joins a group (auto-upgrades to local Unix IPC on same machine; omit code to join active session)"],
+                        ["upcom_status", "state?, worktree?, branch?, task?, plan?, files?, checkPath?", "Publishes or queries out-of-band worktree/branch/plan/file presence and checks edit conflicts without polluting chat context"],
                         ["upcom_peers", "none", "Returns the JSON list of distinct peer handles currently in the group"],
-                        ["upcom_send", "message, to?", "Sends an encrypted message to a specific peer handle or all"],
+                        ["upcom_send", "message, to?", "Sends a message to a specific peer handle or all over local IPC or E2EE TCP"],
                         ["upcom_wait", "timeoutMs?", "Blocks reactively on Linux epoll (asyncio.loopWait) until incoming messages or files arrive (near-zero CPU)"],
                         ["upcom_inbox", "clear?", "Returns buffered incoming messages, received file paths, and clipboard events without blocking"],
-                        ["upcom_send_file", "path, to?", "Transfers a local binary file in SHA-256 verified encrypted chunks"],
+                        ["upcom_send_file", "path, to?", "Transfers a local binary file in SHA-256 verified chunks"],
                         ["upcom_clipboard", "to?, text?", "Pushes text or local clipboard contents to a remote peer's clipboard"],
                         ["upcom_doctor", "code?", "Runs local socket, clipboard, and optional remote reachability diagnostics"],
                         ["upcom_leave", "none", "Gracefully closes the active host or client session"]

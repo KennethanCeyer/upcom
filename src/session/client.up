@@ -4,7 +4,7 @@ import net
 import asyncio
 import time
 import crypto
-import WireEnvelope, protoMakeMsg, protoMakeClip, protoOpenEnvelope from core.protocol
+import WireEnvelope, protoMakeMsg, protoMakeClip, protoMakePresence, protoFormatPresenceSnapshot, protoOpenEnvelope, protoDecodeFastEnvelope from core.protocol
 import PeerChannel, peerDialCode from transport.tcp_peer
 import FileTransferState, filePrepareEnvelopes, fileBeginReceive, fileAcceptChunk from transfer.files
 import clipWrite from platform.clipboard
@@ -15,6 +15,7 @@ class GroupClient {
     channel: PeerChannel
     loopId: int
     peers: list<str>
+    peerStatus: Map<str, str>
     inbox: list<WireEnvelope>
     transfers: Map<str, FileTransferState>
     receivedDir: str
@@ -27,6 +28,7 @@ class GroupClient {
         this.channel = PeerChannel()
         this.loopId = 0
         this.peers = list<str>()
+        this.peerStatus = Map<str, str>()
         this.inbox = list<WireEnvelope>()
         this.transfers = Map<str, FileTransferState>()
         this.receivedDir = storeReceivedDir()
@@ -72,6 +74,19 @@ class GroupClient {
     ## @returns True if connected.
     func isConnected() -> bool {
         return this.channel.ok && this.channel.fd >= 0
+    }
+
+    ## Publishes this session's compact structured status out-of-band without polluting any peer's chat inbox.
+    func publishStatus(statusJson: str) -> bool {
+        if !this.isConnected() { return false }
+        this.peerStatus[this.channel.peerId] = statusJson
+        env = protoMakePresence(this.channel.peerId, statusJson, time.nowMs())
+        return this.channel.sendEnvelope(env)
+    }
+
+    ## Returns a compact JSON presence snapshot and optional file/worktree conflict check across active sessions.
+    func statusSnapshotJson(checkPath: str) -> str {
+        return protoFormatPresenceSnapshot(this.channel.peerId, this.peerStatus, checkPath)
     }
 
     ## Sends an encrypted text message to `toPeer` (or `"all"`).
@@ -133,7 +148,12 @@ class GroupClient {
             line = this.channel.rxBuf.readN(0, nl).toStr().trim()
             this.channel.rxBuf = this.channel.rxBuf.readN(nl + 1, len(this.channel.rxBuf) - nl - 1).toStr()
             if line == "" { continue }
-            env = protoOpenEnvelope(this.channel.sess, line)
+            env = WireEnvelope()
+            if this.channel.fastPlain && line.startsWith("P|") {
+                env = protoDecodeFastEnvelope(line)
+            } else {
+                env = protoOpenEnvelope(this.channel.sess, line)
+            }
             if env.kind == "" {
                 this.disconnect()
                 return count
@@ -141,9 +161,19 @@ class GroupClient {
             count += 1
             if env.kind == "peers" {
                 this.peers = list<str>()
+                alive = Map<str, int>()
                 for i in range(len(env.peers)) {
                     this.peers.push(env.peers[i])
+                    alive[env.peers[i]] = 1
                 }
+                sks = this.peerStatus.keys()
+                for i in range(len(sks)) {
+                    if !alive.has(sks[i]) {
+                        this.peerStatus.delete(sks[i])
+                    }
+                }
+            } else if env.kind == "presence" {
+                this.peerStatus[env.fromPeer] = env.body
             } else if env.kind == "file_meta" {
                 fs = fileBeginReceive(env)
                 this.transfers[fs.transferId] = fs
