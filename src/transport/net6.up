@@ -149,6 +149,7 @@ func net6MakeSockaddr6(host: str, port: int) -> CMem {
 
 ## Sets an integer socket option on `fd`.
 func net6SetIntOpt(fd: int, level: int, opt: int, val: int) -> bool {
+    if !net6Supported() { return false }
     optMem = c.alloc(4)
     optMem.zero()
     optMem.write_i32(0, val)
