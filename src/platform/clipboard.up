@@ -45,7 +45,7 @@ func clipWriteCommand(backend: str, tmpPath: str) -> str {
     if backend == "pbcopy" { return "pbcopy < '" + tmpPath + "'" }
     if backend == "clip.exe" {
         if os.platform().toLower().contains("win") {
-            return "clip.exe < \"" + tmpPath + "\""
+            return "clip.exe < \"" + tmpPath.replace("/", "\\") + "\""
         }
         return "clip.exe < '" + tmpPath + "'"
     }

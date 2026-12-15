@@ -245,7 +245,7 @@ test "mcp JSON-RPC 2.0 server lifecycle host join send wait file clipboard docto
         if file.exists("upcom.exe") {
             pingFile = path.join(base, "mcp_ping.json")
             file.writeAll(pingFile, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n")
-            mcpOut = process.capture("upcom.exe mcp < \"" + pingFile + "\"")
+            mcpOut = process.capture("upcom.exe mcp < \"" + pingFile.replace("/", "\\") + "\"")
             file.remove(pingFile)
             assertTrue(mcpOut.contains("\"jsonrpc\":\"2.0\""))
         }

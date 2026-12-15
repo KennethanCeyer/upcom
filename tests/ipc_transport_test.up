@@ -50,7 +50,7 @@ func bgRunIpcHub(stopAtom: int, readyAtom: int, peerCountAtom: int, localOnly: b
 
 func ipcCleanDir(dir: str) -> nil {
     if os.platform() == "windows" {
-        process.exec("rmdir /S /Q \"" + dir + "\" >NUL 2>&1")
+        process.exec("rmdir /S /Q \"" + dir.replace("/", "\\") + "\" >NUL 2>&1")
     } else {
         process.exec("rm -rf '" + dir + "'")
     }
