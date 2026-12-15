@@ -59,6 +59,18 @@ class GroupClient {
         this.loopId = lp
         asyncio.loopAdd(lp, ch.fd, 1, 1)
 
+        # Seed authenticated host and self handles immediately, then process any coalesced frames read after welcome.
+        this.peers = List<str>()
+        if ch.remotePeer != "" {
+            this.peers.push(ch.remotePeer)
+        }
+        if ch.peerId != "" && ch.peerId != ch.remotePeer {
+            this.peers.push(ch.peerId)
+        }
+        if len(this.channel.rxBuf) > 0 {
+            this.drainReadable()
+        }
+
         rec = SessionRecord()
         rec.role = "client"
         rec.peerName = ch.peerId
@@ -133,14 +145,16 @@ class GroupClient {
     ## @returns Number of application envelopes processed.
     func drainReadable() -> int {
         if !this.isConnected() { return 0 }
+        closed = false
         chunk = net.readFd(this.channel.fd, 65536)
         st = net.lastStatus()
         if chunk == "" {
-            if st == -2 { return 0 }
-            this.disconnect()
-            return 0
+            if st != -2 {
+                closed = true
+            }
+        } else {
+            this.channel.rxBuf = this.channel.rxBuf + chunk
         }
-        this.channel.rxBuf = this.channel.rxBuf + chunk
         count = 0
         while true {
             nl = this.channel.rxBuf.indexOf("\n")
@@ -203,6 +217,9 @@ class GroupClient {
                 storeAppendInbox(env)
             }
         }
+        if closed {
+            this.disconnect()
+        }
         return count
     }
 
@@ -212,6 +229,12 @@ class GroupClient {
     func waitReactive(timeoutMs: int) -> int {
         if !this.isConnected() || this.loopId == 0 { return 0 }
         startInbox = len(this.inbox)
+        if this.channel.rxBuf.indexOf("\n") >= 0 {
+            this.drainReadable()
+            if len(this.inbox) > startInbox {
+                return len(this.inbox) - startInbox
+            }
+        }
         deadline = time.nowMs() + timeoutMs
         while true {
             rem = deadline - time.nowMs()

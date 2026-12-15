@@ -41,7 +41,7 @@ class HubPeer {
         this.transport = ch.transport
         this.fastPlain = ch.fastPlain
         this.sess = ch.sess
-        this.rxBuf = ""
+        this.rxBuf = ch.rxBuf
     }
 }
 
@@ -748,14 +748,16 @@ class GroupHub {
             }
         }
         if idx < 0 { return }
+        closed = false
         chunk = net.readFd(fd, 65536)
         st = net.lastStatus()
         if chunk == "" {
-            if st == -2 { return }
-            this.dropPeerFd(fd)
-            return
+            if st != -2 {
+                closed = true
+            }
+        } else {
+            this.peers[idx].rxBuf = this.peers[idx].rxBuf + chunk
         }
-        this.peers[idx].rxBuf = this.peers[idx].rxBuf + chunk
         while true {
             nl = this.peers[idx].rxBuf.indexOf("\n")
             if nl < 0 { break }
@@ -778,6 +780,9 @@ class GroupHub {
                 return
             }
             this.routeEnvelope(this.peers[idx].name, env)
+        }
+        if closed {
+            this.dropPeerFd(fd)
         }
     }
 

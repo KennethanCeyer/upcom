@@ -98,6 +98,22 @@ Reads a single bounded handshake line from a raw socket descriptor before authen
 
 **Returns:** First line without trailing newline, or empty string on timeout/oversize/EOF.
 
+### `peerReadHandshakeInto`
+
+```up
+func peerReadHandshakeInto(fd: int, maxBytes: int, ch: PeerChannel) -> str
+```
+
+Reads a single bounded handshake line from a raw socket descriptor and preserves any coalesced trailing bytes in `ch.rxBuf`.
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Raw socket descriptor. |
+| `maxBytes` | Maximum allowed handshake line bytes before silent drop. |
+| `ch` | PeerChannel whose `rxBuf` receives any bytes read after the first newline. |
+
+**Returns:** First line without trailing newline, or empty string on timeout/oversize/EOF.
+
 ### `peerDialIpcDecoded`
 
 ```up

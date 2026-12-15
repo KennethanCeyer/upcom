@@ -106,6 +106,16 @@ class PeerChannel {
 ## @param maxBytes Maximum allowed handshake line bytes before silent drop.
 ## @returns First line without trailing newline, or empty string on timeout/oversize/EOF.
 func peerReadHandshakeLine(fd: int, maxBytes: int) -> str {
+    tmp = PeerChannel()
+    return peerReadHandshakeInto(fd, maxBytes, tmp)
+}
+
+## Reads a single bounded handshake line from a raw socket descriptor and preserves any coalesced trailing bytes in `ch.rxBuf`.
+## @param fd Raw socket descriptor.
+## @param maxBytes Maximum allowed handshake line bytes before silent drop.
+## @param ch PeerChannel whose `rxBuf` receives any bytes read after the first newline.
+## @returns First line without trailing newline, or empty string on timeout/oversize/EOF.
+func peerReadHandshakeInto(fd: int, maxBytes: int, ch: PeerChannel) -> str {
     buf = ""
     while len(buf) < maxBytes {
         chunk = net.readFd(fd, 512)
@@ -113,6 +123,9 @@ func peerReadHandshakeLine(fd: int, maxBytes: int) -> str {
         buf = buf + chunk
         nl = buf.indexOf("\n")
         if nl >= 0 {
+            if nl + 1 < len(buf) {
+                ch.rxBuf = ch.rxBuf + buf.readN(nl + 1, len(buf) - nl - 1).toStr()
+            }
             return buf.readN(0, nl).toStr().trim()
         }
     }
@@ -150,7 +163,7 @@ func peerDialIpcDecoded(jc: JoinCode, peerName: str, passphrase: str, timeoutMs:
         return ch
     }
 
-    welcomeLine = peerReadHandshakeLine(fd, 512)
+    welcomeLine = peerReadHandshakeInto(fd, 512, ch)
     if !welcomeLine.startsWith("W|") {
         net.closeFd(fd)
         ch.err = "host rejected ipc handshake (wrong code or passphrase)"
@@ -237,7 +250,7 @@ func peerDialCode(codeStr: str, peerName: str, passphrase: str, timeoutMs: int) 
         return ch
     }
 
-    welcomeLine = peerReadHandshakeLine(fd, 512)
+    welcomeLine = peerReadHandshakeInto(fd, 512, ch)
     if !welcomeLine.startsWith("W|") {
         net.closeFd(fd)
         ch.err = "host rejected handshake (wrong code or passphrase)"
@@ -300,7 +313,7 @@ func peerAcceptAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List<st
     net.setNoDelay(fd, true)
 
     # Zero-banner rule: host sends nothing until the client proves knowledge of roomKey.
-    knockLine = peerReadHandshakeLine(fd, 512)
+    knockLine = peerReadHandshakeInto(fd, 512, ch)
     if !knockLine.startsWith("K|") {
         limiter.recordFailure(remoteIp, nowMs)
         net.closeFd(fd)
@@ -389,7 +402,7 @@ func peerAcceptIpcAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List
     net.setNonBlocking(fd, false)
     net.setTimeout(fd, toMs, toMs)
 
-    knockLine = peerReadHandshakeLine(fd, 512)
+    knockLine = peerReadHandshakeInto(fd, 512, ch)
     if !knockLine.startsWith("K|") {
         limiter.recordFailure(remoteIp, nowMs)
         net.closeFd(fd)

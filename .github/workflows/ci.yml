@@ -203,15 +203,17 @@ jobs:
         working-directory: upcom
         shell: bash
         run: |
-          set -euo pipefail
+          set -uo pipefail
+          failed=0
           for f in tests/*_test.up; do
             echo "=== Running $f ==="
             if command -v timeout >/dev/null 2>&1; then
-              timeout 60 up test "$f"
+              timeout 60 up test "$f" || failed=1
             else
-              up test "$f"
+              up test "$f" || failed=1
             fi
           done
+          exit "$failed"
 
       - name: Run test suite (Windows)
         if: runner.os == 'Windows'

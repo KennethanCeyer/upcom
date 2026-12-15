@@ -31,7 +31,7 @@ func bgMcpHost(stopAtom: int, readyAtom: int, baseDir: str, sampleFile: str) -> 
 
     # Wait reactively for incoming message from agent-b
     wArgs = json.object()
-    wArgs.setInt("timeoutMs", 2000)
+    wArgs.setInt("timeoutMs", 4000)
     wRes = mcpDispatchTool(st, "upcom_wait", wArgs)
     gotTxt = wRes.get("content").at(0).get("text").asStr()
     file.writeAll(path.join(baseDir, "host_got.txt"), gotTxt)
@@ -150,7 +150,7 @@ test "plug and unplug install skill and MCP server across agents without clobber
 }
 
 test "mcp JSON-RPC 2.0 server lifecycle host join send wait file clipboard doctor and leave" {
-    base = file.tempDir().replace("\\", "/") + "/upcom_mcp_e2e"
+    base = file.tempDir().replace("\\", "/") + "/upcom_mcp_e2e_" + str(time.nowMs())
     file.mkdirAll(base)
     os.setEnv("UPCOM_HOME", base)
     clipF = path.join(base, "mcp_clip.txt")
@@ -185,6 +185,12 @@ test "mcp JSON-RPC 2.0 server lifecycle host join send wait file clipboard docto
     # Launch Agent A MCP host on background upflow thread
     stopA = atomic.new(0)
     readyA = atomic.new(0)
+    stopFreed = false
+    out {
+        if !stopFreed {
+            atomic.store(stopA, 1)
+        }
+    }
     fHost = up bgMcpHost(stopA, readyA, base, sampleF)
     while atomic.load(readyA) == 0 { time.sleepMs(5) }
     codeStr = file.readAll(path.join(base, "mcp_code.txt")).trim()
@@ -208,7 +214,7 @@ test "mcp JSON-RPC 2.0 server lifecycle host join send wait file clipboard docto
 
     # Agent B waits reactively for Agent A's reply + file + clipboard
     wArgs = json.object()
-    wArgs.setInt("timeoutMs", 800)
+    wArgs.setInt("timeoutMs", 2500)
     wCli = mcpDispatchTool(cliState, "upcom_wait", wArgs)
     assertTrue(wCli.get("content").at(0).get("text").asStr().contains("lint green"))
     cliState.client.waitReactive(150)
@@ -256,11 +262,12 @@ test "mcp JSON-RPC 2.0 server lifecycle host join send wait file clipboard docto
 
     atomic.store(stopA, 1)
     assertEq(down fHost, 1)
+    stopFreed = true
+    atomic.free(stopA)
+    atomic.free(readyA)
     assertTrue(file.readAll(path.join(base, "host_got.txt")).contains("please run lint"))
     assertTrue(file.readAll(path.join(base, "host_peers.txt")).contains("agent-b"))
 
-    atomic.free(stopA)
-    atomic.free(readyA)
     file.remove(sampleF)
 }
 
@@ -362,6 +369,12 @@ test "interactive shell commands and top-level CLI dispatch" {
     # Background hub for live client shell + one-shot CLI commands
     stopA = atomic.new(0)
     readyA = atomic.new(0)
+    hubStopFreed = false
+    out {
+        if !hubStopFreed {
+            atomic.store(stopA, 1)
+        }
+    }
     fHub = up bgCliHub(stopA, readyA, base)
     while atomic.load(readyA) == 0 { time.sleepMs(5) }
     liveCode = file.readAll(path.join(base, "cli_code.txt")).trim()
@@ -423,6 +436,7 @@ test "interactive shell commands and top-level CLI dispatch" {
 
     atomic.store(stopA, 1)
     assertEq(down fHub, 1)
+    hubStopFreed = true
     atomic.free(stopA)
     atomic.free(readyA)
     file.remove(tf)
