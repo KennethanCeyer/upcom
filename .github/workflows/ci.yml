@@ -210,12 +210,7 @@ jobs:
             if command -v timeout >/dev/null 2>&1; then
               timeout 60 up test "$f" || failed=1
             elif command -v python3 >/dev/null 2>&1; then
-              python3 -c 'import subprocess, sys
-try:
-    sys.exit(subprocess.run(sys.argv[1:], timeout=60).returncode)
-except subprocess.TimeoutExpired:
-    print("TIMEOUT (>60s):", " ".join(sys.argv[1:]), file=sys.stderr)
-    sys.exit(124)' up test "$f" || failed=1
+              python3 -c 'import subprocess, sys; sys.exit(subprocess.run(sys.argv[1:], timeout=60).returncode)' up test "$f" || failed=1
             else
               up test "$f" || failed=1
             fi
