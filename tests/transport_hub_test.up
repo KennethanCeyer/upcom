@@ -63,7 +63,7 @@ func bgRunGroupHub(stopAtom: int, readyAtom: int, udpPortAtom: int, webPortAtom:
 }
 
 test "end-to-end encrypted group messaging file transfer clipboard udp probe and silent-drop anti-scanning" {
-    baseDir = "/tmp/upcom_e2e_hub"
+    baseDir = file.tempDir().replace("\\", "/") + "/upcom_e2e_hub"
     file.mkdirAll(baseDir)
     os.setEnv("UPCOM_HOME", baseDir)
     clipFile = path.join(baseDir, "clip.txt")
@@ -357,7 +357,7 @@ func runModerationHub(stopAtom: int, readyAtom: int, cmdAtom: int, tmpDir: str) 
 }
 
 test "host moderation controls kick ban deny unban pause resume across TCP and Web peers" {
-    base = "/tmp/upcom_mod_test_" + str(time.nowMs())
+    base = file.tempDir().replace("\\", "/") + "/upcom_mod_test_" + str(time.nowMs())
     file.mkdirAll(base)
     os.setEnv("UPCOM_HOME", base)
 

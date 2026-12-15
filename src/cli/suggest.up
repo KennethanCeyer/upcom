@@ -202,7 +202,7 @@ func suggestFilePath(tokenStart: int, rawPrefix: str) -> SuggestResult {
     nameQuery = rawPrefix
     lastSlash = -1
     for i in range(len(rawPrefix)) {
-        if rawPrefix.byteAt(i) == 47 { lastSlash = i }
+        if rawPrefix.byteAt(i) == 47 || rawPrefix.byteAt(i) == 92 { lastSlash = i }
     }
     if lastSlash >= 0 {
         dirPrefix = rawPrefix.readN(0, lastSlash + 1).toStr()

@@ -10,7 +10,7 @@ import platform.firewall
 import session.store
 
 test "clipboard backend detection OSC 52 sequence and write/read roundtrip" {
-    base = "/tmp/upcom_plat_test"
+    base = file.tempDir().replace("\\", "/") + "/upcom_plat_test"
     file.mkdirAll(base)
     cfile = path.join(base, "clip_store.txt")
     if file.exists(cfile) { file.remove(cfile) }
@@ -94,7 +94,7 @@ test "firewall allow commands fallback steps and doctor diagnostics" {
 }
 
 test "local session and inbox JSONL persistence roundtrip" {
-    base = "/tmp/upcom_store_test"
+    base = file.tempDir().replace("\\", "/") + "/upcom_store_test"
     file.mkdirAll(base)
     os.setEnv("UPCOM_HOME", base)
     storeClearSession()

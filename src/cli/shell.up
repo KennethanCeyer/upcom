@@ -1,6 +1,7 @@
 ##! Minimalist interactive chat and transfer shell for hosted or joined upcom groups.
 
 import io
+import os
 import term
 import time
 import crypto
@@ -638,14 +639,15 @@ func shellRunHost(hub: GroupHub) -> int {
         ed.setPeers(hub.peerNames(), hub.hostName)
         shellFlushHostInbox(hub, ed)
         if useRaw && !ed.shown { ed.redraw() }
-        if !term.stdinReady(40) { continue }
         if !useRaw {
+            if os.platform() != "windows" && !term.stdinReady(40) { continue }
             raw = term.readLinePrompt(prompt)
             if term.eof() && raw == "" { break }
             if raw.trim() != "" { term.historyAdd(raw.trim()) }
             if shellExecHostLine(hub, raw) < 0 { break }
             continue
         }
+        if !term.stdinReady(40) { continue }
         ev = ed.feedKey(term.readKey())
         if ev == "eof" { break }
         if ev == "line" {
@@ -677,14 +679,15 @@ func shellRunClient(client: GroupClient) -> int {
         ed.setPeers(client.peers, client.channel.peerId)
         shellFlushClientInbox(client, ed)
         if useRaw && !ed.shown { ed.redraw() }
-        if !term.stdinReady(40) { continue }
         if !useRaw {
+            if os.platform() != "windows" && !term.stdinReady(40) { continue }
             raw = term.readLinePrompt(prompt)
             if term.eof() && raw == "" { break }
             if raw.trim() != "" { term.historyAdd(raw.trim()) }
             if shellExecClientLine(client, raw) < 0 { break }
             continue
         }
+        if !term.stdinReady(40) { continue }
         ev = ed.feedKey(term.readKey())
         if ev == "eof" { break }
         if ev == "line" {

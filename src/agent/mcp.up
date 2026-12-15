@@ -539,6 +539,9 @@ func mcpHandleLine(state: McpSessionState, line: str) -> str {
 func upcomMcpPosixPoll(fds: Ptr, nfds: int32, timeoutMs: int32) -> int32
 
 func upcomMcpStdinReady(timeoutMs: int) -> bool {
+    if os.platform().toLower().contains("win") || !c.has_sym("libc.so.6|libSystem.B.dylib", "poll") {
+        return true
+    }
     buf = c.alloc(8)
     buf.writeI32(0, 0)
     buf.writeU8(4, 1)

@@ -110,7 +110,7 @@ test "cli ui formatting helpers and shell tokenizer" {
 }
 
 test "plug and unplug install skill and MCP server across agents without clobbering existing servers" {
-    fakeHome = "/tmp/upcom_plug_home_" + str(time.nowMs())
+    fakeHome = file.tempDir().replace("\\", "/") + "/upcom_plug_home_" + str(time.nowMs())
     file.mkdirAll(fakeHome)
     os.setEnv("UPCOM_AGENT_HOME", fakeHome)
     os.setEnv("UPCOM_BIN", "/usr/local/bin/upcom")
@@ -150,7 +150,7 @@ test "plug and unplug install skill and MCP server across agents without clobber
 }
 
 test "mcp JSON-RPC 2.0 server lifecycle host join send wait file clipboard doctor and leave" {
-    base = "/tmp/upcom_mcp_e2e"
+    base = file.tempDir().replace("\\", "/") + "/upcom_mcp_e2e"
     file.mkdirAll(base)
     os.setEnv("UPCOM_HOME", base)
     clipF = path.join(base, "mcp_clip.txt")
@@ -233,7 +233,7 @@ test "mcp JSON-RPC 2.0 server lifecycle host join send wait file clipboard docto
     # Exercise mcpServeStdio cleanly under /dev/null EOF and idle/error branches
     assertEq(mcpServeStdio(), 0)
     badFileArgs = json.object()
-    badFileArgs.setStr("path", "/tmp/no_such_upcom_file.bin")
+    badFileArgs.setStr("path", path.join(base, "no_such_upcom_file.bin"))
     assertTrue(mcpDispatchTool(cliState, "upcom_send_file", badFileArgs).get("isError").asBool())
 
     badJoinArgs = json.object()
@@ -241,7 +241,15 @@ test "mcp JSON-RPC 2.0 server lifecycle host join send wait file clipboard docto
     assertTrue(mcpDispatchTool(cliState, "upcom_join", badJoinArgs).get("isError").asBool())
 
     # Subprocess stdio MCP server check
-    if file.exists("./upcom") {
+    if os.platform() == "windows" {
+        if file.exists("upcom.exe") {
+            pingFile = path.join(base, "mcp_ping.json")
+            file.writeAll(pingFile, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n")
+            mcpOut = process.capture("upcom.exe mcp < \"" + pingFile + "\"")
+            file.remove(pingFile)
+            assertTrue(mcpOut.contains("\"jsonrpc\":\"2.0\""))
+        }
+    } else if file.exists("./upcom") {
         mcpOut = process.capture("printf '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\\n' | ./upcom mcp")
         assertTrue(mcpOut.contains("\"jsonrpc\":\"2.0\""))
     }
@@ -257,7 +265,7 @@ test "mcp JSON-RPC 2.0 server lifecycle host join send wait file clipboard docto
 }
 
 test "interactive shell commands and top-level CLI dispatch" {
-    base = "/tmp/upcom_cli_e2e_" + str(time.nowMs())
+    base = file.tempDir().replace("\\", "/") + "/upcom_cli_e2e_" + str(time.nowMs())
     file.mkdirAll(base)
     os.setEnv("UPCOM_HOME", base)
     clipF = path.join(base, "c.txt")
@@ -273,7 +281,7 @@ test "interactive shell commands and top-level CLI dispatch" {
     assertEq(cmdDispatch(["inbox", "--clear"]), 0)
     assertEq(cmdDispatch(["code"]), 1)
     assertEq(cmdDispatch(["send", "all", "hello"]), 1)
-    assertEq(cmdDispatch(["file", "all", "/tmp/x"]), 1)
+    assertEq(cmdDispatch(["file", "all", path.join(base, "x")]), 1)
     assertEq(cmdDispatch(["clip", "all", "hello"]), 1)
     assertEq(cmdDispatch(["peers"]), 1)
     assertEq(cmdDispatch(["plug", "claude"]), 0)
@@ -310,7 +318,7 @@ test "interactive shell commands and top-level CLI dispatch" {
     assertEq(shellExecHostLine(localHub, "/code"), 0)
     assertEq(shellExecHostLine(localHub, "/doctor"), 0)
     assertEq(shellExecHostLine(localHub, "/send "), 0)
-    assertEq(shellExecHostLine(localHub, "/send /tmp/no_such_upcom.bin"), 0)
+    assertEq(shellExecHostLine(localHub, "/send " + path.join(base, "no_such_upcom.bin")), 0)
     assertEq(shellExecHostLine(localHub, "/send " + tf + " @all"), 0)
     assertEq(shellExecHostLine(localHub, "/clip"), 0)
     file.writeAll(clipF, "local-clip-val")
@@ -367,7 +375,7 @@ test "interactive shell commands and top-level CLI dispatch" {
     assertEq(shellExecClientLine(cli, "/code"), 0)
     assertEq(shellExecClientLine(cli, "/doctor"), 0)
     assertEq(shellExecClientLine(cli, "/send "), 0)
-    assertEq(shellExecClientLine(cli, "/send /tmp/no_such_upcom.bin"), 0)
+    assertEq(shellExecClientLine(cli, "/send " + path.join(base, "no_such_upcom.bin")), 0)
     assertEq(shellExecClientLine(cli, "/send " + tf + " @sh-host"), 0)
     file.remove(clipF)
     assertEq(shellExecClientLine(cli, "/clip"), 0)
@@ -398,7 +406,7 @@ test "interactive shell commands and top-level CLI dispatch" {
     assertEq(cmdDispatch(["doctor", liveCode]), 0)
     assertEq(cmdDispatch(["send", "sh-host", "one-shot-msg", "--code", liveCode, "--name", "cli-one", "--pass", ""]), 0)
     assertEq(cmdDispatch(["file", "sh-host", tf, "--code", liveCode, "--name", "cli-two", "--pass", ""]), 0)
-    assertEq(cmdDispatch(["file", "sh-host", "/tmp/no_such_file_upcom.bin", "--code", liveCode]), 1)
+    assertEq(cmdDispatch(["file", "sh-host", path.join(base, "no_such_file_upcom.bin"), "--code", liveCode]), 1)
     assertEq(cmdDispatch(["clip", "sh-host", "one-shot-clip", "--code", liveCode, "--name", "cli-three", "--pass", ""]), 0)
     assertEq(cmdDispatch(["peers", "--code", liveCode, "--pass", ""]), 0)
     assertEq(cmdDispatch(["inbox"]), 0)
@@ -508,7 +516,7 @@ test "context-aware auto-suggestion for @peers, slash commands, file paths, hist
     assertTrue(suggestFormatGhost(rAllCmds, 0).contains("["))
 
     # 6. Local file and directory path completion inside `/send <path>`
-    tmpDir = "/tmp/upcom_sug_" + str(time.nowMs())
+    tmpDir = file.tempDir().replace("\\", "/") + "/upcom_sug_" + str(time.nowMs())
     file.mkdirAll(path.join(tmpDir, "subdir"))
     file.writeAll(path.join(tmpDir, "release.bin"), "data")
     rFile = suggestAnalyze("/send " + tmpDir + "/rel", peers, "laptop", "")

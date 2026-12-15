@@ -80,10 +80,10 @@ func ceilInt(x: float) -> int {
 ## Computes the median of a non-empty list of floating-point values using insertion sort.
 ## @param vals Input list of floats.
 ## @returns Median value.
-func medianFloat(vals: list<float>) -> float {
+func medianFloat(vals: List<float>) -> float {
     n = len(vals)
     if n == 0 { return 0.0 }
-    arr = list<float>()
+    arr = List<float>()
     for i in range(n) { arr.push(vals[i]) }
     for i in range(1, n) {
         key = arr[i]
@@ -146,7 +146,7 @@ func benchMcpStartup(cmd: str, initReqPath: str, runs: int) -> float {
             os.exit(1)
         }
     }
-    times = list<float>()
+    times = List<float>()
     for r in range(runs) {
         t0 = time.nowNs()
         out = process.capture(fullCmd)

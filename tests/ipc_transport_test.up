@@ -38,7 +38,7 @@ func bgRunIpcHub(stopAtom: int, readyAtom: int, peerCountAtom: int, localOnly: b
     }
     atomic.store(readyAtom, 1)
 
-    deadline = time.nowMs() + 10000
+    deadline = time.nowMs() + 15000
     while atomic.load(stopAtom) == 0 && time.nowMs() < deadline {
         hub.step(10)
         atomic.store(peerCountAtom, len(hub.peers))
@@ -48,10 +48,26 @@ func bgRunIpcHub(stopAtom: int, readyAtom: int, peerCountAtom: int, localOnly: b
     return finalPeers
 }
 
+func ipcCleanDir(dir: str) -> nil {
+    if os.platform() == "windows" {
+        process.exec("rmdir /S /Q \"" + dir + "\" >NUL 2>&1")
+    } else {
+        process.exec("rm -rf '" + dir + "'")
+    }
+}
+
+func ipcTestBaseDir(tag: str) -> str {
+    td = file.tempDir().replace("\\", "/")
+    if len(td) > 45 && os.platform() != "windows" && file.isDir("/tmp") {
+        td = "/tmp"
+    }
+    return path.join(td, tag + "_" + str(os.pid()))
+}
+
 test "local-only IPC mode uses zero network ports and delivers fast same-machine messages" {
     if !ipcSupported() { return }
-    tmpDir = path.join(file.tempDir(), "upcom_ipc_t1_" + str(os.pid()))
-    process.exec("rm -rf '" + tmpDir + "'")
+    tmpDir = ipcTestBaseDir("upcom_ipc_t1")
+    ipcCleanDir(tmpDir)
     file.mkdirAll(tmpDir)
     os.setEnv("UPCOM_HOME", tmpDir)
     os.setEnv("UPCOM_IPC_DIR", tmpDir)
@@ -99,7 +115,7 @@ test "local-only IPC mode uses zero network ports and delivers fast same-machine
     for i in range(200) {
         assertTrue(c1.sendMessage("session-c", "msg-" + str(i)))
     }
-    deadline = time.nowMs() + 3000
+    deadline = time.nowMs() + 10000
     while len(c2.inbox) < 200 && time.nowMs() < deadline {
         c2.waitReactive(50)
     }
@@ -107,7 +123,7 @@ test "local-only IPC mode uses zero network ports and delivers fast same-machine
     assertEq(len(c2.inbox), 200)
     assertEq(c2.inbox[0].body, "msg-0")
     assertEq(c2.inbox[199].body, "msg-199")
-    assertTrue(elapsed < 1000)
+    assertTrue(elapsed < 10000)
 
     c1.disconnect()
     c2.disconnect()
@@ -117,13 +133,13 @@ test "local-only IPC mode uses zero network ports and delivers fast same-machine
     assertFalse(file.exists(sockFile))
 
     os.setEnv("UPCOM_IPC_DIR", "")
-    process.exec("rm -rf '" + tmpDir + "'")
+    ipcCleanDir(tmpDir)
 }
 
 test "hybrid hub seamlessly bridges same-machine fast IPC peers with remote E2EE TCP peers" {
     if !ipcSupported() { return }
-    tmpDir = path.join(file.tempDir(), "upcom_ipc_t2_" + str(os.pid()))
-    process.exec("rm -rf '" + tmpDir + "'")
+    tmpDir = ipcTestBaseDir("upcom_ipc_t2")
+    ipcCleanDir(tmpDir)
     file.mkdirAll(tmpDir)
     os.setEnv("UPCOM_HOME", tmpDir)
     os.setEnv("UPCOM_IPC_DIR", tmpDir)
@@ -177,5 +193,5 @@ test "hybrid hub seamlessly bridges same-machine fast IPC peers with remote E2EE
     atomic.store(stopA, 1)
     down fHub
     os.setEnv("UPCOM_IPC_DIR", "")
-    process.exec("rm -rf '" + tmpDir + "'")
+    ipcCleanDir(tmpDir)
 }

@@ -46,6 +46,13 @@ func ipcSocketDir() -> str {
     if xdg != "" && len(xdg) <= 60 && file.isDir(xdg) {
         return xdg
     }
+    td = file.tempDir().replace("\\", "/")
+    if os.platform().toLower().contains("win") {
+        return td
+    }
+    if td != "" && len(td) <= 60 && file.isDir(td) {
+        return td
+    }
     return "/tmp"
 }
 

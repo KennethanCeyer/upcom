@@ -27,11 +27,14 @@ func clipSelectBackend(plat: str, hasClipExe: bool, hasWlCopy: bool, hasXclip: b
 ## @returns Backend name (`"file"`, `"pbcopy"`, `"clip.exe"`, `"wl-copy"`, `"xclip"`, `"xsel"`, or `"osc52"`).
 func clipDetectBackend() -> str {
     if os.env("UPCOM_CLIP_FILE") != "" { return "file" }
+    plat = os.platform().toLower()
+    if plat.contains("darwin") || plat.contains("mac") { return "pbcopy" }
+    if plat.contains("win") { return "clip.exe" }
     hasClip = process.capture("command -v clip.exe 2>/dev/null").trim() != ""
     hasWl = os.env("WAYLAND_DISPLAY") != "" && process.capture("command -v wl-copy 2>/dev/null").trim() != ""
     hasXc = process.capture("command -v xclip 2>/dev/null").trim() != ""
     hasXs = process.capture("command -v xsel 2>/dev/null").trim() != ""
-    return clipSelectBackend(os.platform(), hasClip, hasWl, hasXc, hasXs)
+    return clipSelectBackend(plat, hasClip, hasWl, hasXc, hasXs)
 }
 
 ## Returns the OS shell command to write `tmpPath` into the clipboard for `backend`, or `""` for OSC 52.
@@ -40,7 +43,12 @@ func clipDetectBackend() -> str {
 ## @returns Shell command string, or `""` for OSC 52 fallback.
 func clipWriteCommand(backend: str, tmpPath: str) -> str {
     if backend == "pbcopy" { return "pbcopy < '" + tmpPath + "'" }
-    if backend == "clip.exe" { return "clip.exe < '" + tmpPath + "'" }
+    if backend == "clip.exe" {
+        if os.platform().toLower().contains("win") {
+            return "clip.exe < \"" + tmpPath + "\""
+        }
+        return "clip.exe < '" + tmpPath + "'"
+    }
     if backend == "wl-copy" { return "wl-copy < '" + tmpPath + "'" }
     if backend == "xclip" { return "xclip -selection clipboard < '" + tmpPath + "'" }
     if backend == "xsel" { return "xsel --clipboard --input < '" + tmpPath + "'" }
@@ -52,7 +60,12 @@ func clipWriteCommand(backend: str, tmpPath: str) -> str {
 ## @returns Shell command string, or `""`.
 func clipReadCommand(backend: str) -> str {
     if backend == "pbcopy" { return "pbpaste 2>/dev/null" }
-    if backend == "clip.exe" { return "powershell.exe -NoProfile -Command Get-Clipboard 2>/dev/null" }
+    if backend == "clip.exe" {
+        if os.platform().toLower().contains("win") {
+            return "powershell.exe -NoProfile -Command Get-Clipboard 2>NUL"
+        }
+        return "powershell.exe -NoProfile -Command Get-Clipboard 2>/dev/null"
+    }
     if backend == "wl-copy" { return "wl-paste -n 2>/dev/null" }
     if backend == "xclip" { return "xclip -selection clipboard -o 2>/dev/null" }
     if backend == "xsel" { return "xsel --clipboard --output 2>/dev/null" }

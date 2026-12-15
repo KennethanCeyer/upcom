@@ -77,7 +77,7 @@ test "binary-safe chunked file transfer preserves null bytes and rejects tamperi
     assertEq(fileSanitizeName("...hidden.png"), "hidden.png")
     assertEq(fileSanitizeName("///"), "received.bin")
 
-    baseDir = "/tmp/upcom_file_test"
+    baseDir = file.tempDir().replace("\\", "/") + "/upcom_file_test"
     destDir = path.join(baseDir, "out")
     file.mkdirAll(baseDir)
     srcPath = path.join(baseDir, "payload.bin")
@@ -92,7 +92,7 @@ test "binary-safe chunked file transfer preserves null bytes and rejects tamperi
     assertEq(envs[0].chunkTotal, 3)
 
     # Missing file returns empty list
-    assertEq(len(filePrepareEnvelopes("/tmp/does_not_exist_upcom.bin", "a", "b", "x", 0, 1)), 0)
+    assertEq(len(filePrepareEnvelopes(path.join(baseDir, "does_not_exist_upcom.bin"), "a", "b", "x", 0, 1)), 0)
 
     # Reassemble out-of-order chunks and verify exact binary match
     st = fileBeginReceive(envs[0])
