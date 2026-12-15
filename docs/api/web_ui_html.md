@@ -2,7 +2,7 @@
 
 Source: `src/web/ui_html.up`
 
-Flat monochrome mobile-first Web UI for iOS, Android, and desktop browsers following the design-style specification.
+Auto-generated from `web_ui/src/*.upx` via `uptrans` (`up run scripts/build_web_ui.up`). Do not edit by hand.
 
 ## Functions
 
@@ -12,7 +12,7 @@ Flat monochrome mobile-first Web UI for iOS, Android, and desktop browsers follo
 func webIndexHtml() -> str
 ```
 
-Returns the complete self-contained responsive HTML/CSS/JS document for the upcom Mobile Web UI.
+Returns the complete self-contained responsive HTML/CSS/JS document compiled from `web_ui/src/*.upx` for the upcom Mobile Web UI.
 
 **Returns:** UTF-8 HTML document string.
 

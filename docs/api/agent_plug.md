@@ -52,9 +52,9 @@ Summary report returned by `plugAttach`.
 
 | Field | Declaration |
 | --- | --- |
-| `agents` | `agents: list<str>` |
-| `skillFiles` | `skillFiles: list<str>` |
-| `mcpFiles` | `mcpFiles: list<str>` |
+| `agents` | `agents: List<str>` |
+| `skillFiles` | `skillFiles: List<str>` |
+| `mcpFiles` | `mcpFiles: List<str>` |
 
 #### `init`
 
@@ -89,7 +89,7 @@ Resolves the `upcom` executable name or path (`UPCOM_BIN` override or `"upcom"`)
 ### `plugAllAgents`
 
 ```up
-func plugAllAgents() -> list<AgentTarget>
+func plugAllAgents() -> List<AgentTarget>
 ```
 
 Returns the list of all supported AI coding agent path specifications.
@@ -152,7 +152,7 @@ Attaches `upcom` to one named agent or all detected local agents.
 ### `plugDetach`
 
 ```up
-func plugDetach(targetAgent: str) -> list<str>
+func plugDetach(targetAgent: str) -> List<str>
 ```
 
 Detaches `upcom` from one named agent or all detected local agents while keeping other MCP servers intact.

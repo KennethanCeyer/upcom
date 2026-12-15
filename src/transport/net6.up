@@ -5,36 +5,47 @@ import os
 import net
 import codeParseIpv4, codeParseIpv6, codeFormatIpv6, codeIsIpv6 from core.code
 
+## POSIX `socket(2)` binding for creating AF_INET6 descriptors.
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "socket")
 func net6CSocket(domain: int32, ty: int32, proto: int32) -> int32
 
+## POSIX `setsockopt(2)` binding for configuring SO_REUSEADDR and IPV6_V6ONLY.
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "setsockopt")
 func net6CSetsockopt(fd: int32, level: int32, optname: int32, optval: Ptr, optlen: int32) -> int32
 
+## POSIX `getsockopt(2)` binding for inspecting non-blocking connect SO_ERROR status.
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "getsockopt")
 func net6CGetsockopt(fd: int32, level: int32, optname: int32, optval: Ptr, optlen: Ptr) -> int32
 
+## POSIX `bind(2)` binding for AF_INET6 socket addresses.
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "bind")
 func net6CBind(fd: int32, addr: Ptr, addrlen: int32) -> int32
 
+## POSIX `listen(2)` binding for AF_INET6 TCP listeners.
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "listen")
 func net6CListen(fd: int32, backlog: int32) -> int32
 
+## POSIX `connect(2)` binding for AF_INET6 peers and UDP route probes.
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "connect")
 func net6CConnect(fd: int32, addr: Ptr, addrlen: int32) -> int32
 
+## POSIX `getsockname(2)` binding for reading bound ephemeral ports and local addresses.
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "getsockname")
 func net6CGetsockname(fd: int32, addr: Ptr, addrlen: Ptr) -> int32
 
+## POSIX `getpeername(2)` binding for resolving remote IPv4/IPv6 peer endpoints.
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "getpeername")
 func net6CGetpeername(fd: int32, addr: Ptr, addrlen: Ptr) -> int32
 
+## POSIX `poll(2)` binding for bounded non-blocking connect timeouts.
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "poll")
 func net6CPoll(fds: Ptr, nfds: int64, timeout: int32) -> int32
 
+## POSIX `sendto(2)` binding for AF_INET6 and dual-stack UDP datagrams.
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "sendto")
 func net6CSendto(fd: int32, buf: str, buflen: int64, flags: int32, dest: Ptr, addrlen: int32) -> int64
 
+## POSIX `recvfrom(2)` binding for receiving AF_INET6 UDP datagrams and sender addresses.
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "recvfrom")
 func net6CRecvfrom(fd: int32, buf: Ptr, buflen: int64, flags: int32, src: Ptr, addrlen: Ptr) -> int64
 

@@ -20,8 +20,9 @@ Connected peer client supporting reactive event-driven waits, messaging, file by
 | --- | --- |
 | `channel` | `channel: PeerChannel` |
 | `loopId` | `loopId: int` |
-| `peers` | `peers: list<str>` |
-| `inbox` | `inbox: list<WireEnvelope>` |
+| `peers` | `peers: List<str>` |
+| `peerStatus` | `peerStatus: Map<str,str>` |
+| `inbox` | `inbox: List<WireEnvelope>` |
 | `transfers` | `transfers: Map<str,FileTransferState>` |
 | `receivedDir` | `receivedDir: str` |
 | `autoClip` | `autoClip: bool` |
@@ -62,6 +63,22 @@ func isConnected() -> bool
 Returns whether the client currently holds a live authenticated connection.
 
 **Returns:** True if connected.
+
+#### `publishStatus`
+
+```up
+func publishStatus(statusJson: str) -> bool
+```
+
+Publishes this session's compact structured status out-of-band without polluting any peer's chat inbox.
+
+#### `statusSnapshotJson`
+
+```up
+func statusSnapshotJson(checkPath: str) -> str
+```
+
+Returns a compact JSON presence snapshot and optional file/worktree conflict check across active sessions.
 
 #### `sendMessage`
 

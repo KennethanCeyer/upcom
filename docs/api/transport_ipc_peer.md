@@ -1,0 +1,147 @@
+# Module `transport.ipc_peer`
+
+Source: `src/transport/ipc_peer.up`
+
+Near-zero-cost same-machine IPC transport using OS-native Unix Domain Sockets (`AF_UNIX`, `SOCK_STREAM`) with `0600` owner-only permissions and zero-CPU `asyncio` epoll/kqueue readiness.
+
+## Functions
+
+### `ipcCSocket`
+
+```up
+func ipcCSocket(domain: int32, ty: int32, proto: int32) -> int32
+```
+
+### `ipcCBind`
+
+```up
+func ipcCBind(fd: int32, addr: Ptr, addrlen: int32) -> int32
+```
+
+### `ipcCListen`
+
+```up
+func ipcCListen(fd: int32, backlog: int32) -> int32
+```
+
+### `ipcCConnect`
+
+```up
+func ipcCConnect(fd: int32, addr: Ptr, addrlen: int32) -> int32
+```
+
+### `ipcCChmod`
+
+```up
+func ipcCChmod(sockPath: str, mode: int32) -> int32
+```
+
+### `ipcCUnlink`
+
+```up
+func ipcCUnlink(sockPath: str) -> int32
+```
+
+### `ipcSupported`
+
+```up
+func ipcSupported() -> bool
+```
+
+Returns whether native POSIX Unix Domain Socket IPC is supported on the current platform.
+
+**Returns:** True on Linux and macOS when libc socket syscalls are available and IPC is not disabled.
+
+### `ipcSocketDir`
+
+```up
+func ipcSocketDir() -> str
+```
+
+Resolves a short, writable directory for Unix Domain Socket files (keeping total sun_path < 100 bytes).
+
+**Returns:** Directory path string.
+
+### `ipcSocketPath`
+
+```up
+func ipcSocketPath(roomKey: str) -> str
+```
+
+Computes the deterministic per-room local Unix socket path from `roomKey`.
+
+| Parameter | Description |
+| --- | --- |
+| `roomKey` | 64-char hex master room key. |
+
+**Returns:** Absolute socket path such as `/tmp/upcom-<16hex>.sock`.
+
+### `ipcSocketExists`
+
+```up
+func ipcSocketExists(roomKey: str) -> bool
+```
+
+Checks whether a local IPC socket file currently exists for `roomKey`.
+
+| Parameter | Description |
+| --- | --- |
+| `roomKey` | Master room key. |
+
+**Returns:** True if IPC is supported and the socket path exists on disk.
+
+### `ipcMakeSockaddrUn`
+
+```up
+func ipcMakeSockaddrUn(sockPath: str) -> CMem
+```
+
+Populates a platform-correct `struct sockaddr_un` buffer in CMem (Linux vs macOS/BSD layout).
+
+| Parameter | Description |
+| --- | --- |
+| `sockPath` | Null-terminated socket path (must be <= 100 bytes). |
+
+**Returns:** Allocated CMem containing the populated `sockaddr_un`.
+
+### `ipcListen`
+
+```up
+func ipcListen(sockPath: str, backlog: int) -> int
+```
+
+Creates, binds, chmod-0600 hardens, and listens on a non-blocking Unix Domain Socket.
+
+| Parameter | Description |
+| --- | --- |
+| `sockPath` | Filesystem path for the local Unix socket. |
+| `backlog` | Listen backlog size. |
+
+**Returns:** Listening socket fd (>= 0) on success, or -1 on error.
+
+### `ipcConnect`
+
+```up
+func ipcConnect(sockPath: str) -> int
+```
+
+Connects to an existing local Unix Domain Socket without touching the TCP/IP stack.
+
+| Parameter | Description |
+| --- | --- |
+| `sockPath` | Filesystem path for the local Unix socket. |
+
+**Returns:** Connected socket fd (>= 0) on success, or -1 if unreachable/unsupported.
+
+### `ipcUnlink`
+
+```up
+func ipcUnlink(sockPath: str)
+```
+
+Safely removes a local Unix Domain Socket file on shutdown.
+
+| Parameter | Description |
+| --- | --- |
+| `sockPath` | Socket file path to unlink. |
+

@@ -12,7 +12,7 @@ Event-driven (`asyncio` epoll) group host multiplexing E2EE TCP peers, authentic
 class HubPeer
 ```
 
-Active authenticated TCP peer slot tracked by the GroupHub event loop.
+Active authenticated peer slot tracked by the GroupHub event loop (TCP or local Unix IPC).
 
 #### Fields
 
@@ -22,6 +22,8 @@ Active authenticated TCP peer slot tracked by the GroupHub event loop.
 | `name` | `name: str` |
 | `remoteHost` | `remoteHost: str` |
 | `remotePort` | `remotePort: int` |
+| `transport` | `transport: str` |
+| `fastPlain` | `fastPlain: bool` |
 | `sess` | `sess: E2eeSession` |
 | `rxBuf` | `rxBuf: str` |
 
@@ -43,7 +45,7 @@ Initializes a HubPeer from an authenticated PeerChannel.
 class GroupHub
 ```
 
-Multi-peer encrypted group host driven by a single non-blocking `asyncio` event loop.
+Multi-peer encrypted group host driven by a single non-blocking `asyncio` event loop (bridging local zero-cost IPC, E2EE TCP/UDP, and optional Web UI).
 
 #### Fields
 
@@ -60,19 +62,28 @@ Multi-peer encrypted group host driven by a single non-blocking `asyncio` event 
 | `roomKey` | `roomKey: str` |
 | `joinCode` | `joinCode: str` |
 | `webEnabled` | `webEnabled: bool` |
+| `localOnly` | `localOnly: bool` |
+| `ipcPath` | `ipcPath: str` |
 | `tcpListenFd` | `tcpListenFd: int` |
+| `tcpIsV6` | `tcpIsV6: bool` |
+| `ipcListenFd` | `ipcListenFd: int` |
 | `udpFd` | `udpFd: int` |
+| `udpIsV6` | `udpIsV6: bool` |
 | `webListenFd` | `webListenFd: int` |
 | `loopId` | `loopId: int` |
 | `limiter` | `limiter: RateLimiter` |
-| `peers` | `peers: list<HubPeer>` |
+| `peers` | `peers: List<HubPeer>` |
+| `peerStatus` | `peerStatus: Map<str,str>` |
 | `transfers` | `transfers: Map<str,FileTransferState>` |
-| `hostInbox` | `hostInbox: list<WireEnvelope>` |
+| `hostInbox` | `hostInbox: List<WireEnvelope>` |
 | `receivedDir` | `receivedDir: str` |
 | `webRouter` | `webRouter: Router` |
 | `webState` | `webState: WebBridgeState` |
 | `running` | `running: bool` |
 | `autoClip` | `autoClip: bool` |
+| `paused` | `paused: bool` |
+| `bannedPeers` | `bannedPeers: Map<str,int>` |
+| `bannedIps` | `bannedIps: Map<str,int>` |
 
 #### `init`
 
@@ -110,25 +121,69 @@ Reconfigures this GroupHub in place before calling `start()`, preserving handle 
 | `webEnabled` | True to enable uplift Mobile Web Bridge. |
 | `webPort` | Requested Web Bridge HTTP port. |
 
+#### `setLocalOnly`
+
+```up
+func setLocalOnly(enabled: bool)
+```
+
+Switches the hub to zero-port local-only IPC mode (Unix Domain Socket only, no TCP/UDP/Web ports opened).
+
+| Parameter | Description |
+| --- | --- |
+| `enabled` | True to disable network sockets and serve only same-machine IPC peers. |
+
 #### `start`
 
 ```up
 func start() -> bool
 ```
 
-Binds TCP, UDP, and optional uplift Web Bridge sockets and registers them on the `asyncio` event loop.
+Binds local Unix Domain Socket IPC (plus TCP, UDP, and optional uplift Web Bridge unless `localOnly` is set) and registers them on the `asyncio` event loop.
 
 **Returns:** True on successful startup.
 
 #### `peerNames`
 
 ```up
-func peerNames() -> list<str>
+func peerNames() -> List<str>
 ```
 
 Returns the current ordered list of active peer handles (host + TCP peers + web peers).
 
 **Returns:** List of peer handles.
+
+#### `encodeForPeer`
+
+```up
+func encodeForPeer(p: HubPeer, env: WireEnvelope) -> str
+```
+
+Formats a wire frame using the zero-crypto fast path for local IPC peers and E2EE AEAD for TCP peers.
+
+#### `setHostStatus`
+
+```up
+func setHostStatus(statusJson: str)
+```
+
+Updates the host's structured presence snapshot and broadcasts it out-of-band without polluting chat inboxes.
+
+#### `syncPresenceToPeer`
+
+```up
+func syncPresenceToPeer(p: HubPeer)
+```
+
+Sends all currently cached peer presence snapshots to a newly connected peer.
+
+#### `statusSnapshotJson`
+
+```up
+func statusSnapshotJson(checkPath: str) -> str
+```
+
+Returns a compact JSON presence snapshot and optional file/worktree conflict check across active sessions.
 
 #### `broadcastPeers`
 
@@ -136,7 +191,7 @@ Returns the current ordered list of active peer handles (host + TCP peers + web 
 func broadcastPeers()
 ```
 
-Broadcasts the updated peer roster to all connected TCP peers and updates the Web Bridge state.
+Broadcasts the updated peer roster to all connected TCP and IPC peers and updates the Web Bridge state.
 
 #### `sendFromHost`
 
@@ -150,7 +205,86 @@ Sends an envelope from the host to a specific peer or broadcasts to all connecte
 | --- | --- |
 | `env` | WireEnvelope to deliver. |
 
-**Returns:** Number of TCP peers written to.
+**Returns:** Number of connected peers written to.
+
+#### `isDenied`
+
+```up
+func isDenied(peerName: str, remoteIp: str) -> bool
+```
+
+Checks whether `peerName` or `remoteIp` is currently blocked by `/ban` or `/deny`.
+
+| Parameter | Description |
+| --- | --- |
+| `peerName` | Peer handle to check. |
+| `remoteIp` | Remote IPv4 string to check. |
+
+**Returns:** True if denied.
+
+#### `setPaused`
+
+```up
+func setPaused(state: bool)
+```
+
+Pauses or resumes accepting new peer joins and incoming peer traffic.
+
+| Parameter | Description |
+| --- | --- |
+| `state` | True to pause the room, false to resume. |
+
+#### `kickPeer`
+
+```up
+func kickPeer(target: str) -> bool
+```
+
+Disconnects an active TCP or Web peer by handle without adding them to the deny list.
+
+| Parameter | Description |
+| --- | --- |
+| `target` | Peer handle (with or without leading `@`). |
+
+**Returns:** True if at least one matching peer was removed.
+
+#### `banPeer`
+
+```up
+func banPeer(target: str) -> bool
+```
+
+Bans/denies a peer handle or IPv4 address from joining or sending, and disconnects any active matching session.
+
+| Parameter | Description |
+| --- | --- |
+| `target` | Peer handle (with or without `@`) or IPv4 address. |
+
+**Returns:** True when the entry was recorded (false if attempting to ban self).
+
+#### `unbanPeer`
+
+```up
+func unbanPeer(target: str) -> bool
+```
+
+Removes a peer handle or IPv4 address from the deny list so it can join again.
+
+| Parameter | Description |
+| --- | --- |
+| `target` | Peer handle or IPv4 address. |
+
+**Returns:** True if an entry was removed.
+
+#### `deniedList`
+
+```up
+func deniedList() -> List<str>
+```
+
+Returns the list of currently denied peer handles and IPv4 addresses.
+
+**Returns:** Sorted list of denied targets.
 
 #### `routeEnvelope`
 
@@ -183,7 +317,15 @@ Removes and closes a disconnected or misbehaving TCP peer by descriptor.
 func handleTcpAccept()
 ```
 
-Accepts one incoming TCP connection, enforces zero-banner knock auth, and registers on the event loop.
+Accepts one incoming TCP connection, enforces zero-banner knock auth, pause state, and deny list.
+
+#### `handleIpcAccept`
+
+```up
+func handleIpcAccept()
+```
+
+Accepts one incoming same-machine Unix Domain Socket connection, enforcing room-key knock auth, pause state, and deny list.
 
 #### `handleUdpReadable`
 

@@ -12,7 +12,7 @@ Authenticated E2EE TCP peer channel built on up's first-class `tcp` and `net` mo
 class PeerChannel
 ```
 
-Result of a client or server authenticated E2EE TCP connection attempt.
+Result of a client or server authenticated peer connection attempt (E2EE TCP or fast local Unix IPC).
 
 #### Fields
 
@@ -26,6 +26,8 @@ Result of a client or server authenticated E2EE TCP connection attempt.
 | `remotePeer` | `remotePeer: str` |
 | `remoteHost` | `remoteHost: str` |
 | `remotePort` | `remotePort: int` |
+| `transport` | `transport: str` |
+| `fastPlain` | `fastPlain: bool` |
 | `sess` | `sess: E2eeSession` |
 | `rxBuf` | `rxBuf: str` |
 
@@ -43,7 +45,7 @@ Initializes a disconnected PeerChannel.
 func close()
 ```
 
-Closes the underlying TCP socket descriptor idempotently.
+Closes the underlying socket descriptor idempotently.
 
 #### `sendEnvelope`
 
@@ -51,7 +53,7 @@ Closes the underlying TCP socket descriptor idempotently.
 func sendEnvelope(env: WireEnvelope) -> bool
 ```
 
-Encrypts and sends a WireEnvelope over the authenticated TCP channel.
+Encodes (zero-crypto fast IPC or E2EE TCP) and sends a WireEnvelope over the authenticated channel.
 
 | Parameter | Description |
 | --- | --- |
@@ -65,9 +67,9 @@ Encrypts and sends a WireEnvelope over the authenticated TCP channel.
 func recvEnvelope() -> WireEnvelope
 ```
 
-Reads and decrypts the next WireEnvelope from the TCP stream (returns empty kind on EOF/timeout/auth failure).
+Reads and decodes the next WireEnvelope from the stream (returns empty kind on EOF/timeout/auth failure).
 
-**Returns:** Decrypted WireEnvelope.
+**Returns:** Decrypted/decoded WireEnvelope.
 
 #### `readLine`
 
@@ -96,13 +98,30 @@ Reads a single bounded handshake line from a raw socket descriptor before authen
 
 **Returns:** First line without trailing newline, or empty string on timeout/oversize/EOF.
 
+### `peerDialIpcDecoded`
+
+```up
+func peerDialIpcDecoded(jc: JoinCode, peerName: str, passphrase: str, timeoutMs: int) -> PeerChannel
+```
+
+Connects directly via same-machine Unix Domain Socket IPC (near-zero-cost local fast path with mutual knock/welcome auth).
+
+| Parameter | Description |
+| --- | --- |
+| `jc` | Valid decoded JoinCode. |
+| `peerName` | Desired display name. |
+| `passphrase` | Optional shared passphrase. |
+| `timeoutMs` | Handshake timeout in milliseconds. |
+
+**Returns:** Authenticated IPC PeerChannel (`ok=true`, `transport="ipc"`, `fastPlain=true`), or `ok=false` if no local socket exists.
+
 ### `peerDialCode`
 
 ```up
 func peerDialCode(codeStr: str, peerName: str, passphrase: str, timeoutMs: int) -> PeerChannel
 ```
 
-Connects as a client to a host using a join code, performing mutual zero-leak authentication.
+Connects as a client to a host using a join code, automatically upgrading to zero-cost local Unix IPC when the host runs on the same machine, and falling back to E2EE TCP across the network.
 
 | Parameter | Description |
 | --- | --- |
@@ -116,7 +135,7 @@ Connects as a client to a host using a join code, performing mutual zero-leak au
 ### `peerAcceptAuth`
 
 ```up
-func peerAcceptAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: list<str>, limiter: RateLimiter, handshakeTimeoutMs: int) -> PeerChannel
+func peerAcceptAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List<str>, limiter: RateLimiter, handshakeTimeoutMs: int) -> PeerChannel
 ```
 
 Authenticates an accepted client TCP descriptor on the host with zero-banner silent drop for scanners.
@@ -131,4 +150,23 @@ Authenticates an accepted client TCP descriptor on the host with zero-banner sil
 | `handshakeTimeoutMs` | Tight timeout in milliseconds for client-first knock. |
 
 **Returns:** Authenticated PeerChannel (`ok=true`) or silently closed failed channel (`ok=false`).
+
+### `peerAcceptIpcAuth`
+
+```up
+func peerAcceptIpcAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List<str>, limiter: RateLimiter, handshakeTimeoutMs: int) -> PeerChannel
+```
+
+Authenticates an accepted same-machine Unix Domain Socket peer on the host (`0600` isolated, fast local framing after mutual room-key auth).
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Accepted Unix socket descriptor. |
+| `roomKey` | Host master room key. |
+| `hostPeer` | Host peer handle. |
+| `existingPeers` | Currently connected peer handles for disambiguation. |
+| `limiter` | Brute-force rate limiter. |
+| `handshakeTimeoutMs` | Timeout in milliseconds for client-first knock. |
+
+**Returns:** Authenticated IPC PeerChannel (`ok=true`, `transport="ipc"`, `fastPlain=true`).
 

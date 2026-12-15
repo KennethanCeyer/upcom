@@ -22,7 +22,7 @@ Minimalist raw-mode line editor with context-aware @peer, /command, path, and hi
 | `buf` | `buf: str` |
 | `histIdx` | `histIdx: int` |
 | `shown` | `shown: bool` |
-| `peers` | `peers: list<str>` |
+| `peers` | `peers: List<str>` |
 | `selfPeer` | `selfPeer: str` |
 | `recentPeer` | `recentPeer: str` |
 | `tabBaseBuf` | `tabBaseBuf: str` |
@@ -45,7 +45,7 @@ Creates a prompt editor with the given prefix string.
 #### `setPeers`
 
 ```up
-func setPeers(peers: list<str>, selfPeer: str)
+func setPeers(peers: List<str>, selfPeer: str)
 ```
 
 Updates the live peer context used for `@mention` and `/to` intelligence.
@@ -124,7 +124,7 @@ Takes the completed buffer and resets it for the next line.
 ### `shellSplit`
 
 ```up
-func shellSplit(line: str) -> list<str>
+func shellSplit(line: str) -> List<str>
 ```
 
 Splits a chat command line into tokens while preserving single- and double-quoted segments.
@@ -144,6 +144,16 @@ func shellHelpText() -> str
 Formats one interactive chat help summary with minimal text density.
 
 **Returns:** Compact help block.
+
+### `shellHostHelpText`
+
+```up
+func shellHostHelpText() -> str
+```
+
+Formats the interactive host help block including moderation and room-control commands.
+
+**Returns:** Compact host help block.
 
 ### `shellExecHostLine`
 

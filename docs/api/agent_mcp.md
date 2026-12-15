@@ -60,7 +60,7 @@ Helper constructing a JSON Schema property object for MCP tool definitions.
 ### `mcpMakeTool`
 
 ```up
-func mcpMakeTool(name: str, desc: str, props: Json, required: list<str>) -> Json
+func mcpMakeTool(name: str, desc: str, props: Json, required: List<str>) -> Json
 ```
 
 Helper constructing an MCP tool definition object.
@@ -102,7 +102,7 @@ Wraps text content in a standard MCP tool result Json object.
 ### `mcpFormatEnvelopes`
 
 ```up
-func mcpFormatEnvelopes(items: list<WireEnvelope>) -> str
+func mcpFormatEnvelopes(items: List<WireEnvelope>) -> str
 ```
 
 Formats a list of WireEnvelopes into a concise JSON array string for agent consumption.
@@ -143,6 +143,24 @@ Handles one JSON-RPC 2.0 request line and returns the JSON-RPC response string (
 | `line` | Single JSON-RPC 2.0 request line. |
 
 **Returns:** JSON-RPC 2.0 response line, or empty string for notifications.
+
+### `upcomMcpPosixPoll`
+
+```up
+func upcomMcpPosixPoll(fds: Ptr, nfds: int32, timeoutMs: int32) -> int32
+```
+
+### `upcomMcpStdinReady`
+
+```up
+func upcomMcpStdinReady(timeoutMs: int) -> bool
+```
+
+### `upcomMcpPumpWhileWaitingStdin`
+
+```up
+func upcomMcpPumpWhileWaitingStdin(state: McpSessionState)
+```
 
 ### `mcpServeStdio`
 

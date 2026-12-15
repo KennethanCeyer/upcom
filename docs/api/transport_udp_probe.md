@@ -58,11 +58,11 @@ Verifies an authenticated UDP probe reply packet against the original nonce and 
 func udpProbeHost(host: str, port: int, roomKey: str, timeoutMs: int) -> bool
 ```
 
-Sends an authenticated UDP reachability probe to `host:port` and waits up to `timeoutMs` for a signed reply.
+Sends an authenticated UDP reachability probe to `host:port` (IPv4 or IPv6) and waits up to `timeoutMs` for a signed reply.
 
 | Parameter | Description |
 | --- | --- |
-| `host` | Target IPv4 host. |
+| `host` | Target IPv4 or IPv6 host. |
 | `port` | Target UDP port. |
 | `roomKey` | Master room key. |
 | `timeoutMs` | Receive timeout in milliseconds. |

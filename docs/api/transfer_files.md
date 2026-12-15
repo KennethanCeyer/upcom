@@ -68,7 +68,7 @@ Sanitizes an incoming filename to prevent directory traversal (`../`, path separ
 ### `filePrepareEnvelopes`
 
 ```up
-func filePrepareEnvelopes(localPath: str, fromPeer: str, toPeer: str, transferId: str, chunkBytes: int, tsMs: int) -> list<WireEnvelope>
+func filePrepareEnvelopes(localPath: str, fromPeer: str, toPeer: str, transferId: str, chunkBytes: int, tsMs: int) -> List<WireEnvelope>
 ```
 
 Splits a local file into binary-safe hex-encoded WireEnvelope frames (`file_meta` + `file_chunk`...).

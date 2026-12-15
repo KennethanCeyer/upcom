@@ -22,10 +22,12 @@ Shared in-memory bridge state connecting the uplift HTTP API with the active gro
 | `passphrase` | `passphrase: str` |
 | `hostPeer` | `hostPeer: str` |
 | `receivedDir` | `receivedDir: str` |
-| `peers` | `peers: list<str>` |
-| `webPeers` | `webPeers: list<str>` |
-| `messages` | `messages: list<str>` |
-| `outboundQueue` | `outboundQueue: list<str>` |
+| `peers` | `peers: List<str>` |
+| `webPeers` | `webPeers: List<str>` |
+| `messages` | `messages: List<str>` |
+| `outboundQueue` | `outboundQueue: List<str>` |
+| `bannedPeers` | `bannedPeers: Map<str,int>` |
+| `paused` | `paused: bool` |
 
 #### `init`
 
@@ -42,6 +44,20 @@ Initializes a WebBridgeState bound to `roomKey` and `hostPeer`.
 | `hostPeer` | Host peer handle. |
 | `receivedDir` | Directory storing received files for browser download. |
 
+#### `removeWebPeer`
+
+```up
+func removeWebPeer(peerHandle: str) -> bool
+```
+
+Removes a web peer handle from `webPeers` and `peers` when kicked or banned.
+
+| Parameter | Description |
+| --- | --- |
+| `peerHandle` | Sanitized peer handle to evict. |
+
+**Returns:** True if the web peer existed and was removed.
+
 #### `recordMessage`
 
 ```up
@@ -57,7 +73,7 @@ Records an envelope into the visible message feed (bounded to last 100 items).
 #### `setPeers`
 
 ```up
-func setPeers(listPeers: list<str>)
+func setPeers(listPeers: List<str>)
 ```
 
 Replaces the active peer roster displayed to connected web clients.

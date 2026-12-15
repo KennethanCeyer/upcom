@@ -19,14 +19,16 @@ Diagnostic snapshot produced by `upcom doctor`.
 | Field | Declaration |
 | --- | --- |
 | `localIp` | `localIp: str` |
+| `localIpv6` | `localIpv6: str` |
 | `tcpBindOk` | `tcpBindOk: bool` |
+| `ipv6BindOk` | `ipv6BindOk: bool` |
 | `udpBindOk` | `udpBindOk: bool` |
 | `clipBackend` | `clipBackend: str` |
 | `targetChecked` | `targetChecked: bool` |
 | `targetHost` | `targetHost: str` |
 | `targetPort` | `targetPort: int` |
 | `targetReachable` | `targetReachable: bool` |
-| `notes` | `notes: list<str>` |
+| `notes` | `notes: List<str>` |
 
 #### `init`
 
@@ -56,7 +58,7 @@ Returns a concise single-line OS firewall allow command for `port`.
 ### `fwFallbackSteps`
 
 ```up
-func fwFallbackSteps(host: str, port: int, errKind: str) -> list<str>
+func fwFallbackSteps(host: str, port: int, errKind: str) -> List<str>
 ```
 
 Produces concise, progressive 3-step fallback guidance when a direct join fails behind a firewall or NAT.

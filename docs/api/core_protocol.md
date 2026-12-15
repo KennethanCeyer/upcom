@@ -30,7 +30,7 @@ Structured application message exchanged across an encrypted upcom group.
 | `chunkIdx` | `chunkIdx: int` |
 | `chunkTotal` | `chunkTotal: int` |
 | `dataHex` | `dataHex: str` |
-| `peers` | `peers: list<str>` |
+| `peers` | `peers: List<str>` |
 
 #### `init`
 
@@ -74,7 +74,7 @@ Picks a default peer handle from `hostname`, falling back to `ip` when `hostname
 ### `protoUniquePeerName`
 
 ```up
-func protoUniquePeerName(requested: str, existing: list<str>) -> str
+func protoUniquePeerName(requested: str, existing: List<str>) -> str
 ```
 
 Resolves a unique peer handle within a group, appending `-2`, `-3`, etc. on collision.
@@ -177,6 +177,34 @@ Decrypts and verifies a received `E|<seq>:<sealedHex>` line into a WireEnvelope.
 
 **Returns:** Decrypted WireEnvelope (with empty `kind` if invalid or tampered).
 
+### `protoEncodeFastEnvelope`
+
+```up
+func protoEncodeFastEnvelope(env: WireEnvelope) -> str
+```
+
+Encodes a WireEnvelope into a zero-crypto fast local IPC frame (`P|<json>\n`) for `0600` owner-isolated Unix sockets.
+
+| Parameter | Description |
+| --- | --- |
+| `env` | WireEnvelope to encode. |
+
+**Returns:** Newline-terminated fast IPC wire frame.
+
+### `protoDecodeFastEnvelope`
+
+```up
+func protoDecodeFastEnvelope(line: str) -> WireEnvelope
+```
+
+Decodes a zero-crypto fast local IPC frame (`P|<json>`) into a WireEnvelope.
+
+| Parameter | Description |
+| --- | --- |
+| `line` | Received IPC frame line. |
+
+**Returns:** Decoded WireEnvelope (empty `kind` on invalid format).
+
 ### `protoMakeMsg`
 
 ```up
@@ -214,7 +242,7 @@ Convenience helper creating a clipboard transfer envelope.
 ### `protoMakePeers`
 
 ```up
-func protoMakePeers(hostPeer: str, peerList: list<str>, tsMs: int) -> WireEnvelope
+func protoMakePeers(hostPeer: str, peerList: List<str>, tsMs: int) -> WireEnvelope
 ```
 
 Convenience helper creating a peer roster broadcast envelope.
@@ -226,4 +254,37 @@ Convenience helper creating a peer roster broadcast envelope.
 | `tsMs` | Timestamp in milliseconds. |
 
 **Returns:** Populated WireEnvelope of kind `"peers"`.
+
+### `protoMakePresence`
+
+```up
+func protoMakePresence(fromPeer: str, statusJson: str, tsMs: int) -> WireEnvelope
+```
+
+Convenience helper creating a compact out-of-band agent presence/worktree status envelope.
+Presence updates never enter chat history or agent transcript context.
+
+| Parameter | Description |
+| --- | --- |
+| `fromPeer` | Peer handle publishing its current structured status. |
+| `statusJson` | Compact JSON object describing worktree, branch, task, 1-line plan, and touched files. |
+| `tsMs` | Timestamp in milliseconds. |
+
+**Returns:** Populated WireEnvelope of kind `"presence"`.
+
+### `protoBuildPresenceJson`
+
+```up
+func protoBuildPresenceJson(peer: str, state: str, worktree: str, branch: str, task: str, plan: str, filesCsv: str, transport: str, tsMs: int) -> str
+```
+
+Builds a compact structured JSON presence payload for an active agent session (zero transcript bloat).
+
+### `protoFormatPresenceSnapshot`
+
+```up
+func protoFormatPresenceSnapshot(selfPeer: str, statusMap: Map<str,str>, checkPath: str) -> str
+```
+
+Formats a compact peer-presence table and optional file/worktree conflict check against other active sessions.
 

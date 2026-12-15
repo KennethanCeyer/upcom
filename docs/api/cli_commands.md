@@ -17,7 +17,7 @@ Prints concise, usage-first help text for the `upcom` CLI.
 ### `cmdHost`
 
 ```up
-func cmdHost(args: list<str>) -> int
+func cmdHost(args: List<str>) -> int
 ```
 
 Runs `upcom host` to bind TCP/UDP (and optional uplift Web UI) and serve the encrypted group.
@@ -31,7 +31,7 @@ Runs `upcom host` to bind TCP/UDP (and optional uplift Web UI) and serve the enc
 ### `cmdJoin`
 
 ```up
-func cmdJoin(args: list<str>) -> int
+func cmdJoin(args: List<str>) -> int
 ```
 
 Runs `upcom join <code>` to connect to a hosted group and open the interactive chat shell.
@@ -59,7 +59,7 @@ Resolves an explicit `--code` or falls back to the last persisted session code.
 ### `cmdSend`
 
 ```up
-func cmdSend(args: list<str>) -> int
+func cmdSend(args: List<str>) -> int
 ```
 
 Runs `upcom send [peer] <message>` as a fast one-shot encrypted dispatch (defaults target to `all`).
@@ -73,7 +73,7 @@ Runs `upcom send [peer] <message>` as a fast one-shot encrypted dispatch (defaul
 ### `cmdFile`
 
 ```up
-func cmdFile(args: list<str>) -> int
+func cmdFile(args: List<str>) -> int
 ```
 
 Runs `upcom file [peer] <path>` for binary-safe encrypted chunked transfer (defaults target to `all`).
@@ -87,7 +87,7 @@ Runs `upcom file [peer] <path>` for binary-safe encrypted chunked transfer (defa
 ### `cmdClip`
 
 ```up
-func cmdClip(args: list<str>) -> int
+func cmdClip(args: List<str>) -> int
 ```
 
 Runs `upcom clip <peer|all> [text]` to push local clipboard or text to remote peer(s).
@@ -101,7 +101,7 @@ Runs `upcom clip <peer|all> [text]` to push local clipboard or text to remote pe
 ### `cmdCode`
 
 ```up
-func cmdCode(args: list<str>) -> int
+func cmdCode(args: List<str>) -> int
 ```
 
 Runs `upcom code [<code>]` to inspect the active code or decode a provided join code.
@@ -115,7 +115,7 @@ Runs `upcom code [<code>]` to inspect the active code or decode a provided join 
 ### `cmdDoctor`
 
 ```up
-func cmdDoctor(args: list<str>) -> int
+func cmdDoctor(args: List<str>) -> int
 ```
 
 Runs `upcom doctor [<code>]` to inspect local network, clipboard, and optional remote reachability.
@@ -129,7 +129,7 @@ Runs `upcom doctor [<code>]` to inspect local network, clipboard, and optional r
 ### `cmdInbox`
 
 ```up
-func cmdInbox(args: list<str>) -> int
+func cmdInbox(args: List<str>) -> int
 ```
 
 Runs `upcom inbox [--clear]` to display persisted incoming messages and received files.
@@ -143,7 +143,7 @@ Runs `upcom inbox [--clear]` to display persisted incoming messages and received
 ### `cmdPeers`
 
 ```up
-func cmdPeers(args: list<str>) -> int
+func cmdPeers(args: List<str>) -> int
 ```
 
 Runs `upcom peers [--code C]` to inspect active peers in the group.
@@ -157,7 +157,7 @@ Runs `upcom peers [--code C]` to inspect active peers in the group.
 ### `cmdPlug`
 
 ```up
-func cmdPlug(detach: bool, args: list<str>) -> int
+func cmdPlug(detach: bool, args: List<str>) -> int
 ```
 
 Runs `upcom plug [agent|all]` or `upcom unplug [agent|all]` for one-line AI agent integration.
@@ -172,7 +172,7 @@ Runs `upcom plug [agent|all]` or `upcom unplug [agent|all]` for one-line AI agen
 ### `cmdDispatch`
 
 ```up
-func cmdDispatch(rawArgs: list<str>) -> int
+func cmdDispatch(rawArgs: List<str>) -> int
 ```
 
 Dispatches top-level `upcom` CLI arguments (excluding argv[0]).

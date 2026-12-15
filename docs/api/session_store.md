@@ -25,6 +25,7 @@ Stored local session configuration persisted between CLI invocations and MCP too
 | `host` | `host: str` |
 | `port` | `port: int` |
 | `webPort` | `webPort: int` |
+| `ipcPath` | `ipcPath: str` |
 
 #### `init`
 
@@ -139,7 +140,7 @@ Appends a received WireEnvelope as one JSON line in `~/.upcom/inbox.jsonl`.
 ### `storeReadInbox`
 
 ```up
-func storeReadInbox() -> list<WireEnvelope>
+func storeReadInbox() -> List<WireEnvelope>
 ```
 
 Reads all buffered WireEnvelopes from `~/.upcom/inbox.jsonl`.

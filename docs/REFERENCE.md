@@ -64,7 +64,7 @@ Helper constructing a JSON Schema property object for MCP tool definitions.
 ### `mcpMakeTool`
 
 ```up
-func mcpMakeTool(name: str, desc: str, props: Json, required: list<str>) -> Json
+func mcpMakeTool(name: str, desc: str, props: Json, required: List<str>) -> Json
 ```
 
 Helper constructing an MCP tool definition object.
@@ -106,7 +106,7 @@ Wraps text content in a standard MCP tool result Json object.
 ### `mcpFormatEnvelopes`
 
 ```up
-func mcpFormatEnvelopes(items: list<WireEnvelope>) -> str
+func mcpFormatEnvelopes(items: List<WireEnvelope>) -> str
 ```
 
 Formats a list of WireEnvelopes into a concise JSON array string for agent consumption.
@@ -147,6 +147,24 @@ Handles one JSON-RPC 2.0 request line and returns the JSON-RPC response string (
 | `line` | Single JSON-RPC 2.0 request line. |
 
 **Returns:** JSON-RPC 2.0 response line, or empty string for notifications.
+
+### `upcomMcpPosixPoll`
+
+```up
+func upcomMcpPosixPoll(fds: Ptr, nfds: int32, timeoutMs: int32) -> int32
+```
+
+### `upcomMcpStdinReady`
+
+```up
+func upcomMcpStdinReady(timeoutMs: int) -> bool
+```
+
+### `upcomMcpPumpWhileWaitingStdin`
+
+```up
+func upcomMcpPumpWhileWaitingStdin(state: McpSessionState)
+```
 
 ### `mcpServeStdio`
 
@@ -214,9 +232,9 @@ Summary report returned by `plugAttach`.
 
 | Field | Declaration |
 | --- | --- |
-| `agents` | `agents: list<str>` |
-| `skillFiles` | `skillFiles: list<str>` |
-| `mcpFiles` | `mcpFiles: list<str>` |
+| `agents` | `agents: List<str>` |
+| `skillFiles` | `skillFiles: List<str>` |
+| `mcpFiles` | `mcpFiles: List<str>` |
 
 #### `init`
 
@@ -251,7 +269,7 @@ Resolves the `upcom` executable name or path (`UPCOM_BIN` override or `"upcom"`)
 ### `plugAllAgents`
 
 ```up
-func plugAllAgents() -> list<AgentTarget>
+func plugAllAgents() -> List<AgentTarget>
 ```
 
 Returns the list of all supported AI coding agent path specifications.
@@ -314,7 +332,7 @@ Attaches `upcom` to one named agent or all detected local agents.
 ### `plugDetach`
 
 ```up
-func plugDetach(targetAgent: str) -> list<str>
+func plugDetach(targetAgent: str) -> List<str>
 ```
 
 Detaches `upcom` from one named agent or all detected local agents while keeping other MCP servers intact.
@@ -346,7 +364,7 @@ Prints concise, usage-first help text for the `upcom` CLI.
 ### `cmdHost`
 
 ```up
-func cmdHost(args: list<str>) -> int
+func cmdHost(args: List<str>) -> int
 ```
 
 Runs `upcom host` to bind TCP/UDP (and optional uplift Web UI) and serve the encrypted group.
@@ -360,7 +378,7 @@ Runs `upcom host` to bind TCP/UDP (and optional uplift Web UI) and serve the enc
 ### `cmdJoin`
 
 ```up
-func cmdJoin(args: list<str>) -> int
+func cmdJoin(args: List<str>) -> int
 ```
 
 Runs `upcom join <code>` to connect to a hosted group and open the interactive chat shell.
@@ -388,7 +406,7 @@ Resolves an explicit `--code` or falls back to the last persisted session code.
 ### `cmdSend`
 
 ```up
-func cmdSend(args: list<str>) -> int
+func cmdSend(args: List<str>) -> int
 ```
 
 Runs `upcom send [peer] <message>` as a fast one-shot encrypted dispatch (defaults target to `all`).
@@ -402,7 +420,7 @@ Runs `upcom send [peer] <message>` as a fast one-shot encrypted dispatch (defaul
 ### `cmdFile`
 
 ```up
-func cmdFile(args: list<str>) -> int
+func cmdFile(args: List<str>) -> int
 ```
 
 Runs `upcom file [peer] <path>` for binary-safe encrypted chunked transfer (defaults target to `all`).
@@ -416,7 +434,7 @@ Runs `upcom file [peer] <path>` for binary-safe encrypted chunked transfer (defa
 ### `cmdClip`
 
 ```up
-func cmdClip(args: list<str>) -> int
+func cmdClip(args: List<str>) -> int
 ```
 
 Runs `upcom clip <peer|all> [text]` to push local clipboard or text to remote peer(s).
@@ -430,7 +448,7 @@ Runs `upcom clip <peer|all> [text]` to push local clipboard or text to remote pe
 ### `cmdCode`
 
 ```up
-func cmdCode(args: list<str>) -> int
+func cmdCode(args: List<str>) -> int
 ```
 
 Runs `upcom code [<code>]` to inspect the active code or decode a provided join code.
@@ -444,7 +462,7 @@ Runs `upcom code [<code>]` to inspect the active code or decode a provided join 
 ### `cmdDoctor`
 
 ```up
-func cmdDoctor(args: list<str>) -> int
+func cmdDoctor(args: List<str>) -> int
 ```
 
 Runs `upcom doctor [<code>]` to inspect local network, clipboard, and optional remote reachability.
@@ -458,7 +476,7 @@ Runs `upcom doctor [<code>]` to inspect local network, clipboard, and optional r
 ### `cmdInbox`
 
 ```up
-func cmdInbox(args: list<str>) -> int
+func cmdInbox(args: List<str>) -> int
 ```
 
 Runs `upcom inbox [--clear]` to display persisted incoming messages and received files.
@@ -472,7 +490,7 @@ Runs `upcom inbox [--clear]` to display persisted incoming messages and received
 ### `cmdPeers`
 
 ```up
-func cmdPeers(args: list<str>) -> int
+func cmdPeers(args: List<str>) -> int
 ```
 
 Runs `upcom peers [--code C]` to inspect active peers in the group.
@@ -486,7 +504,7 @@ Runs `upcom peers [--code C]` to inspect active peers in the group.
 ### `cmdPlug`
 
 ```up
-func cmdPlug(detach: bool, args: list<str>) -> int
+func cmdPlug(detach: bool, args: List<str>) -> int
 ```
 
 Runs `upcom plug [agent|all]` or `upcom unplug [agent|all]` for one-line AI agent integration.
@@ -501,7 +519,7 @@ Runs `upcom plug [agent|all]` or `upcom unplug [agent|all]` for one-line AI agen
 ### `cmdDispatch`
 
 ```up
-func cmdDispatch(rawArgs: list<str>) -> int
+func cmdDispatch(rawArgs: List<str>) -> int
 ```
 
 Dispatches top-level `upcom` CLI arguments (excluding argv[0]).
@@ -538,7 +556,7 @@ Minimalist raw-mode line editor with context-aware @peer, /command, path, and hi
 | `buf` | `buf: str` |
 | `histIdx` | `histIdx: int` |
 | `shown` | `shown: bool` |
-| `peers` | `peers: list<str>` |
+| `peers` | `peers: List<str>` |
 | `selfPeer` | `selfPeer: str` |
 | `recentPeer` | `recentPeer: str` |
 | `tabBaseBuf` | `tabBaseBuf: str` |
@@ -561,7 +579,7 @@ Creates a prompt editor with the given prefix string.
 #### `setPeers`
 
 ```up
-func setPeers(peers: list<str>, selfPeer: str)
+func setPeers(peers: List<str>, selfPeer: str)
 ```
 
 Updates the live peer context used for `@mention` and `/to` intelligence.
@@ -640,7 +658,7 @@ Takes the completed buffer and resets it for the next line.
 ### `shellSplit`
 
 ```up
-func shellSplit(line: str) -> list<str>
+func shellSplit(line: str) -> List<str>
 ```
 
 Splits a chat command line into tokens while preserving single- and double-quoted segments.
@@ -660,6 +678,16 @@ func shellHelpText() -> str
 Formats one interactive chat help summary with minimal text density.
 
 **Returns:** Compact help block.
+
+### `shellHostHelpText`
+
+```up
+func shellHostHelpText() -> str
+```
+
+Formats the interactive host help block including moderation and room-control commands.
+
+**Returns:** Compact host help block.
 
 ### `shellExecHostLine`
 
@@ -784,8 +812,8 @@ Ranked auto-suggestion result for the active input buffer.
 | `kind` | `kind: str` |
 | `tokenStart` | `tokenStart: int` |
 | `prefix` | `prefix: str` |
-| `candidates` | `candidates: list<str>` |
-| `hints` | `hints: list<str>` |
+| `candidates` | `candidates: List<str>` |
+| `hints` | `hints: List<str>` |
 | `appendSpace` | `appendSpace: bool` |
 
 #### `init`
@@ -817,7 +845,7 @@ Prioritizes exact prefix (`300`), word/hyphen boundary match (`220`), substring 
 ### `suggestInsertSorted`
 
 ```up
-func suggestInsertSorted(cands: list<str>, hints: list<str>, scores: list<int>, cand: str, hint: str, score: int)
+func suggestInsertSorted(cands: List<str>, hints: List<str>, scores: List<int>, cand: str, hint: str, score: int)
 ```
 
 Inserts a candidate and hint into parallel score-sorted lists (descending score).
@@ -848,7 +876,7 @@ Finds the starting byte index of the last whitespace-delimited token in `buf`.
 ### `suggestPeers`
 
 ```up
-func suggestPeers(query: str, peers: list<str>, selfPeer: str, recentPeer: str, withAt: bool, tokenStart: int, rawPrefix: str) -> SuggestResult
+func suggestPeers(query: str, peers: List<str>, selfPeer: str, recentPeer: str, withAt: bool, tokenStart: int, rawPrefix: str) -> SuggestResult
 ```
 
 Ranks active peer handles and `"all"` for `@mention` or `/to <peer>` completion.
@@ -912,7 +940,7 @@ Scans persistent terminal command history (newest first) for an inline prefix au
 ### `suggestAnalyze`
 
 ```up
-func suggestAnalyze(buf: str, peers: list<str>, selfPeer: str, recentPeer: str) -> SuggestResult
+func suggestAnalyze(buf: str, peers: List<str>, selfPeer: str, recentPeer: str) -> SuggestResult
 ```
 
 Analyzes the active interactive input buffer and returns context-aware completions.
@@ -1094,7 +1122,7 @@ Formats a compact chat or event message line.
 
 Source: `src/core/code.up`
 
-Zero-server join code codec encoding IPv4 endpoint, port, flags, 80-bit CSPRNG room secret, and CRC-8 checksum in Crockford Base32.
+Zero-server join code codec encoding IPv4 (v1) or IPv6 (v2) endpoint, port, flags, 80-bit CSPRNG room secret, and CRC-8 checksum in Crockford Base32.
 
 ## Classes
 
@@ -1135,7 +1163,7 @@ Initializes a JoinCode record with defaults.
 ### `codeCrc8`
 
 ```up
-func codeCrc8(data: list<int>) -> int
+func codeCrc8(data: List<int>) -> int
 ```
 
 Computes CRC-8 (polynomial 0x07) over a list of byte values (0..255).
@@ -1149,7 +1177,7 @@ Computes CRC-8 (polynomial 0x07) over a list of byte values (0..255).
 ### `codeParseIpv4`
 
 ```up
-func codeParseIpv4(ip: str) -> list<int>
+func codeParseIpv4(ip: str) -> List<int>
 ```
 
 Parses a dotted IPv4 address into four integer octets, or empty list if invalid.
@@ -1205,7 +1233,7 @@ Converts a lowercase/uppercase hex digit byte to 0..15, or -1 if invalid.
 ### `codeBytesToHex`
 
 ```up
-func codeBytesToHex(data: list<int>) -> str
+func codeBytesToHex(data: List<int>) -> str
 ```
 
 Encodes raw bytes (0..255) into lowercase hexadecimal string.
@@ -1219,7 +1247,7 @@ Encodes raw bytes (0..255) into lowercase hexadecimal string.
 ### `codeHexToBytes`
 
 ```up
-func codeHexToBytes(hex: str) -> list<int>
+func codeHexToBytes(hex: str) -> List<int>
 ```
 
 Decodes a hexadecimal string into a byte list, returning empty list on invalid input.
@@ -1233,7 +1261,7 @@ Decodes a hexadecimal string into a byte list, returning empty list on invalid i
 ### `codeB32EncodeGrouped`
 
 ```up
-func codeB32EncodeGrouped(raw: list<int>) -> str
+func codeB32EncodeGrouped(raw: List<int>) -> str
 ```
 
 Encodes a byte list to Crockford Base32 formatted in 4-character hyphenated groups.
@@ -1247,7 +1275,7 @@ Encodes a byte list to Crockford Base32 formatted in 4-character hyphenated grou
 ### `codeB32Decode`
 
 ```up
-func codeB32Decode(text: str) -> list<int>
+func codeB32Decode(text: str) -> List<int>
 ```
 
 Decodes a hyphenated or spaced Crockford Base32 string into raw bytes.
@@ -1258,17 +1286,90 @@ Decodes a hyphenated or spaced Crockford Base32 string into raw bytes.
 
 **Returns:** Decoded byte list (empty on invalid characters).
 
+### `codeIsIpv6`
+
+```up
+func codeIsIpv6(host: str) -> bool
+```
+
+Returns true if `host` looks like an IPv6 address (contains `:`).
+
+| Parameter | Description |
+| --- | --- |
+| `host` | Host string (with or without surrounding `[...]`). |
+
+**Returns:** True if IPv6 literal.
+
+### `codeFormatHostPort`
+
+```up
+func codeFormatHostPort(host: str, port: int) -> str
+```
+
+Formats `host` and `port` as `host:port` (IPv4) or `[host]:port` (IPv6).
+
+| Parameter | Description |
+| --- | --- |
+| `host` | IPv4 or IPv6 host string. |
+| `port` | TCP/UDP port number. |
+
+**Returns:** Formatted host:port string.
+
+### `codeParseHextet`
+
+```up
+func codeParseHextet(s: str) -> int
+```
+
+Parses a single 1..4 hex-digit IPv6 hextet into 0..65535, or -1 if invalid.
+
+### `codeParseIpv6`
+
+```up
+func codeParseIpv6(ip: str) -> List<int>
+```
+
+Parses an IPv6 address (full, `::` compressed, bracketed `[...]`, optional `%zone`, or IPv4-embedded `::ffff:a.b.c.d`) into 16 integer bytes (0..255), or empty list if invalid.
+
+| Parameter | Description |
+| --- | --- |
+| `ip` | IPv6 literal string. |
+
+**Returns:** 16 bytes `[b0..b15]` or empty list on parse error.
+
+### `codeHex16Min`
+
+```up
+func codeHex16Min(v: int) -> str
+```
+
+Formats a 16-bit integer (0..65535) as minimal lowercase hex without leading zeros.
+
+### `codeFormatIpv6`
+
+```up
+func codeFormatIpv6(data: List<int>) -> str
+```
+
+Formats 16 raw IPv6 bytes into canonical RFC 5952 compressed lowercase IPv6 text (or IPv4-mapped `::ffff:a.b.c.d`).
+
+| Parameter | Description |
+| --- | --- |
+| `data` | 16 bytes `[b0..b15]`. |
+
+**Returns:** Canonical IPv6 string.
+
 ### `codeEncode`
 
 ```up
 func codeEncode(host: str, port: int, secretHex: str, webEnabled: bool, wanHint: bool, hasPassphrase: bool) -> str
 ```
 
-Encodes an IPv4 host, port, flags, and 10-byte (80-bit) secret hex into a zero-server join code.
+Encodes an IPv4 (v1) or IPv6 (v2) host, port, flags, and 10-byte (80-bit) secret hex into a zero-server join code.
 
 | Parameter | Description |
 | --- | --- |
-| `host` | Dotted IPv4 address. |
+| `host` | Dotted IPv4 or IPv6 address. |
 | `port` | TCP port in range 1..65535. |
 | `secretHex` | 20-char hex string (80-bit CSPRNG secret); generated automatically if empty. |
 | `webEnabled` | True when mobile Web UI bridge is active. |
@@ -1283,7 +1384,7 @@ Encodes an IPv4 host, port, flags, and 10-byte (80-bit) secret hex into a zero-s
 func codeDecode(codeStr: str) -> JoinCode
 ```
 
-Decodes and validates a join code into a JoinCode structure.
+Decodes and validates a v1 (IPv4) or v2 (IPv6) join code into a JoinCode structure.
 
 | Parameter | Description |
 | --- | --- |
@@ -1617,7 +1718,7 @@ Structured application message exchanged across an encrypted upcom group.
 | `chunkIdx` | `chunkIdx: int` |
 | `chunkTotal` | `chunkTotal: int` |
 | `dataHex` | `dataHex: str` |
-| `peers` | `peers: list<str>` |
+| `peers` | `peers: List<str>` |
 
 #### `init`
 
@@ -1661,7 +1762,7 @@ Picks a default peer handle from `hostname`, falling back to `ip` when `hostname
 ### `protoUniquePeerName`
 
 ```up
-func protoUniquePeerName(requested: str, existing: list<str>) -> str
+func protoUniquePeerName(requested: str, existing: List<str>) -> str
 ```
 
 Resolves a unique peer handle within a group, appending `-2`, `-3`, etc. on collision.
@@ -1764,6 +1865,34 @@ Decrypts and verifies a received `E|<seq>:<sealedHex>` line into a WireEnvelope.
 
 **Returns:** Decrypted WireEnvelope (with empty `kind` if invalid or tampered).
 
+### `protoEncodeFastEnvelope`
+
+```up
+func protoEncodeFastEnvelope(env: WireEnvelope) -> str
+```
+
+Encodes a WireEnvelope into a zero-crypto fast local IPC frame (`P|<json>\n`) for `0600` owner-isolated Unix sockets.
+
+| Parameter | Description |
+| --- | --- |
+| `env` | WireEnvelope to encode. |
+
+**Returns:** Newline-terminated fast IPC wire frame.
+
+### `protoDecodeFastEnvelope`
+
+```up
+func protoDecodeFastEnvelope(line: str) -> WireEnvelope
+```
+
+Decodes a zero-crypto fast local IPC frame (`P|<json>`) into a WireEnvelope.
+
+| Parameter | Description |
+| --- | --- |
+| `line` | Received IPC frame line. |
+
+**Returns:** Decoded WireEnvelope (empty `kind` on invalid format).
+
 ### `protoMakeMsg`
 
 ```up
@@ -1801,7 +1930,7 @@ Convenience helper creating a clipboard transfer envelope.
 ### `protoMakePeers`
 
 ```up
-func protoMakePeers(hostPeer: str, peerList: list<str>, tsMs: int) -> WireEnvelope
+func protoMakePeers(hostPeer: str, peerList: List<str>, tsMs: int) -> WireEnvelope
 ```
 
 Convenience helper creating a peer roster broadcast envelope.
@@ -1813,6 +1942,39 @@ Convenience helper creating a peer roster broadcast envelope.
 | `tsMs` | Timestamp in milliseconds. |
 
 **Returns:** Populated WireEnvelope of kind `"peers"`.
+
+### `protoMakePresence`
+
+```up
+func protoMakePresence(fromPeer: str, statusJson: str, tsMs: int) -> WireEnvelope
+```
+
+Convenience helper creating a compact out-of-band agent presence/worktree status envelope.
+Presence updates never enter chat history or agent transcript context.
+
+| Parameter | Description |
+| --- | --- |
+| `fromPeer` | Peer handle publishing its current structured status. |
+| `statusJson` | Compact JSON object describing worktree, branch, task, 1-line plan, and touched files. |
+| `tsMs` | Timestamp in milliseconds. |
+
+**Returns:** Populated WireEnvelope of kind `"presence"`.
+
+### `protoBuildPresenceJson`
+
+```up
+func protoBuildPresenceJson(peer: str, state: str, worktree: str, branch: str, task: str, plan: str, filesCsv: str, transport: str, tsMs: int) -> str
+```
+
+Builds a compact structured JSON presence payload for an active agent session (zero transcript bloat).
+
+### `protoFormatPresenceSnapshot`
+
+```up
+func protoFormatPresenceSnapshot(selfPeer: str, statusMap: Map<str,str>, checkPath: str) -> str
+```
+
+Formats a compact peer-presence table and optional file/worktree conflict check against other active sessions.
 
 ---
 
@@ -1950,14 +2112,16 @@ Diagnostic snapshot produced by `upcom doctor`.
 | Field | Declaration |
 | --- | --- |
 | `localIp` | `localIp: str` |
+| `localIpv6` | `localIpv6: str` |
 | `tcpBindOk` | `tcpBindOk: bool` |
+| `ipv6BindOk` | `ipv6BindOk: bool` |
 | `udpBindOk` | `udpBindOk: bool` |
 | `clipBackend` | `clipBackend: str` |
 | `targetChecked` | `targetChecked: bool` |
 | `targetHost` | `targetHost: str` |
 | `targetPort` | `targetPort: int` |
 | `targetReachable` | `targetReachable: bool` |
-| `notes` | `notes: list<str>` |
+| `notes` | `notes: List<str>` |
 
 #### `init`
 
@@ -1987,7 +2151,7 @@ Returns a concise single-line OS firewall allow command for `port`.
 ### `fwFallbackSteps`
 
 ```up
-func fwFallbackSteps(host: str, port: int, errKind: str) -> list<str>
+func fwFallbackSteps(host: str, port: int, errKind: str) -> List<str>
 ```
 
 Produces concise, progressive 3-step fallback guidance when a direct join fails behind a firewall or NAT.
@@ -2039,8 +2203,9 @@ Connected peer client supporting reactive event-driven waits, messaging, file by
 | --- | --- |
 | `channel` | `channel: PeerChannel` |
 | `loopId` | `loopId: int` |
-| `peers` | `peers: list<str>` |
-| `inbox` | `inbox: list<WireEnvelope>` |
+| `peers` | `peers: List<str>` |
+| `peerStatus` | `peerStatus: Map<str,str>` |
+| `inbox` | `inbox: List<WireEnvelope>` |
 | `transfers` | `transfers: Map<str,FileTransferState>` |
 | `receivedDir` | `receivedDir: str` |
 | `autoClip` | `autoClip: bool` |
@@ -2081,6 +2246,22 @@ func isConnected() -> bool
 Returns whether the client currently holds a live authenticated connection.
 
 **Returns:** True if connected.
+
+#### `publishStatus`
+
+```up
+func publishStatus(statusJson: str) -> bool
+```
+
+Publishes this session's compact structured status out-of-band without polluting any peer's chat inbox.
+
+#### `statusSnapshotJson`
+
+```up
+func statusSnapshotJson(checkPath: str) -> str
+```
+
+Returns a compact JSON presence snapshot and optional file/worktree conflict check across active sessions.
 
 #### `sendMessage`
 
@@ -2175,7 +2356,7 @@ Event-driven (`asyncio` epoll) group host multiplexing E2EE TCP peers, authentic
 class HubPeer
 ```
 
-Active authenticated TCP peer slot tracked by the GroupHub event loop.
+Active authenticated peer slot tracked by the GroupHub event loop (TCP or local Unix IPC).
 
 #### Fields
 
@@ -2185,6 +2366,8 @@ Active authenticated TCP peer slot tracked by the GroupHub event loop.
 | `name` | `name: str` |
 | `remoteHost` | `remoteHost: str` |
 | `remotePort` | `remotePort: int` |
+| `transport` | `transport: str` |
+| `fastPlain` | `fastPlain: bool` |
 | `sess` | `sess: E2eeSession` |
 | `rxBuf` | `rxBuf: str` |
 
@@ -2206,7 +2389,7 @@ Initializes a HubPeer from an authenticated PeerChannel.
 class GroupHub
 ```
 
-Multi-peer encrypted group host driven by a single non-blocking `asyncio` event loop.
+Multi-peer encrypted group host driven by a single non-blocking `asyncio` event loop (bridging local zero-cost IPC, E2EE TCP/UDP, and optional Web UI).
 
 #### Fields
 
@@ -2223,19 +2406,28 @@ Multi-peer encrypted group host driven by a single non-blocking `asyncio` event 
 | `roomKey` | `roomKey: str` |
 | `joinCode` | `joinCode: str` |
 | `webEnabled` | `webEnabled: bool` |
+| `localOnly` | `localOnly: bool` |
+| `ipcPath` | `ipcPath: str` |
 | `tcpListenFd` | `tcpListenFd: int` |
+| `tcpIsV6` | `tcpIsV6: bool` |
+| `ipcListenFd` | `ipcListenFd: int` |
 | `udpFd` | `udpFd: int` |
+| `udpIsV6` | `udpIsV6: bool` |
 | `webListenFd` | `webListenFd: int` |
 | `loopId` | `loopId: int` |
 | `limiter` | `limiter: RateLimiter` |
-| `peers` | `peers: list<HubPeer>` |
+| `peers` | `peers: List<HubPeer>` |
+| `peerStatus` | `peerStatus: Map<str,str>` |
 | `transfers` | `transfers: Map<str,FileTransferState>` |
-| `hostInbox` | `hostInbox: list<WireEnvelope>` |
+| `hostInbox` | `hostInbox: List<WireEnvelope>` |
 | `receivedDir` | `receivedDir: str` |
 | `webRouter` | `webRouter: Router` |
 | `webState` | `webState: WebBridgeState` |
 | `running` | `running: bool` |
 | `autoClip` | `autoClip: bool` |
+| `paused` | `paused: bool` |
+| `bannedPeers` | `bannedPeers: Map<str,int>` |
+| `bannedIps` | `bannedIps: Map<str,int>` |
 
 #### `init`
 
@@ -2273,25 +2465,69 @@ Reconfigures this GroupHub in place before calling `start()`, preserving handle 
 | `webEnabled` | True to enable uplift Mobile Web Bridge. |
 | `webPort` | Requested Web Bridge HTTP port. |
 
+#### `setLocalOnly`
+
+```up
+func setLocalOnly(enabled: bool)
+```
+
+Switches the hub to zero-port local-only IPC mode (Unix Domain Socket only, no TCP/UDP/Web ports opened).
+
+| Parameter | Description |
+| --- | --- |
+| `enabled` | True to disable network sockets and serve only same-machine IPC peers. |
+
 #### `start`
 
 ```up
 func start() -> bool
 ```
 
-Binds TCP, UDP, and optional uplift Web Bridge sockets and registers them on the `asyncio` event loop.
+Binds local Unix Domain Socket IPC (plus TCP, UDP, and optional uplift Web Bridge unless `localOnly` is set) and registers them on the `asyncio` event loop.
 
 **Returns:** True on successful startup.
 
 #### `peerNames`
 
 ```up
-func peerNames() -> list<str>
+func peerNames() -> List<str>
 ```
 
 Returns the current ordered list of active peer handles (host + TCP peers + web peers).
 
 **Returns:** List of peer handles.
+
+#### `encodeForPeer`
+
+```up
+func encodeForPeer(p: HubPeer, env: WireEnvelope) -> str
+```
+
+Formats a wire frame using the zero-crypto fast path for local IPC peers and E2EE AEAD for TCP peers.
+
+#### `setHostStatus`
+
+```up
+func setHostStatus(statusJson: str)
+```
+
+Updates the host's structured presence snapshot and broadcasts it out-of-band without polluting chat inboxes.
+
+#### `syncPresenceToPeer`
+
+```up
+func syncPresenceToPeer(p: HubPeer)
+```
+
+Sends all currently cached peer presence snapshots to a newly connected peer.
+
+#### `statusSnapshotJson`
+
+```up
+func statusSnapshotJson(checkPath: str) -> str
+```
+
+Returns a compact JSON presence snapshot and optional file/worktree conflict check across active sessions.
 
 #### `broadcastPeers`
 
@@ -2299,7 +2535,7 @@ Returns the current ordered list of active peer handles (host + TCP peers + web 
 func broadcastPeers()
 ```
 
-Broadcasts the updated peer roster to all connected TCP peers and updates the Web Bridge state.
+Broadcasts the updated peer roster to all connected TCP and IPC peers and updates the Web Bridge state.
 
 #### `sendFromHost`
 
@@ -2313,7 +2549,86 @@ Sends an envelope from the host to a specific peer or broadcasts to all connecte
 | --- | --- |
 | `env` | WireEnvelope to deliver. |
 
-**Returns:** Number of TCP peers written to.
+**Returns:** Number of connected peers written to.
+
+#### `isDenied`
+
+```up
+func isDenied(peerName: str, remoteIp: str) -> bool
+```
+
+Checks whether `peerName` or `remoteIp` is currently blocked by `/ban` or `/deny`.
+
+| Parameter | Description |
+| --- | --- |
+| `peerName` | Peer handle to check. |
+| `remoteIp` | Remote IPv4 string to check. |
+
+**Returns:** True if denied.
+
+#### `setPaused`
+
+```up
+func setPaused(state: bool)
+```
+
+Pauses or resumes accepting new peer joins and incoming peer traffic.
+
+| Parameter | Description |
+| --- | --- |
+| `state` | True to pause the room, false to resume. |
+
+#### `kickPeer`
+
+```up
+func kickPeer(target: str) -> bool
+```
+
+Disconnects an active TCP or Web peer by handle without adding them to the deny list.
+
+| Parameter | Description |
+| --- | --- |
+| `target` | Peer handle (with or without leading `@`). |
+
+**Returns:** True if at least one matching peer was removed.
+
+#### `banPeer`
+
+```up
+func banPeer(target: str) -> bool
+```
+
+Bans/denies a peer handle or IPv4 address from joining or sending, and disconnects any active matching session.
+
+| Parameter | Description |
+| --- | --- |
+| `target` | Peer handle (with or without `@`) or IPv4 address. |
+
+**Returns:** True when the entry was recorded (false if attempting to ban self).
+
+#### `unbanPeer`
+
+```up
+func unbanPeer(target: str) -> bool
+```
+
+Removes a peer handle or IPv4 address from the deny list so it can join again.
+
+| Parameter | Description |
+| --- | --- |
+| `target` | Peer handle or IPv4 address. |
+
+**Returns:** True if an entry was removed.
+
+#### `deniedList`
+
+```up
+func deniedList() -> List<str>
+```
+
+Returns the list of currently denied peer handles and IPv4 addresses.
+
+**Returns:** Sorted list of denied targets.
 
 #### `routeEnvelope`
 
@@ -2346,7 +2661,15 @@ Removes and closes a disconnected or misbehaving TCP peer by descriptor.
 func handleTcpAccept()
 ```
 
-Accepts one incoming TCP connection, enforces zero-banner knock auth, and registers on the event loop.
+Accepts one incoming TCP connection, enforces zero-banner knock auth, pause state, and deny list.
+
+#### `handleIpcAccept`
+
+```up
+func handleIpcAccept()
+```
+
+Accepts one incoming same-machine Unix Domain Socket connection, enforcing room-key knock auth, pause state, and deny list.
 
 #### `handleUdpReadable`
 
@@ -2427,6 +2750,7 @@ Stored local session configuration persisted between CLI invocations and MCP too
 | `host` | `host: str` |
 | `port` | `port: int` |
 | `webPort` | `webPort: int` |
+| `ipcPath` | `ipcPath: str` |
 
 #### `init`
 
@@ -2541,7 +2865,7 @@ Appends a received WireEnvelope as one JSON line in `~/.upcom/inbox.jsonl`.
 ### `storeReadInbox`
 
 ```up
-func storeReadInbox() -> list<WireEnvelope>
+func storeReadInbox() -> List<WireEnvelope>
 ```
 
 Reads all buffered WireEnvelopes from `~/.upcom/inbox.jsonl`.
@@ -2628,7 +2952,7 @@ Sanitizes an incoming filename to prevent directory traversal (`../`, path separ
 ### `filePrepareEnvelopes`
 
 ```up
-func filePrepareEnvelopes(localPath: str, fromPeer: str, toPeer: str, transferId: str, chunkBytes: int, tsMs: int) -> list<WireEnvelope>
+func filePrepareEnvelopes(localPath: str, fromPeer: str, toPeer: str, transferId: str, chunkBytes: int, tsMs: int) -> List<WireEnvelope>
 ```
 
 Splits a local file into binary-safe hex-encoded WireEnvelope frames (`file_meta` + `file_chunk`...).
@@ -2676,6 +3000,469 @@ Records an incoming `file_chunk` into `state` and writes verified bytes to `dest
 
 ---
 
+# Module `transport.ipc_peer`
+
+Source: `src/transport/ipc_peer.up`
+
+Near-zero-cost same-machine IPC transport using OS-native Unix Domain Sockets (`AF_UNIX`, `SOCK_STREAM`) with `0600` owner-only permissions and zero-CPU `asyncio` epoll/kqueue readiness.
+
+## Functions
+
+### `ipcCSocket`
+
+```up
+func ipcCSocket(domain: int32, ty: int32, proto: int32) -> int32
+```
+
+### `ipcCBind`
+
+```up
+func ipcCBind(fd: int32, addr: Ptr, addrlen: int32) -> int32
+```
+
+### `ipcCListen`
+
+```up
+func ipcCListen(fd: int32, backlog: int32) -> int32
+```
+
+### `ipcCConnect`
+
+```up
+func ipcCConnect(fd: int32, addr: Ptr, addrlen: int32) -> int32
+```
+
+### `ipcCChmod`
+
+```up
+func ipcCChmod(sockPath: str, mode: int32) -> int32
+```
+
+### `ipcCUnlink`
+
+```up
+func ipcCUnlink(sockPath: str) -> int32
+```
+
+### `ipcSupported`
+
+```up
+func ipcSupported() -> bool
+```
+
+Returns whether native POSIX Unix Domain Socket IPC is supported on the current platform.
+
+**Returns:** True on Linux and macOS when libc socket syscalls are available and IPC is not disabled.
+
+### `ipcSocketDir`
+
+```up
+func ipcSocketDir() -> str
+```
+
+Resolves a short, writable directory for Unix Domain Socket files (keeping total sun_path < 100 bytes).
+
+**Returns:** Directory path string.
+
+### `ipcSocketPath`
+
+```up
+func ipcSocketPath(roomKey: str) -> str
+```
+
+Computes the deterministic per-room local Unix socket path from `roomKey`.
+
+| Parameter | Description |
+| --- | --- |
+| `roomKey` | 64-char hex master room key. |
+
+**Returns:** Absolute socket path such as `/tmp/upcom-<16hex>.sock`.
+
+### `ipcSocketExists`
+
+```up
+func ipcSocketExists(roomKey: str) -> bool
+```
+
+Checks whether a local IPC socket file currently exists for `roomKey`.
+
+| Parameter | Description |
+| --- | --- |
+| `roomKey` | Master room key. |
+
+**Returns:** True if IPC is supported and the socket path exists on disk.
+
+### `ipcMakeSockaddrUn`
+
+```up
+func ipcMakeSockaddrUn(sockPath: str) -> CMem
+```
+
+Populates a platform-correct `struct sockaddr_un` buffer in CMem (Linux vs macOS/BSD layout).
+
+| Parameter | Description |
+| --- | --- |
+| `sockPath` | Null-terminated socket path (must be <= 100 bytes). |
+
+**Returns:** Allocated CMem containing the populated `sockaddr_un`.
+
+### `ipcListen`
+
+```up
+func ipcListen(sockPath: str, backlog: int) -> int
+```
+
+Creates, binds, chmod-0600 hardens, and listens on a non-blocking Unix Domain Socket.
+
+| Parameter | Description |
+| --- | --- |
+| `sockPath` | Filesystem path for the local Unix socket. |
+| `backlog` | Listen backlog size. |
+
+**Returns:** Listening socket fd (>= 0) on success, or -1 on error.
+
+### `ipcConnect`
+
+```up
+func ipcConnect(sockPath: str) -> int
+```
+
+Connects to an existing local Unix Domain Socket without touching the TCP/IP stack.
+
+| Parameter | Description |
+| --- | --- |
+| `sockPath` | Filesystem path for the local Unix socket. |
+
+**Returns:** Connected socket fd (>= 0) on success, or -1 if unreachable/unsupported.
+
+### `ipcUnlink`
+
+```up
+func ipcUnlink(sockPath: str)
+```
+
+Safely removes a local Unix Domain Socket file on shutdown.
+
+| Parameter | Description |
+| --- | --- |
+| `sockPath` | Socket file path to unlink. |
+
+---
+
+# Module `transport.net6`
+
+Source: `src/transport/net6.up`
+
+Native dual-stack IPv6 (`AF_INET6`) TCP and UDP socket helpers using POSIX libc (`socket`, `setsockopt`, `bind`, `listen`, `connect`, `poll`, `getsockname`, `getpeername`, `sendto`, `recvfrom`).
+
+## Classes
+
+### `Net6UdpPacket`
+
+```up
+class Net6UdpPacket
+```
+
+Received IPv6/dual-stack UDP datagram with decoded sender endpoint.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `data` | `data: str` |
+| `peerHost` | `peerHost: str` |
+| `peerPort` | `peerPort: int` |
+
+#### `init`
+
+```up
+func init()
+```
+
+## Functions
+
+### `net6CSocket`
+
+```up
+func net6CSocket(domain: int32, ty: int32, proto: int32) -> int32
+```
+
+POSIX `socket(2)` binding for creating AF_INET6 descriptors.
+
+### `net6CSetsockopt`
+
+```up
+func net6CSetsockopt(fd: int32, level: int32, optname: int32, optval: Ptr, optlen: int32) -> int32
+```
+
+POSIX `setsockopt(2)` binding for configuring SO_REUSEADDR and IPV6_V6ONLY.
+
+### `net6CGetsockopt`
+
+```up
+func net6CGetsockopt(fd: int32, level: int32, optname: int32, optval: Ptr, optlen: Ptr) -> int32
+```
+
+POSIX `getsockopt(2)` binding for inspecting non-blocking connect SO_ERROR status.
+
+### `net6CBind`
+
+```up
+func net6CBind(fd: int32, addr: Ptr, addrlen: int32) -> int32
+```
+
+POSIX `bind(2)` binding for AF_INET6 socket addresses.
+
+### `net6CListen`
+
+```up
+func net6CListen(fd: int32, backlog: int32) -> int32
+```
+
+POSIX `listen(2)` binding for AF_INET6 TCP listeners.
+
+### `net6CConnect`
+
+```up
+func net6CConnect(fd: int32, addr: Ptr, addrlen: int32) -> int32
+```
+
+POSIX `connect(2)` binding for AF_INET6 peers and UDP route probes.
+
+### `net6CGetsockname`
+
+```up
+func net6CGetsockname(fd: int32, addr: Ptr, addrlen: Ptr) -> int32
+```
+
+POSIX `getsockname(2)` binding for reading bound ephemeral ports and local addresses.
+
+### `net6CGetpeername`
+
+```up
+func net6CGetpeername(fd: int32, addr: Ptr, addrlen: Ptr) -> int32
+```
+
+POSIX `getpeername(2)` binding for resolving remote IPv4/IPv6 peer endpoints.
+
+### `net6CPoll`
+
+```up
+func net6CPoll(fds: Ptr, nfds: int64, timeout: int32) -> int32
+```
+
+POSIX `poll(2)` binding for bounded non-blocking connect timeouts.
+
+### `net6CSendto`
+
+```up
+func net6CSendto(fd: int32, buf: str, buflen: int64, flags: int32, dest: Ptr, addrlen: int32) -> int64
+```
+
+POSIX `sendto(2)` binding for AF_INET6 and dual-stack UDP datagrams.
+
+### `net6CRecvfrom`
+
+```up
+func net6CRecvfrom(fd: int32, buf: Ptr, buflen: int64, flags: int32, src: Ptr, addrlen: Ptr) -> int64
+```
+
+POSIX `recvfrom(2)` binding for receiving AF_INET6 UDP datagrams and sender addresses.
+
+### `net6IsBsd`
+
+```up
+func net6IsBsd() -> bool
+```
+
+Returns true on Darwin/macOS/BSD layouts (where sockaddr has leading uint8 length byte).
+
+### `net6AfInet6`
+
+```up
+func net6AfInet6() -> int
+```
+
+Returns the platform-specific `AF_INET6` family constant (Linux = 10, macOS/BSD = 30).
+
+### `net6SolSocket`
+
+```up
+func net6SolSocket() -> int
+```
+
+Returns the platform-specific `SOL_SOCKET` constant (Linux = 1, macOS/BSD = 65535).
+
+### `net6SoReuseAddr`
+
+```up
+func net6SoReuseAddr() -> int
+```
+
+Returns the platform-specific `SO_REUSEADDR` constant (Linux = 2, macOS/BSD = 4).
+
+### `net6SoError`
+
+```up
+func net6SoError() -> int
+```
+
+Returns the platform-specific `SO_ERROR` constant (Linux = 4, macOS/BSD = 4103).
+
+### `net6Ipv6V6Only`
+
+```up
+func net6Ipv6V6Only() -> int
+```
+
+Returns the platform-specific `IPV6_V6ONLY` option constant (Linux = 26, macOS/BSD = 27).
+
+### `net6Supported`
+
+```up
+func net6Supported() -> bool
+```
+
+Returns whether native POSIX `AF_INET6` sockets are available on this platform.
+
+### `net6MakeSockaddr6`
+
+```up
+func net6MakeSockaddr6(host: str, port: int) -> CMem
+```
+
+Populates a platform-correct 28-byte `struct sockaddr_in6` in CMem for IPv6 or IPv4-mapped IPv6.
+
+| Parameter | Description |
+| --- | --- |
+| `host` | IPv6 literal (`::`, `::1`, `2001:db8::1`) or dotted IPv4 (mapped to `::ffff:a.b.c.d`). |
+| `port` | Port number 0..65535. |
+
+**Returns:** Allocated 28-byte CMem (family byte zeroed if `host` could not be parsed).
+
+### `net6SetIntOpt`
+
+```up
+func net6SetIntOpt(fd: int, level: int, opt: int, val: int) -> bool
+```
+
+Sets an integer socket option on `fd`.
+
+### `net6ReadFamily`
+
+```up
+func net6ReadFamily(sa: CMem) -> int
+```
+
+Extracts the address family from a populated `sockaddr_storage` buffer (Linux or BSD/macOS).
+
+### `net6FormatSockaddrHost`
+
+```up
+func net6FormatSockaddrHost(sa: CMem) -> str
+```
+
+Formats a `sockaddr_storage` buffer into an IPv4 or canonical IPv6 string (unmapping `::ffff:a.b.c.d` to IPv4).
+
+### `net6ReadSockaddrPort`
+
+```up
+func net6ReadSockaddrPort(sa: CMem) -> int
+```
+
+Reads the big-endian port number (offset 2 in both `sockaddr_in` and `sockaddr_in6`).
+
+### `net6ListenTcp`
+
+```up
+func net6ListenTcp(bindHost: str, port: int, backlog: int, dualStack: bool) -> int
+```
+
+Creates, configures (`SO_REUSEADDR`, optional dual-stack `IPV6_V6ONLY=0`), binds, and listens on a non-blocking IPv6 TCP socket.
+
+| Parameter | Description |
+| --- | --- |
+| `bindHost` | IPv6 address such as `"::"` or `"::1"`. |
+| `port` | Port number (0 selects an ephemeral port). |
+| `backlog` | Listen queue length. |
+| `dualStack` | When true (typical for `"::"`), clears `IPV6_V6ONLY` so both IPv4 and IPv6 clients connect. |
+
+**Returns:** Listening fd (>= 0) or -1 on error.
+
+### `net6LocalPort`
+
+```up
+func net6LocalPort(fd: int) -> int
+```
+
+Returns the bound local TCP/UDP port for either an `AF_INET` or `AF_INET6` socket descriptor.
+
+### `net6PeerHost`
+
+```up
+func net6PeerHost(fd: int) -> str
+```
+
+Returns the remote peer IP string for either an `AF_INET` or `AF_INET6` connected socket descriptor.
+
+### `net6PeerPort`
+
+```up
+func net6PeerPort(fd: int) -> int
+```
+
+Returns the remote peer port for either an `AF_INET` or `AF_INET6` connected socket descriptor.
+
+### `net6ConnectTimeout`
+
+```up
+func net6ConnectTimeout(host: str, port: int, timeoutMs: int) -> int
+```
+
+Connects over `AF_INET6` with bounded non-blocking timeout (`poll` + `SO_ERROR`).
+
+| Parameter | Description |
+| --- | --- |
+| `host` | Target IPv6 address (e.g. `"::1"` or `"2001:db8::1"`). |
+| `port` | Target TCP port. |
+| `timeoutMs` | Timeout in milliseconds. |
+
+**Returns:** Connected blocking socket fd (>= 0) with `TCP_NODELAY`, or -1 on error/timeout.
+
+### `net6UdpBind`
+
+```up
+func net6UdpBind(bindHost: str, port: int, dualStack: bool) -> int
+```
+
+Creates and binds an `AF_INET6` UDP socket (optionally dual-stack on `"::"`).
+
+### `net6UdpSendTo`
+
+```up
+func net6UdpSendTo(fd: int, host: str, port: int, payload: str) -> int
+```
+
+Sends a UDP datagram over an `AF_INET6` (or dual-stack) socket to an IPv6 or IPv4 destination.
+
+### `net6UdpRecvFrom`
+
+```up
+func net6UdpRecvFrom(fd: int, maxBytes: int) -> Net6UdpPacket
+```
+
+Receives one UDP datagram and decodes the sender's host and port from an `AF_INET6` / dual-stack socket.
+
+### `net6LocalIpv6`
+
+```up
+func net6LocalIpv6() -> str
+```
+
+Detects the primary routable local IPv6 address via zero-packet UDP route lookup (returns `""` if no IPv6 route exists).
+
+---
+
 # Module `transport.tcp_peer`
 
 Source: `src/transport/tcp_peer.up`
@@ -2690,7 +3477,7 @@ Authenticated E2EE TCP peer channel built on up's first-class `tcp` and `net` mo
 class PeerChannel
 ```
 
-Result of a client or server authenticated E2EE TCP connection attempt.
+Result of a client or server authenticated peer connection attempt (E2EE TCP or fast local Unix IPC).
 
 #### Fields
 
@@ -2704,6 +3491,8 @@ Result of a client or server authenticated E2EE TCP connection attempt.
 | `remotePeer` | `remotePeer: str` |
 | `remoteHost` | `remoteHost: str` |
 | `remotePort` | `remotePort: int` |
+| `transport` | `transport: str` |
+| `fastPlain` | `fastPlain: bool` |
 | `sess` | `sess: E2eeSession` |
 | `rxBuf` | `rxBuf: str` |
 
@@ -2721,7 +3510,7 @@ Initializes a disconnected PeerChannel.
 func close()
 ```
 
-Closes the underlying TCP socket descriptor idempotently.
+Closes the underlying socket descriptor idempotently.
 
 #### `sendEnvelope`
 
@@ -2729,7 +3518,7 @@ Closes the underlying TCP socket descriptor idempotently.
 func sendEnvelope(env: WireEnvelope) -> bool
 ```
 
-Encrypts and sends a WireEnvelope over the authenticated TCP channel.
+Encodes (zero-crypto fast IPC or E2EE TCP) and sends a WireEnvelope over the authenticated channel.
 
 | Parameter | Description |
 | --- | --- |
@@ -2743,9 +3532,9 @@ Encrypts and sends a WireEnvelope over the authenticated TCP channel.
 func recvEnvelope() -> WireEnvelope
 ```
 
-Reads and decrypts the next WireEnvelope from the TCP stream (returns empty kind on EOF/timeout/auth failure).
+Reads and decodes the next WireEnvelope from the stream (returns empty kind on EOF/timeout/auth failure).
 
-**Returns:** Decrypted WireEnvelope.
+**Returns:** Decrypted/decoded WireEnvelope.
 
 #### `readLine`
 
@@ -2774,13 +3563,30 @@ Reads a single bounded handshake line from a raw socket descriptor before authen
 
 **Returns:** First line without trailing newline, or empty string on timeout/oversize/EOF.
 
+### `peerDialIpcDecoded`
+
+```up
+func peerDialIpcDecoded(jc: JoinCode, peerName: str, passphrase: str, timeoutMs: int) -> PeerChannel
+```
+
+Connects directly via same-machine Unix Domain Socket IPC (near-zero-cost local fast path with mutual knock/welcome auth).
+
+| Parameter | Description |
+| --- | --- |
+| `jc` | Valid decoded JoinCode. |
+| `peerName` | Desired display name. |
+| `passphrase` | Optional shared passphrase. |
+| `timeoutMs` | Handshake timeout in milliseconds. |
+
+**Returns:** Authenticated IPC PeerChannel (`ok=true`, `transport="ipc"`, `fastPlain=true`), or `ok=false` if no local socket exists.
+
 ### `peerDialCode`
 
 ```up
 func peerDialCode(codeStr: str, peerName: str, passphrase: str, timeoutMs: int) -> PeerChannel
 ```
 
-Connects as a client to a host using a join code, performing mutual zero-leak authentication.
+Connects as a client to a host using a join code, automatically upgrading to zero-cost local Unix IPC when the host runs on the same machine, and falling back to E2EE TCP across the network.
 
 | Parameter | Description |
 | --- | --- |
@@ -2794,7 +3600,7 @@ Connects as a client to a host using a join code, performing mutual zero-leak au
 ### `peerAcceptAuth`
 
 ```up
-func peerAcceptAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: list<str>, limiter: RateLimiter, handshakeTimeoutMs: int) -> PeerChannel
+func peerAcceptAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List<str>, limiter: RateLimiter, handshakeTimeoutMs: int) -> PeerChannel
 ```
 
 Authenticates an accepted client TCP descriptor on the host with zero-banner silent drop for scanners.
@@ -2809,6 +3615,25 @@ Authenticates an accepted client TCP descriptor on the host with zero-banner sil
 | `handshakeTimeoutMs` | Tight timeout in milliseconds for client-first knock. |
 
 **Returns:** Authenticated PeerChannel (`ok=true`) or silently closed failed channel (`ok=false`).
+
+### `peerAcceptIpcAuth`
+
+```up
+func peerAcceptIpcAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List<str>, limiter: RateLimiter, handshakeTimeoutMs: int) -> PeerChannel
+```
+
+Authenticates an accepted same-machine Unix Domain Socket peer on the host (`0600` isolated, fast local framing after mutual room-key auth).
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Accepted Unix socket descriptor. |
+| `roomKey` | Host master room key. |
+| `hostPeer` | Host peer handle. |
+| `existingPeers` | Currently connected peer handles for disambiguation. |
+| `limiter` | Brute-force rate limiter. |
+| `handshakeTimeoutMs` | Timeout in milliseconds for client-first knock. |
+
+**Returns:** Authenticated IPC PeerChannel (`ok=true`, `transport="ipc"`, `fastPlain=true`).
 
 ---
 
@@ -2872,11 +3697,11 @@ Verifies an authenticated UDP probe reply packet against the original nonce and 
 func udpProbeHost(host: str, port: int, roomKey: str, timeoutMs: int) -> bool
 ```
 
-Sends an authenticated UDP reachability probe to `host:port` and waits up to `timeoutMs` for a signed reply.
+Sends an authenticated UDP reachability probe to `host:port` (IPv4 or IPv6) and waits up to `timeoutMs` for a signed reply.
 
 | Parameter | Description |
 | --- | --- |
-| `host` | Target IPv4 host. |
+| `host` | Target IPv4 or IPv6 host. |
 | `port` | Target UDP port. |
 | `roomKey` | Master room key. |
 | `timeoutMs` | Receive timeout in milliseconds. |
@@ -2909,10 +3734,12 @@ Shared in-memory bridge state connecting the uplift HTTP API with the active gro
 | `passphrase` | `passphrase: str` |
 | `hostPeer` | `hostPeer: str` |
 | `receivedDir` | `receivedDir: str` |
-| `peers` | `peers: list<str>` |
-| `webPeers` | `webPeers: list<str>` |
-| `messages` | `messages: list<str>` |
-| `outboundQueue` | `outboundQueue: list<str>` |
+| `peers` | `peers: List<str>` |
+| `webPeers` | `webPeers: List<str>` |
+| `messages` | `messages: List<str>` |
+| `outboundQueue` | `outboundQueue: List<str>` |
+| `bannedPeers` | `bannedPeers: Map<str,int>` |
+| `paused` | `paused: bool` |
 
 #### `init`
 
@@ -2929,6 +3756,20 @@ Initializes a WebBridgeState bound to `roomKey` and `hostPeer`.
 | `hostPeer` | Host peer handle. |
 | `receivedDir` | Directory storing received files for browser download. |
 
+#### `removeWebPeer`
+
+```up
+func removeWebPeer(peerHandle: str) -> bool
+```
+
+Removes a web peer handle from `webPeers` and `peers` when kicked or banned.
+
+| Parameter | Description |
+| --- | --- |
+| `peerHandle` | Sanitized peer handle to evict. |
+
+**Returns:** True if the web peer existed and was removed.
+
 #### `recordMessage`
 
 ```up
@@ -2944,7 +3785,7 @@ Records an envelope into the visible message feed (bounded to last 100 items).
 #### `setPeers`
 
 ```up
-func setPeers(listPeers: list<str>)
+func setPeers(listPeers: List<str>)
 ```
 
 Replaces the active peer roster displayed to connected web clients.
@@ -3019,7 +3860,7 @@ Parses raw HTTP bytes using uplift's zero-copy parser and serializes the respons
 
 Source: `src/web/ui_html.up`
 
-Flat monochrome mobile-first Web UI for iOS, Android, and desktop browsers following the design-style specification.
+Auto-generated from `web_ui/src/*.upx` via `uptrans` (`up run scripts/build_web_ui.up`). Do not edit by hand.
 
 ## Functions
 
@@ -3029,7 +3870,7 @@ Flat monochrome mobile-first Web UI for iOS, Android, and desktop browsers follo
 func webIndexHtml() -> str
 ```
 
-Returns the complete self-contained responsive HTML/CSS/JS document for the upcom Mobile Web UI.
+Returns the complete self-contained responsive HTML/CSS/JS document compiled from `web_ui/src/*.upx` for the upcom Mobile Web UI.
 
 **Returns:** UTF-8 HTML document string.
 

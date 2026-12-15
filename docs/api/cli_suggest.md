@@ -21,8 +21,8 @@ Ranked auto-suggestion result for the active input buffer.
 | `kind` | `kind: str` |
 | `tokenStart` | `tokenStart: int` |
 | `prefix` | `prefix: str` |
-| `candidates` | `candidates: list<str>` |
-| `hints` | `hints: list<str>` |
+| `candidates` | `candidates: List<str>` |
+| `hints` | `hints: List<str>` |
 | `appendSpace` | `appendSpace: bool` |
 
 #### `init`
@@ -54,7 +54,7 @@ Prioritizes exact prefix (`300`), word/hyphen boundary match (`220`), substring 
 ### `suggestInsertSorted`
 
 ```up
-func suggestInsertSorted(cands: list<str>, hints: list<str>, scores: list<int>, cand: str, hint: str, score: int)
+func suggestInsertSorted(cands: List<str>, hints: List<str>, scores: List<int>, cand: str, hint: str, score: int)
 ```
 
 Inserts a candidate and hint into parallel score-sorted lists (descending score).
@@ -85,7 +85,7 @@ Finds the starting byte index of the last whitespace-delimited token in `buf`.
 ### `suggestPeers`
 
 ```up
-func suggestPeers(query: str, peers: list<str>, selfPeer: str, recentPeer: str, withAt: bool, tokenStart: int, rawPrefix: str) -> SuggestResult
+func suggestPeers(query: str, peers: List<str>, selfPeer: str, recentPeer: str, withAt: bool, tokenStart: int, rawPrefix: str) -> SuggestResult
 ```
 
 Ranks active peer handles and `"all"` for `@mention` or `/to <peer>` completion.
@@ -149,7 +149,7 @@ Scans persistent terminal command history (newest first) for an inline prefix au
 ### `suggestAnalyze`
 
 ```up
-func suggestAnalyze(buf: str, peers: list<str>, selfPeer: str, recentPeer: str) -> SuggestResult
+func suggestAnalyze(buf: str, peers: List<str>, selfPeer: str, recentPeer: str) -> SuggestResult
 ```
 
 Analyzes the active interactive input buffer and returns context-aware completions.
