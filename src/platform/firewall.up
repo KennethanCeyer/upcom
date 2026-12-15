@@ -17,7 +17,7 @@ class DoctorReport {
     targetHost: str
     targetPort: int
     targetReachable: bool
-    notes: list<str>
+    notes: List<str>
 
     ## Initializes a DoctorReport with defaults.
     func init() {
@@ -29,7 +29,7 @@ class DoctorReport {
         this.targetHost = ""
         this.targetPort = 0
         this.targetReachable = false
-        this.notes = list<str>()
+        this.notes = List<str>()
     }
 }
 
@@ -54,8 +54,8 @@ func fwAllowCommand(platformName: str, port: int) -> str {
 ## @param port Target TCP port.
 ## @param errKind Error category (`"code"`, `"connect"`, `"auth"`).
 ## @returns Ordered list of short actionable lines.
-func fwFallbackSteps(host: str, port: int, errKind: str) -> list<str> {
-    steps = list<str>()
+func fwFallbackSteps(host: str, port: int, errKind: str) -> List<str> {
+    steps = List<str>()
     if errKind == "code" {
         steps.push("Check the join code for typos and run upcom join <code> again.")
         return steps

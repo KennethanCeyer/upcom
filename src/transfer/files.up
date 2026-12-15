@@ -71,8 +71,8 @@ func fileSanitizeName(raw: str) -> str {
 ## @param chunkBytes Raw bytes per chunk (default 16384 if <= 0).
 ## @param tsMs Timestamp in milliseconds.
 ## @returns Ordered list of WireEnvelopes ready for E2EE transmission (empty if file missing).
-func filePrepareEnvelopes(localPath: str, fromPeer: str, toPeer: str, transferId: str, chunkBytes: int, tsMs: int) -> list<WireEnvelope> {
-    out = list<WireEnvelope>()
+func filePrepareEnvelopes(localPath: str, fromPeer: str, toPeer: str, transferId: str, chunkBytes: int, tsMs: int) -> List<WireEnvelope> {
+    out = List<WireEnvelope>()
     if !file.exists(localPath) || file.isDir(localPath) {
         return out
     }

@@ -17,7 +17,7 @@ class WireEnvelope {
     chunkIdx: int
     chunkTotal: int
     dataHex: str
-    peers: list<str>
+    peers: List<str>
 
     ## Constructs an empty WireEnvelope with safe defaults.
     func init() {
@@ -33,7 +33,7 @@ class WireEnvelope {
         this.chunkIdx = 0
         this.chunkTotal = 0
         this.dataHex = ""
-        this.peers = list<str>()
+        this.peers = List<str>()
     }
 }
 
@@ -84,7 +84,7 @@ func protoDefaultPeerName(hostname: str, ip: str) -> str {
 ## @param requested Desired peer name.
 ## @param existing Active peer handles currently in the group.
 ## @returns Guaranteed unique peer handle.
-func protoUniquePeerName(requested: str, existing: list<str>) -> str {
+func protoUniquePeerName(requested: str, existing: List<str>) -> str {
     base = protoSanitizePeerName(requested)
     taken = Map<str, int>()
     for i in range(len(existing)) {
@@ -254,7 +254,7 @@ func protoMakeClip(fromPeer: str, toPeer: str, clipText: str, tsMs: int) -> Wire
 ## @param peerList Active group member handles.
 ## @param tsMs Timestamp in milliseconds.
 ## @returns Populated WireEnvelope of kind `"peers"`.
-func protoMakePeers(hostPeer: str, peerList: list<str>, tsMs: int) -> WireEnvelope {
+func protoMakePeers(hostPeer: str, peerList: List<str>, tsMs: int) -> WireEnvelope {
     e = WireEnvelope()
     e.kind = "peers"
     e.fromPeer = hostPeer

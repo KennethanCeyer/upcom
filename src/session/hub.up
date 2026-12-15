@@ -65,10 +65,10 @@ class GroupHub {
     webListenFd: int
     loopId: int
     limiter: RateLimiter
-    peers: list<HubPeer>
+    peers: List<HubPeer>
     peerStatus: Map<str, str>
     transfers: Map<str, FileTransferState>
-    hostInbox: list<WireEnvelope>
+    hostInbox: List<WireEnvelope>
     receivedDir: str
     webRouter: Router
     webState: WebBridgeState
@@ -106,10 +106,10 @@ class GroupHub {
         this.webListenFd = -1
         this.loopId = 0
         this.limiter = RateLimiter(5, 2000)
-        this.peers = list<HubPeer>()
+        this.peers = List<HubPeer>()
         this.peerStatus = Map<str, str>()
         this.transfers = Map<str, FileTransferState>()
-        this.hostInbox = list<WireEnvelope>()
+        this.hostInbox = List<WireEnvelope>()
         this.receivedDir = storeReceivedDir()
         this.webRouter = webBuildRouter()
         this.webState = WebBridgeState(this.roomKey, passphrase, this.hostName, this.receivedDir)
@@ -263,8 +263,8 @@ class GroupHub {
 
     ## Returns the current ordered list of active peer handles (host + TCP peers + web peers).
     ## @returns List of peer handles.
-    func peerNames() -> list<str> {
-        names = list<str>()
+    func peerNames() -> List<str> {
+        names = List<str>()
         names.push(this.hostName)
         for i in range(len(this.peers)) {
             names.push(this.peers[i].name)
@@ -453,8 +453,8 @@ class GroupHub {
 
     ## Returns the list of currently denied peer handles and IPv4 addresses.
     ## @returns Sorted list of denied targets.
-    func deniedList() -> list<str> {
-        out = list<str>()
+    func deniedList() -> List<str> {
+        out = List<str>()
         ks = this.bannedPeers.keys()
         for i in range(len(ks)) { out.push(ks[i]) }
         iks = this.bannedIps.keys()
@@ -737,7 +737,7 @@ class GroupHub {
             }
             net.closeFd(this.peers[i].fd)
         }
-        this.peers = list<HubPeer>()
+        this.peers = List<HubPeer>()
         if this.loopId != 0 {
             if this.tcpListenFd >= 0 { asyncio.loopDel(this.loopId, this.tcpListenFd) }
             if this.ipcListenFd >= 0 { asyncio.loopDel(this.loopId, this.ipcListenFd) }

@@ -35,7 +35,7 @@ class JoinCode {
 ## Computes CRC-8 (polynomial 0x07) over a list of byte values (0..255).
 ## @param data Byte values to checksum.
 ## @returns 8-bit checksum in range 0..255.
-func codeCrc8(data: list<int>) -> int {
+func codeCrc8(data: List<int>) -> int {
     crc = 0
     for i in range(len(data)) {
         crc = crc ^ (data[i] & 255)
@@ -53,19 +53,19 @@ func codeCrc8(data: list<int>) -> int {
 ## Parses a dotted IPv4 address into four integer octets, or empty list if invalid.
 ## @param ip Dotted IPv4 string such as `192.168.0.10`.
 ## @returns Four octets `[a, b, c, d]` or empty list on parse error.
-func codeParseIpv4(ip: str) -> list<int> {
-    out = list<int>()
+func codeParseIpv4(ip: str) -> List<int> {
+    out = List<int>()
     parts = ip.trim().split(".")
     if len(parts) != 4 { return out }
     for i in range(4) {
         p = parts[i].trim()
-        if p == "" || len(p) > 3 { return list<int>() }
+        if p == "" || len(p) > 3 { return List<int>() }
         for j in range(len(p)) {
             ch = p.byteAt(j)
-            if ch < 48 || ch > 57 { return list<int>() }
+            if ch < 48 || ch > 57 { return List<int>() }
         }
         v = p.toInt()
-        if v < 0 || v > 255 { return list<int>() }
+        if v < 0 || v > 255 { return List<int>() }
         out.push(v)
     }
     return out
@@ -107,7 +107,7 @@ func codeHexNibble(b: int) -> int {
 ## Encodes raw bytes (0..255) into lowercase hexadecimal string.
 ## @param data Byte list.
 ## @returns Lowercase hex string of length `2 * len(data)`.
-func codeBytesToHex(data: list<int>) -> str {
+func codeBytesToHex(data: List<int>) -> str {
     hex = "0123456789abcdef"
     sb = StrBuf()
     for i in range(len(data)) {
@@ -121,15 +121,15 @@ func codeBytesToHex(data: list<int>) -> str {
 ## Decodes a hexadecimal string into a byte list, returning empty list on invalid input.
 ## @param hex Hex string of even length.
 ## @returns Decoded bytes 0..255.
-func codeHexToBytes(hex: str) -> list<int> {
-    out = list<int>()
+func codeHexToBytes(hex: str) -> List<int> {
+    out = List<int>()
     n = len(hex)
     if n == 0 || (n % 2) != 0 { return out }
     i = 0
     while i < n {
         hi = codeHexNibble(hex.byteAt(i))
         lo = codeHexNibble(hex.byteAt(i + 1))
-        if hi < 0 || lo < 0 { return list<int>() }
+        if hi < 0 || lo < 0 { return List<int>() }
         out.push((hi << 4) | lo)
         i += 2
     }
@@ -139,8 +139,8 @@ func codeHexToBytes(hex: str) -> list<int> {
 ## Encodes a byte list to Crockford Base32 formatted in 4-character hyphenated groups.
 ## @param raw Raw bytes to encode.
 ## @returns Hyphenated Crockford Base32 string.
-func codeB32EncodeGrouped(raw: list<int>) -> str {
-    chars = list<int>()
+func codeB32EncodeGrouped(raw: List<int>) -> str {
+    chars = List<int>()
     buf = 0
     bits = 0
     for i in range(len(raw)) {
@@ -169,15 +169,15 @@ func codeB32EncodeGrouped(raw: list<int>) -> str {
 ## Decodes a hyphenated or spaced Crockford Base32 string into raw bytes.
 ## @param text User-entered code string.
 ## @returns Decoded byte list (empty on invalid characters).
-func codeB32Decode(text: str) -> list<int> {
-    out = list<int>()
+func codeB32Decode(text: str) -> List<int> {
+    out = List<int>()
     buf = 0
     bits = 0
     for i in range(len(text)) {
         b = text.byteAt(i)
         if b == 45 || b == 32 || b == 9 || b == 10 || b == 13 { continue }
         v = codeB32Val(b)
-        if v < 0 { return list<int>() }
+        if v < 0 { return List<int>() }
         buf = (buf << 5) | v
         bits += 5
         if bits >= 8 {
@@ -224,7 +224,7 @@ func codeEncode(host: str, port: int, secretHex: str, webEnabled: bool, wanHint:
     if hasPassphrase { flags = flags | 4 }
 
     hdr = ((1 & 7) << 5) | ((ipMode & 3) << 3) | (flags & 7)
-    raw = list<int>()
+    raw = List<int>()
     raw.push(hdr)
     if ipMode == 1 {
         raw.push(octets[2])
@@ -284,7 +284,7 @@ func codeDecode(codeStr: str) -> JoinCode {
         return jc
     }
 
-    payload = list<int>()
+    payload = List<int>()
     for i in range(expectedLen - 1) {
         payload.push(raw[i])
     }
@@ -312,7 +312,7 @@ func codeDecode(codeStr: str) -> JoinCode {
     }
 
     secOff = portOff + 2
-    secBytes = list<int>()
+    secBytes = List<int>()
     for i in range(10) {
         secBytes.push(raw[secOff + i])
     }

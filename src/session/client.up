@@ -14,9 +14,9 @@ import storeReceivedDir, storeAppendInbox, storeSaveSession, SessionRecord from 
 class GroupClient {
     channel: PeerChannel
     loopId: int
-    peers: list<str>
+    peers: List<str>
     peerStatus: Map<str, str>
-    inbox: list<WireEnvelope>
+    inbox: List<WireEnvelope>
     transfers: Map<str, FileTransferState>
     receivedDir: str
     autoClip: bool
@@ -27,9 +27,9 @@ class GroupClient {
     func init() {
         this.channel = PeerChannel()
         this.loopId = 0
-        this.peers = list<str>()
+        this.peers = List<str>()
         this.peerStatus = Map<str, str>()
-        this.inbox = list<WireEnvelope>()
+        this.inbox = List<WireEnvelope>()
         this.transfers = Map<str, FileTransferState>()
         this.receivedDir = storeReceivedDir()
         this.autoClip = true
@@ -160,7 +160,7 @@ class GroupClient {
             }
             count += 1
             if env.kind == "peers" {
-                this.peers = list<str>()
+                this.peers = List<str>()
                 alive = Map<str, int>()
                 for i in range(len(env.peers)) {
                     this.peers.push(env.peers[i])

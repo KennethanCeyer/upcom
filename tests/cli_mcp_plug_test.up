@@ -266,7 +266,7 @@ test "interactive shell commands and top-level CLI dispatch" {
     file.mkdirAll(path.join(base, "agents/.claude"))
 
     term.setColor(false)
-    assertEq(cmdDispatch(list<str>()), 0)
+    assertEq(cmdDispatch(List<str>()), 0)
     assertEq(cmdDispatch(["--no-color", "version"]), 0)
     assertEq(cmdDispatch(["help"]), 0)
     assertEq(cmdDispatch(["doctor"]), 0)

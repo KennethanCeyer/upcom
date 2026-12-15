@@ -274,7 +274,7 @@ func peerDialCode(codeStr: str, peerName: str, passphrase: str, timeoutMs: int) 
 ## @param limiter Per-IP brute-force rate limiter.
 ## @param handshakeTimeoutMs Tight timeout in milliseconds for client-first knock.
 ## @returns Authenticated PeerChannel (`ok=true`) or silently closed failed channel (`ok=false`).
-func peerAcceptAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: list<str>, limiter: RateLimiter, handshakeTimeoutMs: int) -> PeerChannel {
+func peerAcceptAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List<str>, limiter: RateLimiter, handshakeTimeoutMs: int) -> PeerChannel {
     ch = PeerChannel()
     nowMs = time.nowMs()
     remoteIp = net.peerHost(fd)
@@ -364,7 +364,7 @@ func peerAcceptAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: list<st
 ## @param limiter Brute-force rate limiter.
 ## @param handshakeTimeoutMs Timeout in milliseconds for client-first knock.
 ## @returns Authenticated IPC PeerChannel (`ok=true`, `transport="ipc"`, `fastPlain=true`).
-func peerAcceptIpcAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: list<str>, limiter: RateLimiter, handshakeTimeoutMs: int) -> PeerChannel {
+func peerAcceptIpcAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List<str>, limiter: RateLimiter, handshakeTimeoutMs: int) -> PeerChannel {
     ch = PeerChannel()
     nowMs = time.nowMs()
     remoteIp = "ipc"

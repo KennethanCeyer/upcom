@@ -41,7 +41,7 @@ Usage:
 ## Runs `upcom host` to bind TCP/UDP (and optional uplift Web UI) and serve the encrypted group.
 ## @param args CLI arguments starting after `host`.
 ## @returns Process exit code.
-func cmdHost(args: list<str>) -> int {
+func cmdHost(args: List<str>) -> int {
     name = protoDefaultPeerName(os.hostname(), net.localIpv4())
     bindHost = "0.0.0.0"
     advIp = ""
@@ -132,7 +132,7 @@ func cmdHost(args: list<str>) -> int {
 ## Runs `upcom join <code>` to connect to a hosted group and open the interactive chat shell.
 ## @param args CLI arguments starting after `join`.
 ## @returns Process exit code.
-func cmdJoin(args: list<str>) -> int {
+func cmdJoin(args: List<str>) -> int {
     if len(args) == 0 {
         print(uiErr("usage: upcom join <code> [--name N] [--pass S]"))
         return 1
@@ -180,11 +180,11 @@ func cmdResolveCode(explicitCode: str) -> str {
 ## Runs `upcom send [peer] <message>` as a fast one-shot encrypted dispatch (defaults target to `all`).
 ## @param args CLI arguments starting after `send`.
 ## @returns Process exit code.
-func cmdSend(args: list<str>) -> int {
+func cmdSend(args: List<str>) -> int {
     codeStr = ""
     name = protoDefaultPeerName(os.hostname(), net.localIpv4())
     passphrase = ""
-    pos = list<str>()
+    pos = List<str>()
     i = 0
     while i < len(args) {
         a = args[i]
@@ -202,7 +202,7 @@ func cmdSend(args: list<str>) -> int {
     msg = pos[0]
     if len(pos) >= 2 {
         target = pos[0].stripPrefix("@")
-        msgParts = list<str>()
+        msgParts = List<str>()
         for j in range(1, len(pos)) { msgParts.push(pos[j]) }
         msg = msgParts.join(" ")
     }
@@ -231,11 +231,11 @@ func cmdSend(args: list<str>) -> int {
 ## Runs `upcom file [peer] <path>` for binary-safe encrypted chunked transfer (defaults target to `all`).
 ## @param args CLI arguments starting after `file`.
 ## @returns Process exit code.
-func cmdFile(args: list<str>) -> int {
+func cmdFile(args: List<str>) -> int {
     codeStr = ""
     name = protoDefaultPeerName(os.hostname(), net.localIpv4())
     passphrase = ""
-    pos = list<str>()
+    pos = List<str>()
     i = 0
     while i < len(args) {
         a = args[i]
@@ -279,11 +279,11 @@ func cmdFile(args: list<str>) -> int {
 ## Runs `upcom clip <peer|all> [text]` to push local clipboard or text to remote peer(s).
 ## @param args CLI arguments starting after `clip`.
 ## @returns Process exit code.
-func cmdClip(args: list<str>) -> int {
+func cmdClip(args: List<str>) -> int {
     codeStr = ""
     name = protoDefaultPeerName(os.hostname(), net.localIpv4())
     passphrase = ""
-    pos = list<str>()
+    pos = List<str>()
     i = 0
     while i < len(args) {
         a = args[i]
@@ -297,7 +297,7 @@ func cmdClip(args: list<str>) -> int {
     txt = ""
     if len(pos) >= 1 { target = pos[0].stripPrefix("@") }
     if len(pos) >= 2 {
-        rest = list<str>()
+        rest = List<str>()
         for j in range(1, len(pos)) { rest.push(pos[j]) }
         txt = rest.join(" ")
     }
@@ -330,7 +330,7 @@ func cmdClip(args: list<str>) -> int {
 ## Runs `upcom code [<code>]` to inspect the active code or decode a provided join code.
 ## @param args CLI arguments starting after `code`.
 ## @returns Process exit code.
-func cmdCode(args: list<str>) -> int {
+func cmdCode(args: List<str>) -> int {
     raw = ""
     if len(args) >= 1 { raw = args[0] }
     else { raw = cmdResolveCode("") }
@@ -357,7 +357,7 @@ func cmdCode(args: list<str>) -> int {
 ## Runs `upcom doctor [<code>]` to inspect local network, clipboard, and optional remote reachability.
 ## @param args CLI arguments starting after `doctor`.
 ## @returns Process exit code.
-func cmdDoctor(args: list<str>) -> int {
+func cmdDoctor(args: List<str>) -> int {
     codeStr = ""
     if len(args) >= 1 { codeStr = args[0] }
     rep = fwRunDoctor(codeStr, 1500)
@@ -382,7 +382,7 @@ func cmdDoctor(args: list<str>) -> int {
 ## Runs `upcom inbox [--clear]` to display persisted incoming messages and received files.
 ## @param args CLI arguments starting after `inbox`.
 ## @returns Process exit code.
-func cmdInbox(args: list<str>) -> int {
+func cmdInbox(args: List<str>) -> int {
     doClear = false
     for i in range(len(args)) {
         if args[i] == "--clear" { doClear = true }
@@ -403,7 +403,7 @@ func cmdInbox(args: list<str>) -> int {
 ## Runs `upcom peers [--code C]` to inspect active peers in the group.
 ## @param args CLI arguments starting after `peers`.
 ## @returns Process exit code.
-func cmdPeers(args: list<str>) -> int {
+func cmdPeers(args: List<str>) -> int {
     codeStr = ""
     passphrase = ""
     i = 0
@@ -432,7 +432,7 @@ func cmdPeers(args: list<str>) -> int {
 ## @param detach True for `unplug`, false for `plug`.
 ## @param args CLI arguments after `plug`/`unplug`.
 ## @returns Process exit code.
-func cmdPlug(detach: bool, args: list<str>) -> int {
+func cmdPlug(detach: bool, args: List<str>) -> int {
     target = "all"
     if len(args) >= 1 { target = args[0] }
     if detach {
@@ -456,8 +456,8 @@ func cmdPlug(detach: bool, args: list<str>) -> int {
 ## Dispatches top-level `upcom` CLI arguments (excluding argv[0]).
 ## @param rawArgs Subcommand and flags.
 ## @returns Process exit code.
-func cmdDispatch(rawArgs: list<str>) -> int {
-    args = list<str>()
+func cmdDispatch(rawArgs: List<str>) -> int {
+    args = List<str>()
     for i in range(len(rawArgs)) {
         if rawArgs[i] == "--no-color" {
             term.setColor(false)
@@ -470,7 +470,7 @@ func cmdDispatch(rawArgs: list<str>) -> int {
         return 0
     }
     cmd = args[0]
-    rest = list<str>()
+    rest = List<str>()
     for i in range(1, len(args)) {
         rest.push(args[i])
     }

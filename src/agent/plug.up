@@ -30,15 +30,15 @@ class AgentTarget {
 
 ## Summary report returned by `plugAttach`.
 class PlugResult {
-    agents: list<str>
-    skillFiles: list<str>
-    mcpFiles: list<str>
+    agents: List<str>
+    skillFiles: List<str>
+    mcpFiles: List<str>
 
     ## Initializes an empty PlugResult.
     func init() {
-        this.agents = list<str>()
-        this.skillFiles = list<str>()
-        this.mcpFiles = list<str>()
+        this.agents = List<str>()
+        this.skillFiles = List<str>()
+        this.mcpFiles = List<str>()
     }
 }
 
@@ -62,9 +62,9 @@ func plugResolveBin() -> str {
 
 ## Returns the list of all supported AI coding agent path specifications.
 ## @returns List of AgentTarget entries.
-func plugAllAgents() -> list<AgentTarget> {
+func plugAllAgents() -> List<AgentTarget> {
     h = plugUserHome()
-    out = list<AgentTarget>()
+    out = List<AgentTarget>()
     out.push(AgentTarget("gemini", path.join(h, ".gemini"), path.join(h, ".gemini/config/skills"), path.join(h, ".gemini/config/mcp_config.json"), "mcpServers"))
     out.push(AgentTarget("claude", path.join(h, ".claude"), path.join(h, ".claude/skills"), path.join(h, ".claude.json"), "mcpServers"))
     out.push(AgentTarget("codex", path.join(h, ".codex"), path.join(h, ".codex/skills"), path.join(h, ".codex/mcp.json"), "mcpServers"))
@@ -174,8 +174,8 @@ func plugAttach(targetAgent: str) -> PlugResult {
 ## Detaches `upcom` from one named agent or all detected local agents while keeping other MCP servers intact.
 ## @param targetAgent Agent id or `""`/`"all"`.
 ## @returns List of detached agent ids.
-func plugDetach(targetAgent: str) -> list<str> {
-    removed = list<str>()
+func plugDetach(targetAgent: str) -> List<str> {
+    removed = List<str>()
     specs = plugAllAgents()
     flt = targetAgent.trim().toLower()
     explicit = flt != "" && flt != "all"

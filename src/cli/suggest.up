@@ -9,8 +9,8 @@ class SuggestResult {
     kind: str
     tokenStart: int
     prefix: str
-    candidates: list<str>
-    hints: list<str>
+    candidates: List<str>
+    hints: List<str>
     appendSpace: bool
 
     ## Initializes an empty SuggestResult.
@@ -18,8 +18,8 @@ class SuggestResult {
         this.kind = ""
         this.tokenStart = 0
         this.prefix = ""
-        this.candidates = list<str>()
-        this.hints = list<str>()
+        this.candidates = List<str>()
+        this.hints = List<str>()
         this.appendSpace = false
     }
 }
@@ -72,7 +72,7 @@ func suggestMatchScore(cand: str, query: str) -> int {
 ## @param cand New candidate value.
 ## @param hint Short descriptive hint.
 ## @param score Match score.
-func suggestInsertSorted(cands: list<str>, hints: list<str>, scores: list<int>, cand: str, hint: str, score: int) -> nil {
+func suggestInsertSorted(cands: List<str>, hints: List<str>, scores: List<int>, cand: str, hint: str, score: int) -> nil {
     for i in range(len(cands)) {
         if cands[i] == cand { return }
     }
@@ -118,14 +118,14 @@ func suggestTokenStart(buf: str) -> int {
 ## @param tokenStart Start byte index in the input buffer.
 ## @param rawPrefix Original active token text.
 ## @returns Populated SuggestResult.
-func suggestPeers(query: str, peers: list<str>, selfPeer: str, recentPeer: str, withAt: bool, tokenStart: int, rawPrefix: str) -> SuggestResult {
+func suggestPeers(query: str, peers: List<str>, selfPeer: str, recentPeer: str, withAt: bool, tokenStart: int, rawPrefix: str) -> SuggestResult {
     res = SuggestResult()
     res.kind = "peer"
     res.tokenStart = tokenStart
     res.prefix = rawPrefix
     res.appendSpace = true
 
-    scores = list<int>()
+    scores = List<int>()
     qLo = query.toLower()
     atPfx = ""
     if withAt { atPfx = "@" }
@@ -169,7 +169,7 @@ func suggestSlashCommands(rawPrefix: str) -> SuggestResult {
     cmds = ["/send", "/clip", "/peers", "/to", "/kick", "/ban", "/deny", "/unban", "/pause", "/resume", "/code", "/doctor", "/clear", "/help", "/quit"]
     descs = ["send file", "push clipboard", "list peers", "direct msg", "kick peer", "ban peer/ip", "deny peer/ip", "unban peer/ip", "pause room", "resume room", "show code", "network check", "clear screen", "commands", "leave"]
     q = rawPrefix.stripPrefix("/").toLower()
-    scores = list<int>()
+    scores = List<int>()
     for i in range(len(cmds)) {
         name = cmds[i].stripPrefix("/")
         sc = suggestMatchScore(name, q)
@@ -215,7 +215,7 @@ func suggestFilePath(tokenStart: int, rawPrefix: str) -> SuggestResult {
         return res
     }
     entries = file.listDir(scanDir)
-    scores = list<int>()
+    scores = List<int>()
     showHidden = nameQuery.startsWith(".")
     for i in range(len(entries)) {
         ent = entries[i]
@@ -278,7 +278,7 @@ func suggestHistory(buf: str) -> SuggestResult {
 ## @param selfPeer Local peer handle.
 ## @param recentPeer Most recently active peer handle.
 ## @returns Ranked SuggestResult.
-func suggestAnalyze(buf: str, peers: list<str>, selfPeer: str, recentPeer: str) -> SuggestResult {
+func suggestAnalyze(buf: str, peers: List<str>, selfPeer: str, recentPeer: str) -> SuggestResult {
     if buf == "" { return SuggestResult() }
     tokStart = suggestTokenStart(buf)
     tok = buf.readN(tokStart, len(buf) - tokStart).toStr()
@@ -364,7 +364,7 @@ func suggestFormatGhost(res: SuggestResult, selIdx: int) -> str {
                 sb.append(term.dim("  (" + res.hints[idx] + ")"))
             }
         } else {
-            shown = list<str>()
+            shown = List<str>()
             limit = n
             if limit > 4 { limit = 4 }
             for i in range(limit) {

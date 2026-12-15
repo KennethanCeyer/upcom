@@ -1,5 +1,6 @@
 ##! Built-in local stdio JSON-RPC 2.0 MCP server (`upcom mcp`) enabling lightweight event-driven agent-to-agent and agent-to-human communication across machines.
 
+import c
 import io
 import os
 import net
@@ -61,7 +62,7 @@ func mcpProp(ty: str, desc: str) -> Json {
 ## @param props Input properties Json object.
 ## @param required List of required property names.
 ## @returns MCP tool Json object.
-func mcpMakeTool(name: str, desc: str, props: Json, required: list<str>) -> Json {
+func mcpMakeTool(name: str, desc: str, props: Json, required: List<str>) -> Json {
     t = json.object()
     t.setStr("name", name)
     t.setStr("description", desc)
@@ -88,16 +89,16 @@ func mcpBuildTools() -> Json {
     pHost.set("passphrase", mcpProp("string", "Optional extra shared passphrase"))
     pHost.set("web", mcpProp("boolean", "Enable uplift-powered Mobile Web UI bridge (default: true)"))
     pHost.set("local", mcpProp("boolean", "Zero-port local-only IPC mode (Unix Domain Socket only for same-machine sessions; skips TCP/UDP/Web)"))
-    tools.push(mcpMakeTool("upcom_host", "Start an encrypted zero-server peer group (with automatic near-zero-cost same-machine Unix IPC) and return its join code", pHost, list<str>()))
+    tools.push(mcpMakeTool("upcom_host", "Start an encrypted zero-server peer group (with automatic near-zero-cost same-machine Unix IPC) and return its join code", pHost, List<str>()))
 
     pJoin = json.object()
     pJoin.set("code", mcpProp("string", "Join code issued by the host (omit to auto-join the active local session on this machine)"))
     pJoin.set("name", mcpProp("string", "Display peer handle for this agent or machine (default: hostname or local IP)"))
     pJoin.set("passphrase", mcpProp("string", "Optional shared passphrase if required by host"))
     pJoin.set("timeoutMs", mcpProp("integer", "Connection timeout in milliseconds (default: 2500)"))
-    tools.push(mcpMakeTool("upcom_join", "Join a peer group (automatically uses zero-cost Unix IPC on the same machine, or E2EE TCP across the network)", pJoin, list<str>()))
+    tools.push(mcpMakeTool("upcom_join", "Join a peer group (automatically uses zero-cost Unix IPC on the same machine, or E2EE TCP across the network)", pJoin, List<str>()))
 
-    tools.push(mcpMakeTool("upcom_peers", "List distinct peer handles currently in the active group", json.object(), list<str>()))
+    tools.push(mcpMakeTool("upcom_peers", "List distinct peer handles currently in the active group", json.object(), List<str>()))
 
     pStatus = json.object()
     pStatus.set("state", mcpProp("string", "Optional session state to publish: working, idle, blocked, or done"))
@@ -107,7 +108,7 @@ func mcpBuildTools() -> Json {
     pStatus.set("plan", mcpProp("string", "Optional concise 1-line execution plan (never paste full transcripts)"))
     pStatus.set("files", mcpProp("string", "Optional comma-separated file paths currently being edited or claimed"))
     pStatus.set("checkPath", mcpProp("string", "Optional file or worktree path to check for conflicts with other active sessions before editing"))
-    tools.push(mcpMakeTool("upcom_status", "Publish or inspect lightweight out-of-band agent presence (worktree, branch, task, 1-line plan, claimed files) and detect edit conflicts without polluting chat context", pStatus, list<str>()))
+    tools.push(mcpMakeTool("upcom_status", "Publish or inspect lightweight out-of-band agent presence (worktree, branch, task, 1-line plan, claimed files) and detect edit conflicts without polluting chat context", pStatus, List<str>()))
 
     pSend = json.object()
     pSend.set("to", mcpProp("string", "Target peer handle or 'all' for group broadcast"))
@@ -116,11 +117,11 @@ func mcpBuildTools() -> Json {
 
     pWait = json.object()
     pWait.set("timeoutMs", mcpProp("integer", "Maximum reactive wait duration in milliseconds (default: 5000)"))
-    tools.push(mcpMakeTool("upcom_wait", "Reactively wait on the asyncio event loop for the next incoming peer message, file, or clipboard push", pWait, list<str>()))
+    tools.push(mcpMakeTool("upcom_wait", "Reactively wait on the asyncio event loop for the next incoming peer message, file, or clipboard push", pWait, List<str>()))
 
     pInbox = json.object()
     pInbox.set("clear", mcpProp("boolean", "Clear buffered inbox entries after reading"))
-    tools.push(mcpMakeTool("upcom_inbox", "Read buffered incoming messages, received file paths, and clipboard events without blocking", pInbox, list<str>()))
+    tools.push(mcpMakeTool("upcom_inbox", "Read buffered incoming messages, received file paths, and clipboard events without blocking", pInbox, List<str>()))
 
     pFile = json.object()
     pFile.set("path", mcpProp("string", "Local file path to transmit"))
@@ -130,13 +131,13 @@ func mcpBuildTools() -> Json {
     pClip = json.object()
     pClip.set("to", mcpProp("string", "Target peer handle or 'all'"))
     pClip.set("text", mcpProp("string", "Optional text to push (omitting reads the local system clipboard)"))
-    tools.push(mcpMakeTool("upcom_clipboard", "Push text or the local system clipboard directly to a remote peer's clipboard", pClip, list<str>()))
+    tools.push(mcpMakeTool("upcom_clipboard", "Push text or the local system clipboard directly to a remote peer's clipboard", pClip, List<str>()))
 
     pDoc = json.object()
     pDoc.set("code", mcpProp("string", "Optional join code to test reachability against"))
-    tools.push(mcpMakeTool("upcom_doctor", "Diagnose local sockets, clipboard backend, reachability, and firewall fallback options", pDoc, list<str>()))
+    tools.push(mcpMakeTool("upcom_doctor", "Diagnose local sockets, clipboard backend, reachability, and firewall fallback options", pDoc, List<str>()))
 
-    tools.push(mcpMakeTool("upcom_leave", "Gracefully leave or shut down the active upcom group session", json.object(), list<str>()))
+    tools.push(mcpMakeTool("upcom_leave", "Gracefully leave or shut down the active upcom group session", json.object(), List<str>()))
     return tools
 }
 
@@ -159,7 +160,7 @@ func mcpTextResult(text: str, isErr: bool) -> Json {
 ## Formats a list of WireEnvelopes into a concise JSON array string for agent consumption.
 ## @param items Envelopes to serialize.
 ## @returns JSON array string.
-func mcpFormatEnvelopes(items: list<WireEnvelope>) -> str {
+func mcpFormatEnvelopes(items: List<WireEnvelope>) -> str {
     arr = json.array()
     for i in range(len(items)) {
         o = json.parse(protoEnvelopeToJson(items[i]))
@@ -534,11 +535,41 @@ func mcpHandleLine(state: McpSessionState, line: str) -> str {
     return resp.stringify()
 }
 
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "poll")
+func upcomMcpPosixPoll(fds: Ptr, nfds: int32, timeoutMs: int32) -> int32
+
+func upcomMcpStdinReady(timeoutMs: int) -> bool {
+    buf = c.alloc(8)
+    buf.writeI32(0, 0)
+    buf.writeU8(4, 1)
+    buf.writeU8(5, 0)
+    buf.writeU8(6, 0)
+    buf.writeU8(7, 0)
+    rc = upcomMcpPosixPoll(buf.ptr(), 1, timeoutMs)
+    if rc < 0 { return true }
+    if rc == 0 { return false }
+    rev = buf.readU8(6)
+    return (rev & 57) != 0
+}
+
+func upcomMcpPumpWhileWaitingStdin(state: McpSessionState) {
+    if state.mode == "idle" { return }
+    while state.mode == "host" || state.mode == "client" {
+        if upcomMcpStdinReady(0) { return }
+        if state.mode == "host" {
+            state.hub.step(40)
+        } else if state.mode == "client" {
+            state.client.waitReactive(40)
+        }
+    }
+}
+
 ## Runs the stdio JSON-RPC 2.0 MCP server loop until stdin closes.
 ## @returns Process exit code 0.
 func mcpServeStdio() -> int {
     state = McpSessionState()
     while true {
+        upcomMcpPumpWhileWaitingStdin(state)
         line = io.readLine()
         trimmed = line.trim()
         if trimmed == "" {

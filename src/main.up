@@ -6,7 +6,7 @@ import cmdDispatch from cli.commands
 ## Parses process arguments and delegates execution to `cmdDispatch`.
 func main() {
     argv = os.args()
-    rest = list<str>()
+    rest = List<str>()
     for i in range(1, len(argv)) {
         rest.push(argv[i])
     }

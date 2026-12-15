@@ -130,8 +130,8 @@ func storeAppendInbox(env: WireEnvelope) -> nil {
 
 ## Reads all buffered WireEnvelopes from `~/.upcom/inbox.jsonl`.
 ## @returns List of stored WireEnvelopes in arrival order.
-func storeReadInbox() -> list<WireEnvelope> {
-    out = list<WireEnvelope>()
+func storeReadInbox() -> List<WireEnvelope> {
+    out = List<WireEnvelope>()
     fp = storeInboxFile()
     if !file.exists(fp) { return out }
     raw = file.readAll(fp)

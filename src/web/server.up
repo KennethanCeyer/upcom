@@ -20,10 +20,10 @@ class WebBridgeState {
     passphrase: str
     hostPeer: str
     receivedDir: str
-    peers: list<str>
-    webPeers: list<str>
-    messages: list<str>
-    outboundQueue: list<str>
+    peers: List<str>
+    webPeers: List<str>
+    messages: List<str>
+    outboundQueue: List<str>
     bannedPeers: Map<str, int>
     paused: bool
 
@@ -37,11 +37,11 @@ class WebBridgeState {
         this.passphrase = passphrase
         this.hostPeer = hostPeer
         this.receivedDir = receivedDir
-        this.peers = list<str>()
+        this.peers = List<str>()
         this.peers.push(hostPeer)
-        this.webPeers = list<str>()
-        this.messages = list<str>()
-        this.outboundQueue = list<str>()
+        this.webPeers = List<str>()
+        this.messages = List<str>()
+        this.outboundQueue = List<str>()
         this.bannedPeers = Map<str, int>()
         this.paused = false
     }
@@ -82,8 +82,8 @@ class WebBridgeState {
 
     ## Replaces the active peer roster displayed to connected web clients.
     ## @param listPeers Current peer handles.
-    func setPeers(listPeers: list<str>) -> nil {
-        this.peers = list<str>()
+    func setPeers(listPeers: List<str>) -> nil {
+        this.peers = List<str>()
         for i in range(len(listPeers)) {
             this.peers.push(listPeers[i])
         }
