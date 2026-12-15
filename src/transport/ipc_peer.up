@@ -25,6 +25,29 @@ func ipcCChmod(sockPath: str, mode: int32) -> int32
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "unlink")
 func ipcCUnlink(sockPath: str) -> int32
 
+## POSIX `setsockopt(2)` binding for tuning Unix Domain Socket buffer sizes.
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "setsockopt")
+func ipcCSetsockopt(fd: int32, level: int32, optname: int32, optval: Ptr, optlen: int32) -> int32
+
+## Raises Unix Domain Socket send/receive buffers (best-effort) so burst messaging avoids small BSD/macOS 8 KB defaults.
+## @param fd Unix Domain Socket descriptor.
+func ipcTuneBuffers(fd: int) -> nil {
+    if !ipcSupported() || fd < 0 { return }
+    plat = os.platform().toLower()
+    sol = 1
+    snd = 7
+    rcv = 8
+    if plat.contains("darwin") || plat.contains("mac") || plat.contains("bsd") {
+        sol = 65535
+        snd = 4097
+        rcv = 4098
+    }
+    opt = c.alloc(4)
+    opt.write_i32(0, 131072)
+    ipcCSetsockopt(fd, sol, snd, opt.ptr(), 4)
+    ipcCSetsockopt(fd, sol, rcv, opt.ptr(), 4)
+}
+
 ## Returns whether native POSIX Unix Domain Socket IPC is supported on the current platform.
 ## @returns True on Linux and macOS when libc socket syscalls are available and IPC is not disabled.
 func ipcSupported() -> bool {
@@ -117,6 +140,7 @@ func ipcListen(sockPath: str, backlog: int) -> int {
         ipcCUnlink(sockPath)
         return -1
     }
+    ipcTuneBuffers(fd)
     net.setNonBlocking(fd, true)
     return fd
 }
@@ -136,6 +160,7 @@ func ipcConnect(sockPath: str) -> int {
         net.closeFd(fd)
         return -1
     }
+    ipcTuneBuffers(fd)
     return fd
 }
 

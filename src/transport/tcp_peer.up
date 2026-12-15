@@ -7,7 +7,7 @@ import time
 import JoinCode, codeDecode, codeIsIpv6, codeFormatHostPort from core.code
 import E2eeSession, RateLimiter, e2eeDeriveRoomKey, e2eeKnockTag, e2eeVerifyKnock, e2eeWelcomeTag, e2eeVerifyWelcome from core.crypto_e2ee
 import WireEnvelope, protoSanitizePeerName, protoBuildKnockLine, protoBuildWelcomeLine, protoSealEnvelope, protoOpenEnvelope, protoEncodeFastEnvelope, protoDecodeFastEnvelope from core.protocol
-import ipcSocketPath, ipcConnect from transport.ipc_peer
+import ipcSocketPath, ipcConnect, ipcTuneBuffers from transport.ipc_peer
 import net6ConnectTimeout, net6PeerHost, net6PeerPort from transport.net6
 
 ## Result of a client or server authenticated peer connection attempt (E2EE TCP or fast local Unix IPC).
@@ -399,6 +399,7 @@ func peerAcceptIpcAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List
 
     toMs = handshakeTimeoutMs
     if toMs <= 0 { toMs = 2500 }
+    ipcTuneBuffers(fd)
     net.setNonBlocking(fd, false)
     net.setTimeout(fd, toMs, toMs)
 

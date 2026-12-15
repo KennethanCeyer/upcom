@@ -76,6 +76,12 @@ test "local-only IPC mode uses zero network ports and delivers fast same-machine
     stopA = atomic.new(0)
     readyA = atomic.new(0)
     peersA = atomic.new(0)
+    stopFreed = false
+    out {
+        if !stopFreed {
+            atomic.store(stopA, 1)
+        }
+    }
 
     fHub = up bgRunIpcHub(stopA, readyA, peersA, true, tmpDir)
     while atomic.load(readyA) == 0 {
@@ -110,10 +116,13 @@ test "local-only IPC mode uses zero network ports and delivers fast same-machine
     snapSafe = c2.statusSnapshotJson("src/ui.up")
     assertTrue(snapSafe.contains("\"hasConflict\":false"))
 
-    # Burst 200 messages end-to-end across local IPC sessions
+    # Burst 200 messages end-to-end across local IPC sessions (interleaving drain prevents small BSD/macOS AF_UNIX buffer backpressure deadlock when sender and receiver share one thread)
     t0 = time.nowMs()
     for i in range(200) {
         assertTrue(c1.sendMessage("session-c", "msg-" + str(i)))
+        if (i & 3) == 3 {
+            c2.drainReadable()
+        }
     }
     deadline = time.nowMs() + 10000
     while len(c2.inbox) < 200 && time.nowMs() < deadline {
@@ -129,6 +138,10 @@ test "local-only IPC mode uses zero network ports and delivers fast same-machine
     c2.disconnect()
     atomic.store(stopA, 1)
     down fHub
+    stopFreed = true
+    atomic.free(stopA)
+    atomic.free(readyA)
+    atomic.free(peersA)
     # Socket file cleaned up on shutdown
     assertFalse(file.exists(sockFile))
 
@@ -148,6 +161,12 @@ test "hybrid hub seamlessly bridges same-machine fast IPC peers with remote E2EE
     stopA = atomic.new(0)
     readyA = atomic.new(0)
     peersA = atomic.new(0)
+    stopFreed2 = false
+    out {
+        if !stopFreed2 {
+            atomic.store(stopA, 1)
+        }
+    }
 
     fHub = up bgRunIpcHub(stopA, readyA, peersA, false, tmpDir)
     while atomic.load(readyA) == 0 {
@@ -192,6 +211,10 @@ test "hybrid hub seamlessly bridges same-machine fast IPC peers with remote E2EE
     remotePeer.disconnect()
     atomic.store(stopA, 1)
     down fHub
+    stopFreed2 = true
+    atomic.free(stopA)
+    atomic.free(readyA)
+    atomic.free(peersA)
     os.setEnv("UPCOM_IPC_DIR", "")
     ipcCleanDir(tmpDir)
 }

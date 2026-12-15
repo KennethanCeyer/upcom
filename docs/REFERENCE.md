@@ -3044,6 +3044,26 @@ func ipcCChmod(sockPath: str, mode: int32) -> int32
 func ipcCUnlink(sockPath: str) -> int32
 ```
 
+### `ipcCSetsockopt`
+
+```up
+func ipcCSetsockopt(fd: int32, level: int32, optname: int32, optval: Ptr, optlen: int32) -> int32
+```
+
+POSIX `setsockopt(2)` binding for tuning Unix Domain Socket buffer sizes.
+
+### `ipcTuneBuffers`
+
+```up
+func ipcTuneBuffers(fd: int)
+```
+
+Raises Unix Domain Socket send/receive buffers (best-effort) so burst messaging avoids small BSD/macOS 8 KB defaults.
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Unix Domain Socket descriptor. |
+
 ### `ipcSupported`
 
 ```up

@@ -75,6 +75,12 @@ test "end-to-end encrypted group messaging file transfer clipboard udp probe and
     udpPortA = atomic.new(0)
     webPortA = atomic.new(0)
     hostSendA = atomic.new(0)
+    hubStopFreed = false
+    out {
+        if !hubStopFreed {
+            atomic.store(stopA, 1)
+        }
+    }
 
     fHub = up bgRunGroupHub(stopA, readyA, udpPortA, webPortA, hostSendA, baseDir, clipFile)
     while atomic.load(readyA) == 0 {
@@ -255,17 +261,17 @@ test "end-to-end encrypted group messaging file transfer clipboard udp probe and
 
     atomic.store(stopA, 1)
     hostMsgs = down fHub
-    assertFalse(stPeersJson.contains("\"alice\""))
-    assertFalse(stPeersJson.contains("\"alice-2\""))
-    assertTrue(stPeersJson.contains("\"studio\""))
-    assertTrue(stPeersJson.contains("\"iphone\""))
-    assertTrue(hostMsgs >= 1)
-
+    hubStopFreed = true
     atomic.free(stopA)
     atomic.free(readyA)
     atomic.free(udpPortA)
     atomic.free(webPortA)
     atomic.free(hostSendA)
+    assertFalse(stPeersJson.contains("\"alice\""))
+    assertFalse(stPeersJson.contains("\"alice-2\""))
+    assertTrue(stPeersJson.contains("\"studio\""))
+    assertTrue(stPeersJson.contains("\"iphone\""))
+    assertTrue(hostMsgs >= 1)
 }
 
 func bgDirectAccept(lfd: int, roomKey: str) -> int {
@@ -340,7 +346,8 @@ func runModerationHub(stopAtom: int, readyAtom: int, cmdAtom: int, tmpDir: str) 
     file.writeAll(path.join(tmpDir, "mod_web.txt"), str(hub.webPort))
     atomic.store(readyAtom, 1)
     lastPhase = 0
-    while atomic.load(stopAtom) == 0 {
+    deadline = time.nowMs() + 15000
+    while atomic.load(stopAtom) == 0 && time.nowMs() < deadline {
         ph = atomic.load(cmdAtom)
         if ph != lastPhase {
             lastPhase = ph
@@ -364,6 +371,12 @@ test "host moderation controls kick ban deny unban pause resume across TCP and W
     stopA = atomic.new(0)
     readyA = atomic.new(0)
     cmdA = atomic.new(0)
+    modStopFreed = false
+    out {
+        if !modStopFreed {
+            atomic.store(stopA, 1)
+        }
+    }
     fHub = up runModerationHub(stopA, readyA, cmdA, base)
     while atomic.load(readyA) == 0 { time.sleepMs(5) }
     codeStr = file.readAll(path.join(base, "mod_code.txt")).trim()
@@ -425,6 +438,7 @@ test "host moderation controls kick ban deny unban pause resume across TCP and W
 
     atomic.store(stopA, 1)
     assertEq(down fHub, 1)
+    modStopFreed = true
     atomic.free(stopA)
     atomic.free(readyA)
     atomic.free(cmdA)
