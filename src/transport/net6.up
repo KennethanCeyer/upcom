@@ -207,6 +207,9 @@ func net6ListenTcp(bindHost: str, port: int, backlog: int, dualStack: bool) -> i
     fd = net6CSocket(net6AfInet6(), 1, 0)
     if fd < 0 { return -1 }
     net6SetIntOpt(fd, net6SolSocket(), net6SoReuseAddr(), 1)
+    if net6IsBsd() {
+        net6SetIntOpt(fd, 65535, 4130, 1)
+    }
     if dualStack {
         net6SetIntOpt(fd, 41, net6Ipv6V6Only(), 0)
     } else {
@@ -271,6 +274,9 @@ func net6ConnectTimeout(host: str, port: int, timeoutMs: int) -> int {
 
     fd = net6CSocket(net6AfInet6(), 1, 0)
     if fd < 0 { return -1 }
+    if net6IsBsd() {
+        net6SetIntOpt(fd, 65535, 4130, 1)
+    }
     net.setNonBlocking(fd, true)
 
     rc = net6CConnect(fd, addr.ptr(), 28)

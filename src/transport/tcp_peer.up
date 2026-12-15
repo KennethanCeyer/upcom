@@ -8,7 +8,7 @@ import JoinCode, codeDecode, codeIsIpv6, codeFormatHostPort from core.code
 import E2eeSession, RateLimiter, e2eeDeriveRoomKey, e2eeKnockTag, e2eeVerifyKnock, e2eeWelcomeTag, e2eeVerifyWelcome from core.crypto_e2ee
 import WireEnvelope, protoSanitizePeerName, protoBuildKnockLine, protoBuildWelcomeLine, protoSealEnvelope, protoOpenEnvelope, protoEncodeFastEnvelope, protoDecodeFastEnvelope from core.protocol
 import ipcSocketPath, ipcConnect, ipcTuneBuffers from transport.ipc_peer
-import net6ConnectTimeout, net6PeerHost, net6PeerPort from transport.net6
+import net6ConnectTimeout, net6PeerHost, net6PeerPort, net6IsBsd, net6SetIntOpt from transport.net6
 
 ## Result of a client or server authenticated peer connection attempt (E2EE TCP or fast local Unix IPC).
 class PeerChannel {
@@ -308,6 +308,9 @@ func peerAcceptAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List<st
 
     toMs = handshakeTimeoutMs
     if toMs <= 0 { toMs = 2500 }
+    if net6IsBsd() {
+        net6SetIntOpt(fd, 65535, 4130, 1)
+    }
     net.setNonBlocking(fd, false)
     net.setTimeout(fd, toMs, toMs)
     net.setNoDelay(fd, true)

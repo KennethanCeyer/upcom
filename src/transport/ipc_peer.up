@@ -29,7 +29,7 @@ func ipcCUnlink(sockPath: str) -> int32
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "setsockopt")
 func ipcCSetsockopt(fd: int32, level: int32, optname: int32, optval: Ptr, optlen: int32) -> int32
 
-## Raises Unix Domain Socket send/receive buffers (best-effort) so burst messaging avoids small BSD/macOS 8 KB defaults.
+## Raises Unix Domain Socket send/receive buffers (best-effort) and enables `SO_NOSIGPIPE` on Darwin/BSD so local-only IPC never triggers fatal `SIGPIPE` or small 8 KB buffer deadlocks.
 ## @param fd Unix Domain Socket descriptor.
 func ipcTuneBuffers(fd: int) -> nil {
     if !ipcSupported() || fd < 0 { return }
@@ -37,7 +37,8 @@ func ipcTuneBuffers(fd: int) -> nil {
     sol = 1
     snd = 7
     rcv = 8
-    if plat.contains("darwin") || plat.contains("mac") || plat.contains("bsd") {
+    isBsd = plat.contains("darwin") || plat.contains("mac") || plat.contains("bsd")
+    if isBsd {
         sol = 65535
         snd = 4097
         rcv = 4098
@@ -46,6 +47,12 @@ func ipcTuneBuffers(fd: int) -> nil {
     opt.write_i32(0, 131072)
     ipcCSetsockopt(fd, sol, snd, opt.ptr(), 4)
     ipcCSetsockopt(fd, sol, rcv, opt.ptr(), 4)
+    if isBsd {
+        # SO_NOSIGPIPE (0x1022 = 4130) suppresses fatal SIGPIPE when peer closes before a write completes
+        one = c.alloc(4)
+        one.write_i32(0, 1)
+        ipcCSetsockopt(fd, 65535, 4130, one.ptr(), 4)
+    }
 }
 
 ## Returns whether native POSIX Unix Domain Socket IPC is supported on the current platform.

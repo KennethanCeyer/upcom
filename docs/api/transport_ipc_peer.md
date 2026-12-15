@@ -56,7 +56,7 @@ POSIX `setsockopt(2)` binding for tuning Unix Domain Socket buffer sizes.
 func ipcTuneBuffers(fd: int)
 ```
 
-Raises Unix Domain Socket send/receive buffers (best-effort) so burst messaging avoids small BSD/macOS 8 KB defaults.
+Raises Unix Domain Socket send/receive buffers (best-effort) and enables `SO_NOSIGPIPE` on Darwin/BSD so local-only IPC never triggers fatal `SIGPIPE` or small 8 KB buffer deadlocks.
 
 | Parameter | Description |
 | --- | --- |
