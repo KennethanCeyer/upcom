@@ -59,7 +59,6 @@ const INSTALL_CMD = "curl -fsSL https://raw.githubusercontent.com/KennethanCeyer
 
 export func HomePage({ navigate, theme }) {
     const [copiedInstall, setCopiedInstall] = useState(false)
-    const [demoView, setDemoView] = useState("cast")
 
     const copyInstall = () => {
         if typeof navigator !== "undefined" && navigator.clipboard {
@@ -144,48 +143,13 @@ export func HomePage({ navigate, theme }) {
                 <p className="section-eyebrow">Live Terminal Split-View</p>
                 <h2 className="section-title section-title-sp">Host, join, and transfer directly.</h2>
                 <div className="termrec-shell">
-                    <div className="termrec-tabs" role="tablist" aria-label="Terminal demo mode">
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={demoView === "cast"}
-                            className={demoView === "cast" ? "termrec-tab is-active" : "termrec-tab"}
-                            onClick={() => setDemoView("cast")}
-                        >
-                            Live .cast Player
-                        </button>
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={demoView === "svg"}
-                            className={demoView === "svg" ? "termrec-tab is-active" : "termrec-tab"}
-                            onClick={() => setDemoView("svg")}
-                        >
-                            Static SVG
-                        </button>
-                    </div>
-                    {demoView === "cast" ? (
-                        <TermrecCastPlayer
-                            cast={UPCOM_SESSION_CAST}
-                            title="upcom p2p session"
-                            autoplay={true}
-                            loop={true}
-                            fontSize={13}
-                        />
-                    ) : (
-                        <div className="demo-frame">
-                            <img
-                                src="/assets/demo_light.svg"
-                                alt="upcom host and client split-view terminal demo"
-                                className="demo-img demo-img-light"
-                            />
-                            <img
-                                src="/assets/demo_dark.svg"
-                                alt="upcom host and client split-view terminal demo"
-                                className="demo-img demo-img-dark"
-                            />
-                        </div>
-                    )}
+                    <TermrecCastPlayer
+                        cast={UPCOM_SESSION_CAST}
+                        title="upcom p2p session"
+                        autoplay={true}
+                        loop={true}
+                        fontSize={13}
+                    />
                     <p className="termrec-caption">
                         Powered by <a href="https://github.com/KennethanCeyer/termrec" target="_blank" rel="noopener noreferrer">termrec</a> (.cast)
                     </p>
