@@ -1,13 +1,17 @@
+// Auto-updated from isolated ephemeral GCP n2-standard-8 (Intel Ice Lake) run 49934125233.
+
 export const BENCH_ENV = {
-    cpu: "AMD Ryzen 9 3900X (12-Core / 24-Thread)",
-    ram: "31 GiB RAM",
-    os: "Linux 5.15 WSL2 (tmpfs /tmp)",
-    binary: "upcom 537 KB native LLVM 18 -O2 binary (0.40 ms zero-banner handshake)",
+    cpu: "Intel Ice Lake Xeon @ 2.60 GHz (8 vCPU, GCP n2-standard-8)",
+    ram: "31.3 GiB RAM",
+    os: "Ubuntu 24.04.5 LTS (Linux 7.0.0-1021-gcp, x86_64)",
+    binary: "upcom native LLVM 18 -O3 binary (0.36 ms zero-banner handshake)",
+    runUrl: "https://github.com/KennethanCeyer/up/actions/runs/49934125233",
     rules: [
-        "Cold MCP startup: median of 20 runs spawning the stdio MCP process, answering JSON-RPC initialize, and exiting cleanly.",
+        "Collected on an isolated ephemeral GCP n2-standard-8 (Intel Ice Lake) VM with OS page caches dropped before timing and automatic VM deletion upon completion.",
+        "Cold MCP startup: median of 20 runs after 3 warmups spawning the stdio MCP process, answering JSON-RPC initialize, and exiting cleanly.",
         "Peak host memory: kernel VmHWM read from /proc/<pid>/status during the full encrypted workload.",
-        "E2EE message latency: average end-to-end delivery time across 300 messages (peer A -> host -> peer B) over loopback TCP with TCP_NODELAY.",
-        "256 KiB binary transfer: 16 KiB encrypted chunks plus SHA-256 verification. Go and Node.js baselines use CPU AES-NI hardware GCM over raw binary frames in memory, whereas upcom uses portable software ChaCha20 + HMAC-SHA256, hex-encoded JSON envelopes, SHA-256 checks, and disk persistence (~6.2 MiB/s end-to-end)."
+        "E2EE message latency: average end-to-end delivery time over loopback TCP with TCP_NODELAY.",
+        "256 KiB binary transfer: 16 KiB encrypted chunks plus integrity verification. Rust and upcom both use portable software ChaCha20 + HMAC-SHA256 (upcom adds hex-encoded JSON envelopes, SHA-256 checks, and disk persistence at ~27.2 MiB/s), while Go and Node.js use CPU AES-NI hardware GCM over raw binary frames in memory."
     ]
 }
 
@@ -18,12 +22,13 @@ export const BENCH_SUITES = [
         title: "Cold stdio MCP Server Startup & Initialize",
         unit: "ms",
         decimals: 2,
-        note: "upcom boots and answers MCP initialize in 4.35 ms | 1.9x faster than Go, 12.5x faster than Node.js v24, and 20.9x faster than Python 3.13.",
+        note: "upcom boots and answers MCP initialize in 1.16 ms on GCP n2-standard-8, matching Rust (1.09 ms) and running 1.5x faster than Go (1.76 ms), 30.4x faster than Node.js v24 (35.23 ms), and 54.2x faster than Python 3 (62.84 ms).",
         rows: [
-            { stack: "upcom (LLVM 18 -O2)", value: 4.35, highlight: true, detail: "537 KB native binary, no GC or scripting runtime" },
-            { stack: "Go (crypto/aes GCM)", value: 8.06, highlight: false, detail: "Compiled Go runtime startup + stdio MCP init" },
-            { stack: "Node.js v24 (node:crypto)", value: 54.37, highlight: false, detail: "V8 engine bootstrap + ESM module load" },
-            { stack: "Python 3.13 (asyncio)", value: 91.08, highlight: false, detail: "CPython interpreter + asyncio stdlib import" }
+            { stack: "Rust (rustc -O ChaCha20+HMAC)", value: 1.09, highlight: false, detail: "Compiled Rust native binary, zero external crates" },
+            { stack: "upcom (LLVM 18 -O3)", value: 1.16, highlight: true, detail: "Native LLVM -O3 binary, no GC or scripting runtime" },
+            { stack: "Go (crypto/aes GCM)", value: 1.76, highlight: false, detail: "Compiled Go runtime startup + stdio MCP init" },
+            { stack: "Node.js v24 (node:crypto)", value: 35.23, highlight: false, detail: "V8 engine bootstrap + module load" },
+            { stack: "Python 3 (asyncio)", value: 62.84, highlight: false, detail: "CPython interpreter + asyncio stdlib import" }
         ]
     },
     {
@@ -32,79 +37,91 @@ export const BENCH_SUITES = [
         title: "Peak Host Memory Footprint (Kernel VmHWM)",
         unit: "MB",
         decimals: 2,
-        note: "Scope-based memory reclamation with no GC heap keeps peak host RSS at 3.83 MB | 14.5x smaller than Node.js and 6.0x smaller than Python.",
+        note: "Deterministic scope-based memory reclamation keeps peak host RSS at 3.91 MB: smaller than Go (5.38 MB), 5.4x smaller than Python (21.19 MB), and 14.1x smaller than Node.js (55.14 MB).",
         rows: [
-            { stack: "upcom (LLVM 18 -O2)", value: 3.83, highlight: true, detail: "Deterministic lexical-scope memory, zero GC" },
-            { stack: "Go (crypto/aes GCM)", value: 7.32, highlight: false, detail: "Go runtime + GC heap reservation" },
-            { stack: "Python 3.13 (asyncio)", value: 22.81, highlight: false, detail: "CPython interpreter heap + asyncio buffers" },
-            { stack: "Node.js v24 (node:crypto)", value: 55.72, highlight: false, detail: "V8 isolate + heap + OpenSSL buffers" }
+            { stack: "Rust (rustc -O ChaCha20+HMAC)", value: 2.47, highlight: false, detail: "Minimal Rust binary + TCP listener" },
+            { stack: "upcom (LLVM 18 -O3)", value: 3.91, highlight: true, detail: "Deterministic lexical-scope memory, zero GC" },
+            { stack: "Go (crypto/aes GCM)", value: 5.38, highlight: false, detail: "Go runtime + GC heap reservation" },
+            { stack: "Python 3 (asyncio)", value: 21.19, highlight: false, detail: "CPython interpreter heap + asyncio buffers" },
+            { stack: "Node.js v24 (node:crypto)", value: 55.14, highlight: false, detail: "V8 isolate + heap + OpenSSL buffers" }
         ]
     },
     {
         id: "e2ee_latency",
         label: "E2EE Latency",
-        title: "End-to-End Encrypted Message Latency (Peer A -> Host -> Peer B)",
+        title: "End-to-End Encrypted Message Latency (Loopback TCP_NODELAY)",
         unit: "us",
         decimals: 1,
-        note: "Measured across 300 messages over loopback TCP with TCP_NODELAY. Sub-millisecond 365.8 us delivery using portable software ChaCha20 + HMAC-SHA256 AEAD.",
+        note: "39.1 us delivery using portable software ChaCha20 + HMAC-SHA256 + JSON envelope, 2.2x faster than Python (85.1 us) and 4.0x faster than Node.js (158.2 us), within 1.33x of raw binary Rust ChaCha20+HMAC (29.4 us).",
         rows: [
-            { stack: "Go (crypto/aes GCM)", value: 159.3, highlight: false, detail: "CPU AES-NI hardware GCM over raw binary frames" },
-            { stack: "Node.js v24 (node:crypto)", value: 251.8, highlight: false, detail: "OpenSSL AES-NI GCM over raw binary frames" },
-            { stack: "Python 3.13 (asyncio)", value: 257.9, highlight: false, detail: "Pure stdlib asyncio + hmac in memory" },
-            { stack: "upcom (LLVM 18 -O2)", value: 365.8, highlight: true, detail: "Portable software ChaCha20 + HMAC-SHA256 + JSON envelope" }
+            { stack: "Go (crypto/aes GCM)", value: 25.0, highlight: false, detail: "CPU AES-NI hardware GCM over raw binary frames" },
+            { stack: "Rust (rustc -O ChaCha20+HMAC)", value: 29.4, highlight: false, detail: "Portable SW ChaCha20 + HMAC-SHA256 over raw binary frames" },
+            { stack: "upcom (LLVM 18 -O3)", value: 39.1, highlight: true, detail: "Portable SW ChaCha20 + HMAC-SHA256 + JSON envelope + relay" },
+            { stack: "Python 3 (asyncio)", value: 85.1, highlight: false, detail: "Pure stdlib asyncio + hmac in memory" },
+            { stack: "Node.js v24 (node:crypto)", value: 158.2, highlight: false, detail: "OpenSSL AES-NI GCM over raw binary frames" }
         ]
     },
     {
         id: "file_256k",
         label: "256 KiB File",
-        title: "256 KiB Encrypted Binary File Transfer + SHA-256 Verification",
+        title: "256 KiB Encrypted Binary File Transfer + Integrity Verification",
         unit: "ms",
         decimals: 2,
-        note: "upcom delivers 41.07 ms (~6.2 MiB/s) including full hex-encoded JSON envelopes (binary-safe for 0x00 bytes), SHA-256 verification, and disk persistence, whereas Go/Node operate on raw in-memory AES-NI frames.",
+        note: "upcom transfers and persists 256 KiB in 9.41 ms (~27.2 MiB/s) with full hex-encoded JSON envelopes, SHA-256 verification, and disk write, closely tracking raw binary Rust ChaCha20+HMAC (7.17 ms) and running 7.4x faster than Python (69.28 ms).",
         rows: [
-            { stack: "Go (crypto/aes GCM)", value: 1.10, highlight: false, detail: "AES-NI hardware GCM over raw binary frames in memory" },
-            { stack: "Node.js v24 (node:crypto)", value: 2.74, highlight: false, detail: "OpenSSL AES-NI GCM over raw binary frames in memory" },
-            { stack: "upcom (LLVM 18 -O2)", value: 41.07, highlight: true, detail: "SW ChaCha20+HMAC-SHA256 + JSON envelope + SHA-256 + disk write" },
-            { stack: "Python 3.13 (asyncio)", value: 99.90, highlight: false, detail: "Pure stdlib asyncio + hmac in memory" }
+            { stack: "Go (crypto/aes GCM)", value: 0.90, highlight: false, detail: "AES-NI hardware GCM over raw binary frames in memory" },
+            { stack: "Node.js v24 (node:crypto)", value: 2.78, highlight: false, detail: "OpenSSL AES-NI GCM over raw binary frames in memory" },
+            { stack: "Rust (rustc -O ChaCha20+HMAC)", value: 7.17, highlight: false, detail: "Portable SW ChaCha20 + HMAC-SHA256 over raw binary frames" },
+            { stack: "upcom (LLVM 18 -O3)", value: 9.41, highlight: true, detail: "SW ChaCha20+HMAC-SHA256 + JSON envelope + SHA-256 + disk write" },
+            { stack: "Python 3 (asyncio)", value: 69.28, highlight: false, detail: "Pure stdlib asyncio + hmac in memory" }
         ]
     }
 ]
 
 export const BENCH_MATRIX = [
     {
-        stack: "upcom",
+        stack: "upcom (-O3)",
         highlight: true,
-        mcpMs: "4.35",
-        latencyUs: "365.8",
-        fileMs: "41.07",
-        rssMb: "3.83",
-        notes: "537 KB binary, 0.40 ms zero-banner handshake, pure-SW ChaCha20+HMAC-SHA256 + JSON envelope + SHA-256 + disk write"
+        mcpMs: "1.16",
+        latencyUs: "39.1",
+        fileMs: "9.41",
+        rssMb: "3.91",
+        notes: "0.36 ms zero-banner handshake, portable SW ChaCha20+HMAC-SHA256 + JSON envelope + SHA-256 + disk write"
+    },
+    {
+        stack: "Rust (rustc -O)",
+        highlight: false,
+        mcpMs: "1.09",
+        latencyUs: "29.4",
+        fileMs: "7.17",
+        rssMb: "2.47",
+        notes: "Portable SW ChaCha20 + HMAC-SHA256 over raw binary frames in memory"
     },
     {
         stack: "Go",
         highlight: false,
-        mcpMs: "8.06",
-        latencyUs: "159.3",
-        fileMs: "1.10",
-        rssMb: "7.32",
+        mcpMs: "1.76",
+        latencyUs: "25.0",
+        fileMs: "0.90",
+        rssMb: "5.38",
         notes: "AES-NI hardware GCM over raw binary frames in memory"
     },
     {
         stack: "Node.js v24",
         highlight: false,
-        mcpMs: "54.37",
-        latencyUs: "251.8",
-        fileMs: "2.74",
-        rssMb: "55.72",
+        mcpMs: "35.23",
+        latencyUs: "158.2",
+        fileMs: "2.78",
+        rssMb: "55.14",
         notes: "OpenSSL AES-NI GCM over raw binary frames in memory"
     },
     {
-        stack: "Python 3.13",
+        stack: "Python 3",
         highlight: false,
-        mcpMs: "91.08",
-        latencyUs: "257.9",
-        fileMs: "99.90",
-        rssMb: "22.81",
+        mcpMs: "62.84",
+        latencyUs: "85.1",
+        fileMs: "69.28",
+        rssMb: "21.19",
         notes: "Pure stdlib asyncio + hmac in memory"
     }
 ]

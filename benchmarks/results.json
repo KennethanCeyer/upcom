@@ -1,31 +1,38 @@
 [
   {
     "name": "upcom",
-    "startup_ms": 4.35,
-    "msg_us": 365.8,
-    "file_ms": 41.07,
-    "rss_mb": 3.83,
-    "handshake_us": 402
+    "startup_ms": 1.16,
+    "msg_us": 39.1,
+    "file_ms": 9.41,
+    "rss_mb": 3.91,
+    "handshake_us": 360
+  },
+  {
+    "name": "rust",
+    "startup_ms": 1.09,
+    "msg_us": 29.4,
+    "file_ms": 7.17,
+    "rss_mb": 2.47
   },
   {
     "name": "go",
-    "startup_ms": 8.06,
-    "msg_us": 159.3,
-    "file_ms": 1.1,
-    "rss_mb": 7.32
+    "startup_ms": 1.76,
+    "msg_us": 25.0,
+    "file_ms": 0.90,
+    "rss_mb": 5.38
   },
   {
     "name": "node",
-    "startup_ms": 54.37,
-    "msg_us": 251.8,
-    "file_ms": 2.74,
-    "rss_mb": 55.72
+    "startup_ms": 35.23,
+    "msg_us": 158.2,
+    "file_ms": 2.78,
+    "rss_mb": 55.14
   },
   {
     "name": "python",
-    "startup_ms": 91.08,
-    "msg_us": 257.9,
-    "file_ms": 99.9,
-    "rss_mb": 22.81
+    "startup_ms": 62.84,
+    "msg_us": 85.1,
+    "file_ms": 69.28,
+    "rss_mb": 21.19
   }
 ]

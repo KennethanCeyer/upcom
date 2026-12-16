@@ -1,0 +1,16 @@
+{
+  "machineType": "n2-standard-8",
+  "cpuPlatform": "Intel Ice Lake",
+  "zone": "us-central1-a",
+  "cpu": "Intel(R) Xeon(R) CPU @ 2.60GHz",
+  "vcpus": 8,
+  "memoryGb": 31.3,
+  "kernel": "7.0.0-1021-gcp",
+  "os": "Ubuntu 24.04.5 LTS (x86_64)",
+  "upVersion": "up 0.2.0",
+  "upCommit": "df48ac4",
+  "runId": "49934125233",
+  "runUrl": "https://github.com/KennethanCeyer/up/actions/runs/49934125233",
+  "timestampUtc": "2026-12-16T23:51:25Z",
+  "methodology": "Isolated ephemeral GCP n2-standard-8 (Intel Ice Lake) VM, OS page caches dropped before timing, auto-deleted upon completion."
+}

@@ -98,10 +98,23 @@ upcom peers
 
 ## Benchmarks
 
-Compared against equivalent encrypted P2P and stdio MCP servers in Go, Node.js v24, and Python 3.13 (reproducible sources in [`benchmarks/`](./benchmarks/)):
+Measured on an isolated ephemeral **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8 vCPU, 31.3 GiB RAM, Ubuntu 24.04 LTS, OS page caches dropped; [run 49934125233](https://github.com/KennethanCeyer/up/actions/runs/49934125233))** comparing `upcom` (`-O3`) against equivalent encrypted P2P and stdio MCP servers in Rust (`rustc -O` portable ChaCha20 + HMAC-SHA256), Go (AES-NI GCM), Node.js v24 (AES-NI GCM), and Python 3 (reproducible sources in [`benchmarks/`](./benchmarks/)):
 
 ![upcom performance benchmarks](./docs/assets/bench_overview_dark.svg#gh-dark-mode-only)
 ![upcom performance benchmarks](./docs/assets/bench_overview_light.svg#gh-light-mode-only)
+
+<details>
+<summary>Full measured results table on GCP n2-standard-8 (lower is better)</summary>
+
+| Stack | Cold MCP Startup (ms) | E2EE Msg Latency (us) | 256 KiB E2EE File (ms) | Peak Host RSS (MB) | Notes |
+| --- | ---: | ---: | ---: | ---: | --- |
+| **`upcom` (`-O3`)** | **1.16** | **39.1** | **9.41** | **3.91** | 0.36 ms handshake, SW ChaCha20+HMAC-SHA256 + JSON envelope + SHA-256 + disk write |
+| Rust (`rustc -O`) | 1.09 | 29.4 | 7.17 | 2.47 | Portable SW ChaCha20 + HMAC-SHA256 over raw binary frames in memory |
+| Go (`crypto/aes` GCM) | 1.76 | 25.0 | 0.90 | 5.38 | CPU AES-NI hardware GCM over raw binary frames in memory |
+| Node.js v24 (`node:crypto`) | 35.23 | 158.2 | 2.78 | 55.14 | OpenSSL AES-NI GCM over raw binary frames in memory |
+| Python 3 (`asyncio`) | 62.84 | 85.1 | 69.28 | 21.19 | Pure stdlib asyncio + hmac in memory |
+
+</details>
 
 ## Documentation
 
