@@ -335,8 +335,26 @@ Yes, in three ways: bind `--ip` to your Tailscale or WireGuard IPv4 address (zer
 
 </details>
 
+## Upgrading & Auto-Update
+
+`upcom` includes a built-in `upcom upgrade` command and a non-intrusive, 24-hour cached background update check on `stderr` (automatically suppressed during `upcom mcp`, `upcom code`, pipes, `--json`, and CI).
+
+<p align="center">
+  <img src="./docs/assets/upgrade-demo.svg" width="800" alt="upcom auto-update notice and upgrade demo" />
+</p>
+
+```bash
+upcom upgrade --check         # check latest release without modifying binaries
+upcom upgrade                 # upgrade in place with SHA256 verification
+upcom upgrade --from-source   # build from source via `up build`
+UPCOM_NO_UPDATE_CHECK=1 upcom doctor   # disable auto-update notice
+```
+
+See [`docs/UPGRADING.md`](./docs/UPGRADING.md) for all flags and environment variables.
+
 ## Documentation
 
+- [`docs/UPGRADING.md`](./docs/UPGRADING.md) — self-upgrade command, SHA256 verification, and auto-update check controls
 | Guide | What You Will Learn |
 | --- | --- |
 | [Step-by-Step User Guide](./docs/GUIDE.md) | Everyday walkthroughs for multi-PC transfer, phone access, remote VPNs, and agent teams |
