@@ -1216,7 +1216,7 @@ Parses a dotted IPv4 address into four integer octets, or empty list if invalid.
 | --- | --- |
 | `ip` | Dotted IPv4 string such as `192.168.0.10`. |
 
-**Returns:** Four octets `[a, b, c, d]` or empty list on parse error.
+**Returns:** 4 octets `[a, b, c, d]` or empty list on parse error.
 
 ### `codeB32Char`
 
@@ -3466,7 +3466,7 @@ Initializes a HubPeer from an authenticated PeerChannel.
 class GroupHub
 ```
 
-Multi-peer encrypted group host driven by a single non-blocking `asyncio` event loop (bridging local zero-cost IPC, E2EE TCP/UDP, and optional Web UI).
+Multi-peer encrypted group host driven by a single non-blocking `asyncio` event loop (bridging local low-overhead local IPC, E2EE TCP/UDP, and optional Web UI).
 
 #### Fields
 
@@ -4158,7 +4158,7 @@ Records an incoming `file_chunk` into `state` and writes verified bytes to `dest
 
 Source: `src/transport/ipc_peer.up`
 
-Near-zero-cost same-machine IPC transport using OS-native Unix Domain Sockets (`AF_UNIX`, `SOCK_STREAM`) with `0600` owner-only permissions and zero-CPU `asyncio` epoll/kqueue readiness.
+Low-overhead same-machine IPC transport using OS-native Unix Domain Sockets (`AF_UNIX`, `SOCK_STREAM`) with `0600` owner-only permissions and zero-CPU `asyncio` epoll/kqueue readiness.
 
 ## Functions
 
@@ -4771,7 +4771,7 @@ Reads a single bounded handshake line from a raw socket descriptor and preserves
 func peerDialIpcDecoded(jc: JoinCode, peerName: str, passphrase: str, timeoutMs: int) -> PeerChannel
 ```
 
-Connects directly via same-machine Unix Domain Socket IPC (near-zero-cost local fast path with mutual knock/welcome auth).
+Connects directly via same-machine Unix Domain Socket IPC (low-overhead local fast path with mutual knock/welcome auth).
 
 | Parameter | Description |
 | --- | --- |
@@ -4788,7 +4788,7 @@ Connects directly via same-machine Unix Domain Socket IPC (near-zero-cost local 
 func peerDialCode(codeStr: str, peerName: str, passphrase: str, timeoutMs: int) -> PeerChannel
 ```
 
-Connects as a client to a host using a join code, automatically upgrading to zero-cost local Unix IPC when the host runs on the same machine, and falling back to E2EE TCP across the network.
+Connects as a client to a host using a join code, automatically upgrading to local Unix IPC when the host runs on the same machine, and falling back to E2EE TCP across the network.
 
 | Parameter | Description |
 | --- | --- |

@@ -45,7 +45,7 @@ Initializes a HubPeer from an authenticated PeerChannel.
 class GroupHub
 ```
 
-Multi-peer encrypted group host driven by a single non-blocking `asyncio` event loop (bridging local zero-cost IPC, E2EE TCP/UDP, and optional Web UI).
+Multi-peer encrypted group host driven by a single non-blocking `asyncio` event loop (bridging local low-overhead local IPC, E2EE TCP/UDP, and optional Web UI).
 
 #### Fields
 

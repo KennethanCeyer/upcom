@@ -2,7 +2,7 @@
 
 This guide walks through everyday `upcom` workflows from a user's perspective, starting with the simplest two-computer setup and expanding to mobile browsers, remote networks, and AI coding agents.
 
-## 1. Your First Connection Between Two Computers
+## 1. Your First Connection Between 2 Computers
 
 You do not need an account, a relay server, or a configuration file. Start `upcom` on one machine and join from the other.
 
@@ -90,7 +90,7 @@ Because `upcom` connects peers directly, firewalls or strict router [NAT](https:
 ![Firewall fallback demo](./assets/demo_fallback_dark.svg#gh-dark-mode-only)
 ![Firewall fallback demo](./assets/demo_fallback_light.svg#gh-light-mode-only)
 
-Three proven options work when machines are not on the same subnet:
+3 options work when machines are not on the same subnet:
 
 1. **Mesh VPN such as Tailscale or WireGuard (easiest):** Pass your VPN IPv4 address when hosting so the join code points straight to your encrypted tunnel:
    ```bash

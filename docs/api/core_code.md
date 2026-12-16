@@ -66,7 +66,7 @@ Parses a dotted IPv4 address into four integer octets, or empty list if invalid.
 | --- | --- |
 | `ip` | Dotted IPv4 string such as `192.168.0.10`. |
 
-**Returns:** Four octets `[a, b, c, d]` or empty list on parse error.
+**Returns:** 4 octets `[a, b, c, d]` or empty list on parse error.
 
 ### `codeB32Char`
 

@@ -120,7 +120,7 @@ Reads a single bounded handshake line from a raw socket descriptor and preserves
 func peerDialIpcDecoded(jc: JoinCode, peerName: str, passphrase: str, timeoutMs: int) -> PeerChannel
 ```
 
-Connects directly via same-machine Unix Domain Socket IPC (near-zero-cost local fast path with mutual knock/welcome auth).
+Connects directly via same-machine Unix Domain Socket IPC (low-overhead local fast path with mutual knock/welcome auth).
 
 | Parameter | Description |
 | --- | --- |
@@ -137,7 +137,7 @@ Connects directly via same-machine Unix Domain Socket IPC (near-zero-cost local 
 func peerDialCode(codeStr: str, peerName: str, passphrase: str, timeoutMs: int) -> PeerChannel
 ```
 
-Connects as a client to a host using a join code, automatically upgrading to zero-cost local Unix IPC when the host runs on the same machine, and falling back to E2EE TCP across the network.
+Connects as a client to a host using a join code, automatically upgrading to local Unix IPC when the host runs on the same machine, and falling back to E2EE TCP across the network.
 
 | Parameter | Description |
 | --- | --- |
