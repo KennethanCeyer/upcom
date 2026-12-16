@@ -1,6 +1,7 @@
 ##! Unit and live loopback E2E tests for IPv6 JoinCode v2 and dual-stack AF_INET6 TCP/UDP transport.
 
 import net
+import time
 import JoinCode, codeParseIpv6, codeFormatIpv6, codeFormatHostPort, codeEncode, codeDecode from core.code
 import net6Supported, net6ListenTcp, net6LocalPort, net6ConnectTimeout, net6PeerHost from transport.net6
 import GroupHub from session.hub
@@ -71,7 +72,12 @@ test "ipv6 dual-stack listener accepts both ipv6 and ipv4 peers and boots ipv6 h
 
     c6 = net6ConnectTimeout("::1", lport, 1500)
     assert(c6 >= 0)
-    a6 = net.acceptNb(lfd)
+    a6 = -1
+    for _ in range(20) {
+        a6 = net.acceptNb(lfd)
+        if a6 >= 0 { break }
+        time.sleepMs(5)
+    }
     assert(a6 >= 0)
     assert_eq(net6PeerHost(a6), "::1")
     net.closeFd(c6)
@@ -79,7 +85,12 @@ test "ipv6 dual-stack listener accepts both ipv6 and ipv4 peers and boots ipv6 h
 
     c4 = net.connectTimeout("127.0.0.1", lport, 1500)
     assert(c4 >= 0)
-    a4 = net.acceptNb(lfd)
+    a4 = -1
+    for _ in range(20) {
+        a4 = net.acceptNb(lfd)
+        if a4 >= 0 { break }
+        time.sleepMs(5)
+    }
     assert(a4 >= 0)
     assert_eq(net6PeerHost(a4), "127.0.0.1")
     net.closeFd(c4)

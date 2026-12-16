@@ -69,6 +69,9 @@ func ipcSupported() -> bool {
 func ipcSocketDir() -> str {
     ov = os.env("UPCOM_IPC_DIR").trim()
     if ov != "" {
+        if len(ov) > 70 && !os.platform().toLower().contains("win") {
+            ov = "/tmp/upcom-d-" + crypto.sha256("upcom-ipc-dir|" + ov).slice(0, 12)
+        }
         file.mkdirAll(ov)
         return ov
     }

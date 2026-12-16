@@ -123,6 +123,14 @@ test "local session and inbox JSONL persistence roundtrip" {
     assertEq(loaded.port, 41000)
     assertEq(loaded.webPort, 41001)
 
+    # Persisted code & passphrase resolution (never leaks passphrase to unrelated room code)
+    assertEq(storeResolveCode(""), "ABCD-EFGH")
+    assertEq(storeResolveCode("WXYZ-1234"), "WXYZ-1234")
+    assertEq(storeResolvePassphrase("", ""), "secret")
+    assertEq(storeResolvePassphrase("ABCD-EFGH", ""), "secret")
+    assertEq(storeResolvePassphrase("WXYZ-1234", ""), "")
+    assertEq(storeResolvePassphrase("WXYZ-1234", "override"), "override")
+
     m1 = protoMakeMsg("alice", "studio", "first", 100)
     m2 = protoMakeClip("bob", "all", "second", 200)
     storeAppendInbox(m1)

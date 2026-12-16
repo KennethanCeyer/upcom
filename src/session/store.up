@@ -116,6 +116,31 @@ func storeClearSession() -> nil {
     if file.exists(fp) { file.writeAll(fp, "") }
 }
 
+## Resolves an explicit join code or falls back to the persisted active session code.
+## @param explicitCode Optional code supplied via CLI or tool argument.
+## @returns Resolved join code string, or empty if unavailable.
+func storeResolveCode(explicitCode: str) -> str {
+    trimmed = explicitCode.trim()
+    if trimmed != "" { return trimmed }
+    rec = storeLoadSession()
+    return rec.code
+}
+
+## Resolves an explicit passphrase or falls back to the persisted session passphrase when targeting the same active session.
+## @param explicitCode Optional explicit join code supplied by caller (empty means active session).
+## @param explicitPass Optional explicit passphrase supplied by caller.
+## @returns Resolved passphrase string (never leaks cached passphrase to an unrelated join code).
+func storeResolvePassphrase(explicitCode: str, explicitPass: str) -> str {
+    if explicitPass != "" { return explicitPass }
+    rec = storeLoadSession()
+    if rec.passphrase == "" { return "" }
+    trimmedCode = explicitCode.trim()
+    if trimmedCode == "" || trimmedCode == rec.code {
+        return rec.passphrase
+    }
+    return ""
+}
+
 ## Appends a received WireEnvelope as one JSON line in `~/.upcom/inbox.jsonl`.
 ## @param env Received envelope to record.
 func storeAppendInbox(env: WireEnvelope) -> nil {

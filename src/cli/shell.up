@@ -603,6 +603,7 @@ func shellFlushHostInbox(hub: GroupHub, ed: ShellPrompt) -> nil {
         }
     }
     hub.hostInbox.clear()
+    io.flush()
 }
 
 ## Prints any buffered client inbox items and clears them.
@@ -621,6 +622,7 @@ func shellFlushClientInbox(client: GroupClient, ed: ShellPrompt) -> nil {
         }
     }
     client.inbox.clear()
+    io.flush()
 }
 
 ## Runs the interactive chat shell attached to a live GroupHub.

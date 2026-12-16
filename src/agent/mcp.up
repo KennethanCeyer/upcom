@@ -13,7 +13,7 @@ import GroupClient from session.client
 import filePrepareEnvelopes from transfer.files
 import clipRead, clipWrite from platform.clipboard
 import fwRunDoctor, fwFallbackSteps from platform.firewall
-import storeReadInbox, storeClearInbox, storeLoadSession from session.store
+import storeReadInbox, storeClearInbox, storeLoadSession, storeResolveCode, storeResolvePassphrase from session.store
 
 ## Stateful runtime held by the MCP server across JSON-RPC tool invocations.
 class McpSessionState {
@@ -222,18 +222,16 @@ func mcpDispatchTool(state: McpSessionState, name: str, args: Json) -> Json {
 
     if name == "upcom_join" {
         state.reset()
-        codeStr = ""
-        if args.has("code") { codeStr = args.get("code").asStr().trim() }
-        if codeStr == "" {
-            rec = storeLoadSession()
-            codeStr = rec.code
-        }
+        rawCode = ""
+        if args.has("code") { rawCode = args.get("code").asStr().trim() }
+        codeStr = storeResolveCode(rawCode)
         peerName = protoDefaultPeerName(os.hostname(), net.localIpv4())
         if args.has("name") && args.get("name").asStr().trim() != "" {
             peerName = args.get("name").asStr().trim()
         }
         passphrase = ""
         if args.has("passphrase") { passphrase = args.get("passphrase").asStr() }
+        passphrase = storeResolvePassphrase(rawCode, passphrase)
         toMs = 2500
         if args.has("timeoutMs") && args.get("timeoutMs").asInt() > 0 {
             toMs = args.get("timeoutMs").asInt()

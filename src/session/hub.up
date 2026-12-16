@@ -355,14 +355,47 @@ class GroupHub {
         return protoSealEnvelope(p.sess, env)
     }
 
+    ## Closes and removes dead peer descriptors from the roster without rebroadcasting.
+    func removeDeadFds(deadFds: List<int>) -> bool {
+        removed = false
+        for di in range(len(deadFds)) {
+            fd = deadFds[di]
+            if fd >= 0 {
+                if this.loopId != 0 { asyncio.loopDel(this.loopId, fd) }
+                net.closeFd(fd)
+            }
+            for i in range(len(this.peers)) {
+                if this.peers[i].fd == fd {
+                    gone = this.peers[i].name
+                    this.peers.remove(i)
+                    if this.peerStatus.has(gone) { this.peerStatus.delete(gone) }
+                    removed = true
+                    break
+                }
+            }
+        }
+        return removed
+    }
+
+    ## Removes dead peer descriptors that failed socket writes, broadcasting updated roster once.
+    func pruneDeadFds(deadFds: List<int>) -> nil {
+        if this.removeDeadFds(deadFds) {
+            this.broadcastPeers()
+        }
+    }
+
     ## Updates the host's structured presence snapshot and broadcasts it out-of-band without polluting chat inboxes.
     func setHostStatus(statusJson: str) -> nil {
         this.peerStatus[this.hostName] = statusJson
         env = protoMakePresence(this.hostName, statusJson, time.nowMs())
+        dead = List<int>()
         for i in range(len(this.peers)) {
             frame = this.encodeForPeer(this.peers[i], env)
-            net.writeAllFd(this.peers[i].fd, frame)
+            if net.writeAllFd(this.peers[i].fd, frame) != len(frame) {
+                dead.push(this.peers[i].fd)
+            }
         }
+        this.pruneDeadFds(dead)
     }
 
     ## Sends all currently cached peer presence snapshots to a newly connected peer.
@@ -386,9 +419,15 @@ class GroupHub {
         names = this.peerNames()
         this.webState.setPeers(names)
         env = protoMakePeers(this.hostName, names, time.nowMs())
+        dead = List<int>()
         for i in range(len(this.peers)) {
             frame = this.encodeForPeer(this.peers[i], env)
-            net.writeAllFd(this.peers[i].fd, frame)
+            if net.writeAllFd(this.peers[i].fd, frame) != len(frame) {
+                dead.push(this.peers[i].fd)
+            }
+        }
+        if this.removeDeadFds(dead) {
+            this.webState.setPeers(this.peerNames())
         }
     }
 
@@ -399,15 +438,19 @@ class GroupHub {
         env.fromPeer = this.hostName
         this.webState.recordMessage(env)
         sent = 0
+        dead = List<int>()
         for i in range(len(this.peers)) {
             p = this.peers[i]
             if env.toPeer == "all" || env.toPeer == p.name {
                 frame = this.encodeForPeer(p, env)
                 if net.writeAllFd(p.fd, frame) == len(frame) {
                     sent += 1
+                } else {
+                    dead.push(p.fd)
                 }
             }
         }
+        this.pruneDeadFds(dead)
         return sent
     }
 
@@ -597,14 +640,18 @@ class GroupHub {
         }
 
         # Relay to other connected TCP/IPC peers
+        dead = List<int>()
         for i in range(len(this.peers)) {
             p = this.peers[i]
             if p.name == senderName { continue }
             if env.toPeer == "all" || env.toPeer == p.name {
                 frame = this.encodeForPeer(p, env)
-                net.writeAllFd(p.fd, frame)
+                if net.writeAllFd(p.fd, frame) != len(frame) {
+                    dead.push(p.fd)
+                }
             }
         }
+        this.pruneDeadFds(dead)
     }
 
     ## Removes and closes a disconnected or misbehaving TCP peer by descriptor.
@@ -647,6 +694,7 @@ class GroupHub {
             net.closeFd(ch.fd)
             return
         }
+        net.setKeepAlive(ch.fd, true)
         net.setNonBlocking(ch.fd, true)
         hp = HubPeer(ch)
         this.peers.push(hp)
@@ -672,6 +720,7 @@ class GroupHub {
             net.closeFd(ch.fd)
             return
         }
+        net.setKeepAlive(ch.fd, true)
         net.setNonBlocking(ch.fd, true)
         hp = HubPeer(ch)
         this.peers.push(hp)
