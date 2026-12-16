@@ -224,7 +224,7 @@ export func HomePage({ navigate, theme }) {
                     </a>
                     <a href="/docs/mcp-agents" className="feature-item" onClick={(e) => go(e, "/docs/mcp-agents")}>
                         <i className="ri-cpu-line feature-icon" aria-hidden="true" />
-                        <h3 className="feature-title">All 10 MCP Agent Tools</h3>
+                        <h3 className="feature-title">All 11 MCP Agent Tools</h3>
                         <p className="feature-text">Register Claude Code, Gemini, Codex, Cursor, Copilot, and OpenCode in one command with epoll zero-CPU waiting.</p>
                     </a>
                     <a href="/docs/firewalls-tunnels" className="feature-item" onClick={(e) => go(e, "/docs/firewalls-tunnels")}>

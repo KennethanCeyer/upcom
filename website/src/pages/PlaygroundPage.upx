@@ -30,7 +30,7 @@ export func PlaygroundPage() {
     const [copiedCode, setCopiedCode] = useState(false)
 
     const ipValid = parseIpv4(ipInput) !== null
-    const anatomy = buildJoinCodeAnatomy(ipInput, portInput, secretHex, 0)
+    const anatomy = buildJoinCodeAnatomy(ipInput, portInput, secretHex, usePass ? 4 : 0)
     const trace = simulateHandshake(anatomy, usePass, passphrase, scenario)
 
     const passFlag = usePass && passphrase.trim() !== "" ? " --pass \"" + passphrase.trim() + "\"" : ""

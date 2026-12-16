@@ -50,12 +50,12 @@ export func getRouteMeta(route) {
         }
         return {
             title: "Documentation | upcom",
-            description: "Reference documentation for upcom: quick start, Crockford Base32 cryptography, binary file transfer, mobile web UI, 10 MCP agent tools, and firewalls."
+            description: "Reference documentation for upcom: quick start, Crockford Base32 cryptography, binary file transfer, mobile web UI, 11 MCP agent tools, and firewalls."
         }
     }
     return {
         title: "upcom | Direct E2EE P2P Messaging, Files & MCP Agent Bridge",
-        description: "Direct, end-to-end encrypted P2P messaging, SHA-256 verified binary file transfer, clipboard sync, mobile web bridge, and 10 reactive MCP agent tools over a single Crockford Base32 join code."
+        description: "Direct, end-to-end encrypted P2P messaging, SHA-256 verified binary file transfer, clipboard sync, mobile web bridge, and 11 reactive MCP agent tools over a single Crockford Base32 join code."
     }
 }
 

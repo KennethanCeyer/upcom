@@ -6,6 +6,7 @@
   "description": "Official upcom.uplang.dev website for upcom — zero-server E2EE P2P messaging, binary file transfer, clipboard sync, mobile web bridge, and MCP agent communication.",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "test": "node scripts/verify.mjs",
     "dev": "node scripts/build.mjs && node scripts/serve.mjs",
     "preview": "node scripts/serve.mjs"
   },
