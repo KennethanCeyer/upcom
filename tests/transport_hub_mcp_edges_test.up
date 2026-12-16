@@ -753,3 +753,82 @@ test "saved passphrase auto-resolution, join --listen, inbox --json, and dead pe
     file.remove(codeFile)
     file.remove(tmpBase)
 }
+
+func bgReconnectHub(stopPtr: int, readyPtr: int, codeFile: str) -> int {
+    hub = GroupHub("reconn-host", "127.0.0.1", "127.0.0.1", 0, "reconn-pass", false, 0)
+    if !hub.start() {
+        atomic.store(readyPtr, -1)
+        return -1
+    }
+    file.writeAll(codeFile, hub.joinCode)
+    atomic.store(readyPtr, 1)
+    # Force an early heartbeat path once peers connect
+    hub.lastHeartbeatMs = time.nowMs() - 20000
+    while atomic.load(stopPtr) == 0 {
+        hub.step(10)
+    }
+    # Verify pruneStalePeers on empty/remaining peers cleanly
+    _ = hub.pruneStalePeers()
+    cnt = len(hub.peers)
+    hub.stop()
+    return cnt
+}
+
+test "abrupt peer disconnect is evicted on reconnect so canonical peer name is reclaimed and host shutdown drops client" {
+    tmpBase = path.join(file.tempDir().replace("\\", "/"), "upcom_reconn_" + str(os.pid()))
+    file.mkdirAll(tmpBase)
+    prevHome = os.env("UPCOM_HOME")
+    os.setEnv("UPCOM_HOME", tmpBase)
+    out {
+        os.setEnv("UPCOM_HOME", prevHome)
+    }
+
+    stopP = atomic.new(0)
+    readyP = atomic.new(0)
+    codeFile = path.join(tmpBase, "reconn_code.txt")
+    fHub = up bgReconnectHub(stopP, readyP, codeFile)
+    for _ in range(100) {
+        if atomic.load(readyP) != 0 { break }
+        time.sleepMs(10)
+    }
+    assert_eq(atomic.load(readyP), 1)
+    code = file.readAll(codeFile)
+
+    # First peer joins as "mac-runner"
+    c1 = GroupClient()
+    assert(c1.connect(code, "mac-runner", "reconn-pass", 2000))
+    assert_eq(c1.channel.peerId, "mac-runner")
+    c1.waitReactive(30)
+
+    # Simulate abrupt crash (close raw fd without sending leave frame)
+    if c1.loopId != 0 {
+        asyncio.loopDel(c1.loopId, c1.channel.fd)
+        asyncio.loopClose(c1.loopId)
+        c1.loopId = 0
+    }
+    net.closeFd(c1.channel.fd)
+    c1.channel.fd = -1
+    c1.channel.ok = false
+    time.sleepMs(40)
+
+    # Reconnecting peer MUST reclaim exact canonical name "mac-runner" (not "mac-runner-2")
+    c2 = GroupClient()
+    assert(c2.connect(code, "mac-runner", "reconn-pass", 2000))
+    assert_eq(c2.channel.peerId, "mac-runner")
+
+    # Shut down hub: client must detect disconnect promptly via waitReactive
+    atomic.store(stopP, 1)
+    _ = down fHub
+    atomic.free(stopP)
+    atomic.free(readyP)
+
+    for _ in range(20) {
+        if !c2.isConnected() { break }
+        c2.waitReactive(50)
+    }
+    assert(!c2.isConnected())
+    c2.disconnect()
+
+    file.remove(codeFile)
+    file.remove(tmpBase)
+}

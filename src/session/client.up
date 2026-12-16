@@ -50,6 +50,7 @@ class GroupClient {
         this.passphrase = passphrase
         if !ch.ok { return false }
 
+        net.setKeepAlive(ch.fd, true)
         net.setNonBlocking(ch.fd, true)
         lp = asyncio.loopNew(16)
         if lp == 0 {
@@ -242,6 +243,8 @@ class GroupClient {
             n = asyncio.loopWait(this.loopId, rem)
             if n > 0 {
                 this.drainReadable()
+            } else if net.peerClosed(this.channel.fd) {
+                this.disconnect()
             }
             if len(this.inbox) > startInbox {
                 return len(this.inbox) - startInbox

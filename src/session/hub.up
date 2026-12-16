@@ -80,6 +80,7 @@ class GroupHub {
     paused: bool
     bannedPeers: Map<str, int>
     bannedIps: Map<str, int>
+    lastHeartbeatMs: int
 
     ## Constructs a GroupHub before binding sockets.
     ## @param hostName Display handle for the host peer.
@@ -123,6 +124,7 @@ class GroupHub {
         this.paused = false
         this.bannedPeers = Map<str, int>()
         this.bannedIps = Map<str, int>()
+        this.lastHeartbeatMs = time.nowMs()
     }
 
     ## Reconfigures this GroupHub in place before calling `start()`, preserving handle ownership.
@@ -158,11 +160,13 @@ class GroupHub {
         this.webState.peers.push(this.hostName)
         this.webState.webPeers.clear()
         this.webState.messages.clear()
+        this.lastHeartbeatMs = time.nowMs()
         this.webState.outboundQueue.clear()
         this.paused = false
         this.webState.paused = false
         this.bannedPeers = Map<str, int>()
         this.bannedIps = Map<str, int>()
+        this.lastHeartbeatMs = time.nowMs()
         this.webState.bannedPeers = Map<str, int>()
     }
 
@@ -344,6 +348,13 @@ class GroupHub {
             }
             if !found { names.push(wp) }
         }
+        if len(this.peers) > 0 && time.nowMs() - this.lastHeartbeatMs >= 15000 {
+            this.lastHeartbeatMs = time.nowMs()
+            this.pruneStalePeers()
+            if len(this.peers) > 0 {
+                this.broadcastPeers()
+            }
+        }
         return names
     }
 
@@ -382,6 +393,23 @@ class GroupHub {
         if this.removeDeadFds(deadFds) {
             this.broadcastPeers()
         }
+    }
+
+    ## Probes connected peer sockets for EOF/closed state and evicts dead peers before accepting reconnects.
+    func pruneStalePeers() -> bool {
+        if len(this.peers) == 0 { return false }
+        dead = List<int>()
+        for i in range(len(this.peers)) {
+            if net.peerClosed(this.peers[i].fd) {
+                dead.push(this.peers[i].fd)
+            }
+        }
+        if len(dead) == 0 { return false }
+        if this.removeDeadFds(dead) {
+            this.webState.setPeers(this.peerNames())
+            return true
+        }
+        return false
     }
 
     ## Updates the host's structured presence snapshot and broadcasts it out-of-band without polluting chat inboxes.
@@ -686,6 +714,7 @@ class GroupHub {
             net.closeFd(cfd)
             return
         }
+        this.pruneStalePeers()
         ch = peerAcceptAuth(cfd, this.roomKey, this.hostName, this.peerNames(), this.limiter, 2000)
         if !ch.ok {
             return
@@ -712,6 +741,7 @@ class GroupHub {
             net.closeFd(cfd)
             return
         }
+        this.pruneStalePeers()
         ch = peerAcceptIpcAuth(cfd, this.roomKey, this.hostName, this.peerNames(), this.limiter, 2000)
         if !ch.ok {
             return
@@ -853,6 +883,13 @@ class GroupHub {
                 this.handleIpcAccept()
             } else if tag >= 100 {
                 this.handlePeerReadable(tag - 100)
+            }
+        }
+        if len(this.peers) > 0 && time.nowMs() - this.lastHeartbeatMs >= 15000 {
+            this.lastHeartbeatMs = time.nowMs()
+            this.pruneStalePeers()
+            if len(this.peers) > 0 {
+                this.broadcastPeers()
             }
         }
         return n
