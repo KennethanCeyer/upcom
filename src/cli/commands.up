@@ -19,6 +19,7 @@ import plugAttach, plugDetach from agent.plug
 import mcpServeStdio from agent.mcp
 import uiHeader, uiOk, uiWarn, uiErr, uiInfo, uiKv, uiChatLine from cli.ui
 import shellRunHost, shellRunClient from cli.shell
+import updCmdUpgrade, updMaybeNotify from core.updater
 
 ## Prints concise, usage-first help text for the `upcom` CLI.
 func cmdPrintHelp() -> nil {
@@ -38,6 +39,7 @@ Usage:
   upcom plug [agent|all]
   upcom unplug [agent|all]
   upcom mcp
+  upcom upgrade [--check] [-v ver] [--from-source] [--dry-run] [--json]
   upcom version""")
 }
 
@@ -744,20 +746,25 @@ func cmdDispatch(rawArgs: List<str>) -> int {
         cmdPrintHelp()
         return 0
     }
-    if cmd == "host" { return cmdHost(rest) }
-    if cmd == "join" { return cmdJoin(rest) }
-    if cmd == "send" { return cmdSend(rest) }
-    if cmd == "file" { return cmdFile(rest) }
-    if cmd == "clip" { return cmdClip(rest) }
-    if cmd == "peers" { return cmdPeers(rest) }
-    if cmd == "inbox" { return cmdInbox(rest) }
-    if cmd == "code" { return cmdCode(rest) }
-    if cmd == "2fa" { return cmdTwoFactor(rest) }
-    if cmd == "doctor" { return cmdDoctor(rest) }
-    if cmd == "plug" { return cmdPlug(false, rest) }
-    if cmd == "unplug" { return cmdPlug(true, rest) }
+    if cmd == "upgrade" || cmd == "update" { return updCmdUpgrade(rest) }
     if cmd == "mcp" { return mcpServeStdio() }
-
-    print(uiErr("unknown command: " + cmd))
-    return 1
+    rc = 1
+    if cmd == "host" { rc = cmdHost(rest) }
+    else if cmd == "join" { rc = cmdJoin(rest) }
+    else if cmd == "send" { rc = cmdSend(rest) }
+    else if cmd == "file" { rc = cmdFile(rest) }
+    else if cmd == "clip" { rc = cmdClip(rest) }
+    else if cmd == "peers" { rc = cmdPeers(rest) }
+    else if cmd == "inbox" { rc = cmdInbox(rest) }
+    else if cmd == "code" { rc = cmdCode(rest) }
+    else if cmd == "2fa" { rc = cmdTwoFactor(rest) }
+    else if cmd == "doctor" { rc = cmdDoctor(rest) }
+    else if cmd == "plug" { rc = cmdPlug(false, rest) }
+    else if cmd == "unplug" { rc = cmdPlug(true, rest) }
+    else {
+        print(uiErr("unknown command: " + cmd))
+        return 1
+    }
+    _ = updMaybeNotify(args)
+    return rc
 }
