@@ -1,7 +1,9 @@
 <p align="center">
-  <img src="./docs/assets/logo_dark.svg#gh-dark-mode-only" width="520" alt="upcom logo" />
-  <img src="./docs/assets/logo_light.svg#gh-light-mode-only" width="520" alt="upcom logo" />
+  <img src="./docs/assets/logo_dark.svg#gh-dark-mode-only" width="72" alt="upcom icon" />
+  <img src="./docs/assets/logo_light.svg#gh-light-mode-only" width="72" alt="upcom icon" />
 </p>
+
+<h1 align="center">upcom</h1>
 
 <p align="center">
   Direct, end-to-end encrypted messaging, binary file transfer, clipboard sync, mobile web access, and MCP agent communication with no central server, built with <a href="https://github.com/KennethanCeyer/up">up</a>.
