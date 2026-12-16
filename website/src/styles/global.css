@@ -203,15 +203,11 @@ pre {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-sm);
-  background-color: var(--accent);
-  color: var(--accent-contrast);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: -0.04em;
+  width: 24px;
+  height: 24px;
+  background-color: transparent;
+  color: var(--text-primary);
+  flex-shrink: 0;
 }
 
 .brand-sub {
