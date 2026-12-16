@@ -150,17 +150,33 @@ Handles one JSON-RPC 2.0 request line and returns the JSON-RPC response string (
 func upcomMcpPosixPoll(fds: Ptr, nfds: int32, timeoutMs: int32) -> int32
 ```
 
+POSIX `poll(2)` binding used to check stdin readiness without blocking active peer I/O.
+
 ### `upcomMcpStdinReady`
 
 ```up
 func upcomMcpStdinReady(timeoutMs: int) -> bool
 ```
 
+Checks whether standard input has readable data or EOF within `timeoutMs` milliseconds.
+
+| Parameter | Description |
+| --- | --- |
+| `timeoutMs` | Poll timeout in milliseconds. |
+
+**Returns:** True when stdin is ready to read (or on platforms without POSIX `poll`).
+
 ### `upcomMcpPumpWhileWaitingStdin`
 
 ```up
 func upcomMcpPumpWhileWaitingStdin(state: McpSessionState)
 ```
+
+Pumps active host hub or client session events while waiting for the next JSON-RPC line on stdin.
+
+| Parameter | Description |
+| --- | --- |
+| `state` | Active MCP session state container. |
 
 ### `mcpServeStdio`
 

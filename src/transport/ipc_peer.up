@@ -7,21 +7,27 @@ import path
 import net
 import crypto
 
+## POSIX `socket(2)` binding for creating Unix Domain Sockets.
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "socket")
 func ipcCSocket(domain: int32, ty: int32, proto: int32) -> int32
 
+## POSIX `bind(2)` binding for attaching a Unix Domain Socket to a filesystem path.
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "bind")
 func ipcCBind(fd: int32, addr: Ptr, addrlen: int32) -> int32
 
+## POSIX `listen(2)` binding for accepting connections on a Unix Domain Socket.
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "listen")
 func ipcCListen(fd: int32, backlog: int32) -> int32
 
+## POSIX `connect(2)` binding for connecting to a peer Unix Domain Socket.
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "connect")
 func ipcCConnect(fd: int32, addr: Ptr, addrlen: int32) -> int32
 
+## POSIX `chmod(2)` binding for restricting Unix Domain Socket file permissions to `0600`.
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "chmod")
 func ipcCChmod(sockPath: str, mode: int32) -> int32
 
+## POSIX `unlink(2)` binding for removing stale Unix Domain Socket paths before bind or on close.
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "unlink")
 func ipcCUnlink(sockPath: str) -> int32
 

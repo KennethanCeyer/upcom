@@ -243,6 +243,7 @@ Default settings cover most everyday sessions. When you need custom hostnames, f
 | `--ip <ipv4>` | `host` | auto LAN IPv4 | Override the IPv4 address encoded inside the join code (VPN or WAN) |
 | `--bind <ipv4>` | `host` | `0.0.0.0` | Restrict which local network interface accepts connections |
 | `--pass <secret>` | `host`, `join`, `send`, `file`, `clip` | none | Mix an extra shared passphrase into the master room key |
+| `--2fa` / `--no-2fa` | `host` | auto (if configured) | Require or bypass optional Google Authenticator / KeePass TOTP 2FA on the Mobile Web Bridge |
 | `--code <CODE>` | `send`, `file`, `clip`, `peers` | saved session | Target a specific join code instead of `~/.upcom/session.json` |
 | `--timeout <ms>` | `join`, `doctor` | `2500` | Bound connection and handshake timeout in milliseconds |
 | `--no-color` | all | auto TTY | Disable ANSI color output (also respects `NO_COLOR=1`) |
@@ -343,6 +344,7 @@ Yes, in three ways: bind `--ip` to your Tailscale or WireGuard IPv4 address (zer
 | [Agent and MCP Guide](./docs/AGENTS.md) | Attaching Claude Code, Gemini, Codex, Cursor, Copilot, and OpenCode plus all ten MCP tools |
 | [Troubleshooting and Firewalls](./docs/TROUBLESHOOTING.md) | Fixes for Linux, macOS, Windows, WSL2, routers, clipboards, and mobile browsers |
 | [Protocol and Security Spec](./docs/PROTOCOL.md) | Join code bit layout, zero-banner knock, AEAD framing, anti-replay, and file verification |
+| [Optional 2FA & Recovery Guide](./docs/SECURITY_2FA.md) | Google Authenticator / KeePassXC TOTP setup, Mobile Web UI 2FA gate, single-use recovery codes, and break-glass recovery |
 | [API Reference](./docs/REFERENCE.md) | Generated module and function documentation from `up doc` |
 
 ## Quality Gates and Cross-Platform Builds

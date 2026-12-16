@@ -11,7 +11,8 @@ import net6LocalIpv6 from transport.net6
 import WireEnvelope, protoDefaultPeerName, protoEnvelopeToJson from core.protocol
 import GroupHub from session.hub
 import GroupClient from session.client
-import storeLoadSession, storeResolveCode, storeResolvePassphrase, storeReadInbox, storeClearInbox from session.store
+import storeLoadSession, storeResolveCode, storeResolvePassphrase, storeReadInbox, storeClearInbox, storeTotpFile from session.store
+import totpLoadFile, totpSaveFile, totpFormatSecret, totpBuildOtpAuthUri from core.totp
 import clipRead from platform.clipboard
 import fwRunDoctor, fwFallbackSteps from platform.firewall
 import plugAttach, plugDetach from agent.plug
@@ -24,7 +25,7 @@ func cmdPrintHelp() -> nil {
     print(uiHeader("upcom 0.1.0", "encrypted zero-server peer & agent communication"))
     print("""
 Usage:
-  upcom host [--name N] [--local] [--ipv6] [--port P] [--ip IP] [--pass S] [--web-port P] [--no-web] [--chat]
+  upcom host [--name N] [--local] [--ipv6] [--port P] [--ip IP] [--pass S] [--web-port P] [--no-web] [--2fa|--no-2fa] [--chat]
   upcom join [<code>] [--name N] [--pass S] [--timeout MS] [--listen]
   upcom send [peer] <message> [--code C] [--name N] [--pass S]
   upcom file [peer] <path> [--code C] [--name N] [--pass S]
@@ -32,6 +33,7 @@ Usage:
   upcom peers [--code C] [--pass S]
   upcom inbox [--json] [--clear]
   upcom code [<code>]
+  upcom 2fa <status|setup|confirm|verify|recover|regen|disable|reset>
   upcom doctor [<code>]
   upcom plug [agent|all]
   upcom unplug [agent|all]
@@ -53,6 +55,7 @@ func cmdHost(args: List<str>) -> int {
     localOnly = false
     preferIpv6 = false
     chatMode = false
+    twoFactorMode = "auto"
     onceMs = 0
 
     i = 0
@@ -67,6 +70,8 @@ func cmdHost(args: List<str>) -> int {
         else if a == "--local" || a == "--ipc" { localOnly = true; webOn = false }
         else if a == "--web" { webOn = true }
         else if a == "--no-web" { webOn = false }
+        else if a == "--2fa" { twoFactorMode = "on" }
+        else if a == "--no-2fa" { twoFactorMode = "off" }
         else if a == "--web-port" && i + 1 < len(args) { i += 1; webOn = true; webPort = args[i].toInt() }
         else if a == "--chat" { chatMode = true }
         else if a == "--serve-ms" && i + 1 < len(args) { i += 1; onceMs = args[i].toInt() }
@@ -86,6 +91,17 @@ func cmdHost(args: List<str>) -> int {
 
     hub = GroupHub(name, bindHost, advIp, port, passphrase, webOn, webPort)
     if localOnly { hub.setLocalOnly(true) }
+    totpPath = storeTotpFile()
+    totpCfg = totpLoadFile(totpPath)
+    if twoFactorMode == "on" {
+        if !totpCfg.enabled {
+            print(uiErr("2FA is not configured yet. Run `upcom 2fa setup` first."))
+            return 1
+        }
+        hub.setTwoFactor(true, totpPath)
+    } else if twoFactorMode == "auto" && totpCfg.enabled {
+        hub.setTwoFactor(true, totpPath)
+    }
     if !hub.start() {
         print(uiErr("failed to bind " + codeFormatHostPort(bindHost, port)))
         return 1
@@ -102,6 +118,9 @@ func cmdHost(args: List<str>) -> int {
     print(uiKv("join", "upcom join " + hub.joinCode))
     if hub.webEnabled {
         print(uiKv("mobile web", "http://" + codeFormatHostPort(hub.advertisedHost, hub.webPort) + "/#code=" + hub.joinCode))
+        if hub.webState.twoFactorRequired {
+            print(uiKv("2fa", "enabled (Google Authenticator / KeePass TOTP required)"))
+        }
     }
     io.flush()
 
@@ -518,6 +537,184 @@ func cmdPlug(detach: bool, args: List<str>) -> int {
     return 0
 }
 
+## Runs `upcom 2fa <status|setup|confirm|verify|recover|regen|disable|reset>` to manage optional Google Authenticator / KeePass TOTP and recovery codes.
+## @param args CLI arguments starting after `2fa`.
+## @returns Process exit code.
+func cmdTwoFactor(args: List<str>) -> int {
+    fp = storeTotpFile()
+    st = totpLoadFile(fp)
+    nowMs = time.nowMs()
+    sub = "status"
+    if len(args) >= 1 { sub = args[0] }
+
+    if sub == "status" {
+        print(uiHeader("upcom 2fa", "optional TOTP (Google Authenticator / KeePass)"))
+        enStr = "off (optional)"
+        if st.enabled { enStr = "enabled" }
+        print(uiKv("status", enStr))
+        if st.enabled {
+            print(uiKv("label", st.label))
+            print(uiKv("account", st.issuer + ":" + st.account))
+            print(uiKv("recovery", str(st.remainingCodes()) + "/" + str(len(st.recoveryCodes)) + " codes left"))
+        }
+        remLock = st.lockoutRemainingSec(nowMs)
+        if remLock > 0 { print(uiWarn("locked for " + str(remLock) + "s")) }
+        return 0
+    }
+
+    if sub == "setup" {
+        issuer = "upcom"
+        account = protoDefaultPeerName(os.hostname(), net.localIpv4())
+        label = "Google Authenticator / KeePass"
+        curCode = ""
+        i = 1
+        while i < len(args) {
+            if args[i] == "--issuer" && i + 1 < len(args) { i += 1; issuer = args[i] }
+            else if args[i] == "--account" && i + 1 < len(args) { i += 1; account = args[i] }
+            else if args[i] == "--label" && i + 1 < len(args) { i += 1; label = args[i] }
+            else if args[i] == "--current" && i + 1 < len(args) { i += 1; curCode = args[i] }
+            i += 1
+        }
+        if st.enabled {
+            if curCode == "" {
+                print(uiErr("2FA is already enabled; pass --current <totp|recovery> to rotate"))
+                return 1
+            }
+            vr = st.verify(curCode, nowMs, true)
+            if !vr.ok {
+                totpSaveFile(fp, st)
+                print(uiErr(vr.err))
+                return 1
+            }
+        }
+        uri = st.beginSetup(issuer, account, label, nowMs)
+        totpSaveFile(fp, st)
+        print(uiHeader("upcom 2fa setup", "add to Google Authenticator or KeePassXC"))
+        print(uiKv("secret", totpFormatSecret(st.pendingSecret)))
+        print(uiKv("otpauth", uri))
+        print(uiInfo("next: run `upcom 2fa confirm <6-digit-code>` within 10 minutes"))
+        return 0
+    }
+
+    if sub == "confirm" {
+        if len(args) < 2 {
+            print(uiErr("usage: upcom 2fa confirm <6-digit-code>"))
+            return 1
+        }
+        codes = st.confirmSetup(args[1], nowMs)
+        totpSaveFile(fp, st)
+        if len(codes) == 0 {
+            print(uiErr("invalid or expired verification code"))
+            return 1
+        }
+        print(uiOk("2FA enabled (" + st.label + ")"))
+        print(uiWarn("save these 10 single-use recovery codes in KeePass or offline (shown once only):"))
+        for ci in range(len(codes)) {
+            print("  " + codes[ci])
+        }
+        return 0
+    }
+
+    if sub == "verify" {
+        if len(args) < 2 {
+            print(uiErr("usage: upcom 2fa verify <6-digit-code|recovery-code>"))
+            return 1
+        }
+        vr = st.verify(args[1], nowMs, true)
+        totpSaveFile(fp, st)
+        if !vr.ok {
+            print(uiErr(vr.err))
+            return 1
+        }
+        print(uiOk("2FA verified via " + vr.method + " (" + str(vr.remainingRecoveryCodes) + " recovery codes left)"))
+        return 0
+    }
+
+    if sub == "recover" {
+        if len(args) < 2 {
+            print(uiErr("usage: upcom 2fa recover <recovery-code> [--disable]"))
+            return 1
+        }
+        doDisable = false
+        for i in range(2, len(args)) {
+            if args[i] == "--disable" { doDisable = true }
+        }
+        if doDisable {
+            vr = st.recoverAndDisable(args[1], nowMs)
+            totpSaveFile(fp, st)
+            if !vr.ok {
+                print(uiErr(vr.err))
+                return 1
+            }
+            print(uiOk("recovery code accepted; 2FA disabled safely. Run `upcom 2fa setup` to re-enroll."))
+            return 0
+        }
+        vr = st.verify(args[1], nowMs, true)
+        totpSaveFile(fp, st)
+        if !vr.ok {
+            print(uiErr(vr.err))
+            return 1
+        }
+        print(uiOk("recovery code accepted (" + str(vr.remainingRecoveryCodes) + " codes left)"))
+        return 0
+    }
+
+    if sub == "regen" {
+        if len(args) < 2 {
+            print(uiErr("usage: upcom 2fa regen <6-digit-totp>"))
+            return 1
+        }
+        codes = st.regenerateRecoveryCodes(args[1], nowMs)
+        totpSaveFile(fp, st)
+        if len(codes) == 0 {
+            print(uiErr("valid 6-digit TOTP code required to regenerate recovery codes"))
+            return 1
+        }
+        print(uiOk("10 new single-use recovery codes generated (old codes invalidated):"))
+        for ci in range(len(codes)) {
+            print("  " + codes[ci])
+        }
+        return 0
+    }
+
+    if sub == "disable" {
+        if len(args) < 2 {
+            print(uiErr("usage: upcom 2fa disable <6-digit-totp|recovery-code>"))
+            return 1
+        }
+        vr = st.disableWithCode(args[1], nowMs)
+        totpSaveFile(fp, st)
+        if !vr.ok {
+            print(uiErr(vr.err))
+            return 1
+        }
+        print(uiOk("2FA disabled"))
+        return 0
+    }
+
+    if sub == "reset" {
+        hasBg = false
+        confirmed = false
+        i = 1
+        while i < len(args) {
+            if args[i] == "--break-glass" { hasBg = true }
+            else if args[i] == "--confirm" && i + 1 < len(args) && args[i + 1] == "RESET_2FA" { i += 1; confirmed = true }
+            i += 1
+        }
+        if !hasBg || !confirmed {
+            print(uiErr("refused: local break-glass reset requires `--break-glass --confirm RESET_2FA`"))
+            return 1
+        }
+        st.disableUnchecked()
+        totpSaveFile(fp, st)
+        print(uiWarn("2FA disabled via local break-glass reset. Run `upcom 2fa setup` to re-enroll."))
+        return 0
+    }
+
+    print(uiErr("unknown 2fa subcommand: " + sub))
+    return 1
+}
+
 ## Dispatches top-level `upcom` CLI arguments (excluding argv[0]).
 ## @param rawArgs Subcommand and flags.
 ## @returns Process exit code.
@@ -555,6 +752,7 @@ func cmdDispatch(rawArgs: List<str>) -> int {
     if cmd == "peers" { return cmdPeers(rest) }
     if cmd == "inbox" { return cmdInbox(rest) }
     if cmd == "code" { return cmdCode(rest) }
+    if cmd == "2fa" { return cmdTwoFactor(rest) }
     if cmd == "doctor" { return cmdDoctor(rest) }
     if cmd == "plug" { return cmdPlug(false, rest) }
     if cmd == "unplug" { return cmdPlug(true, rest) }

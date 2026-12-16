@@ -10,6 +10,7 @@ import HttpResponse from uplift.protocol.http_codec
 import Router from uplift.routing.router
 import JoinCode, codeDecode from core.code
 import e2eeDeriveRoomKey, e2eeWebSessionToken, e2eeVerifyWebToken from core.crypto_e2ee
+import totpLoadFile, totpSaveFile from core.totp
 import WireEnvelope, protoSanitizePeerName, protoUniquePeerName, protoEnvelopeToJson, protoMakeMsg, protoMakeClip from core.protocol
 import fileSanitizeName from transfer.files
 import webIndexHtml from web.ui_html
@@ -26,6 +27,8 @@ class WebBridgeState {
     outboundQueue: List<str>
     bannedPeers: Map<str, int>
     paused: bool
+    twoFactorRequired: bool
+    totpFilePath: str
 
     ## Initializes a WebBridgeState bound to `roomKey` and `hostPeer`.
     ## @param roomKey Master room key derived from the host join code.
@@ -44,6 +47,8 @@ class WebBridgeState {
         this.outboundQueue = List<str>()
         this.bannedPeers = Map<str, int>()
         this.paused = false
+        this.twoFactorRequired = false
+        this.totpFilePath = ""
     }
 
     ## Removes a web peer handle from `webPeers` and `peers` when kicked or banned.
@@ -101,6 +106,7 @@ func webBuildRouter() -> Router {
     r.post("/api/clip", 5)
     r.post("/api/file", 6)
     r.get("/api/download/:name", 7)
+    r.get("/api/2fa/status", 8)
     return r
 }
 
@@ -136,6 +142,12 @@ func webHandleRequest(req: HttpRequest, router: Router, state: WebBridgeState) -
         return HttpResponse().status(200).setKeepAlive(req.keepAlive).header("X-Frame-Options", "DENY").header("Referrer-Policy", "no-referrer").html(webIndexHtml())
     }
 
+    if hid == 8 {
+        so = json.object()
+        so.setBool("twoFactorRequired", state.twoFactorRequired)
+        return HttpResponse().status(200).setKeepAlive(req.keepAlive).json(so.stringify())
+    }
+
     if hid == 2 {
         doc = json.parse(req.body)
         if !doc.isValid() || !doc.has("code") {
@@ -152,6 +164,26 @@ func webHandleRequest(req: HttpRequest, router: Router, state: WebBridgeState) -
         }
         if state.paused {
             return HttpResponse().status(403).setKeepAlive(false).json("{\"error\":\"room paused\"}")
+        }
+        if state.twoFactorRequired && state.totpFilePath != "" {
+            totpInput = ""
+            if doc.has("totp") { totpInput = doc.get("totp").asStr().trim() }
+            if totpInput == "" {
+                return HttpResponse().status(401).setKeepAlive(false).json("{\"error\":\"2fa_required\",\"twoFactorRequired\":true}")
+            }
+            st2fa = totpLoadFile(state.totpFilePath)
+            vr = st2fa.verify(totpInput, time.nowMs(), true)
+            totpSaveFile(state.totpFilePath, st2fa)
+            if !vr.ok {
+                eo = json.object()
+                eo.setStr("error", vr.err)
+                eo.setBool("twoFactorRequired", true)
+                if vr.locked {
+                    eo.setInt("retryAfterSec", vr.retryAfterSec)
+                    return HttpResponse().status(429).setKeepAlive(false).json(eo.stringify())
+                }
+                return HttpResponse().status(401).setKeepAlive(false).json(eo.stringify())
+            }
         }
         reqName = "mobile"
         if doc.has("name") && doc.get("name").asStr().trim() != "" {

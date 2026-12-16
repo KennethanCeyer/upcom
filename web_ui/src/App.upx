@@ -11,6 +11,8 @@ export func App() {
     const [theme, setTheme] = useState(() => detectInitialTheme())
     const [code, setCode] = useState(() => readHashCode())
     const [name, setName] = useState("")
+    const [totp, setTotp] = useState("")
+    const [twoFactorRequired, setTwoFactorRequired] = useState(false)
     const [authErr, setAuthErr] = useState("")
     const [peer, setPeer] = useState("")
     const [token, setToken] = useState("")
@@ -33,6 +35,15 @@ export func App() {
     useEffect(() => {
         applyDocumentTheme(theme)
     }, [theme])
+
+    useEffect(() => {
+        fetch("/api/2fa/status")
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => {
+                if d && d.twoFactorRequired { setTwoFactorRequired(true) }
+            })
+            .catch(() => {})
+    }, [])
 
     const pollState = async (curPeer, curToken) => {
         const p = curPeer || sessionRef.current.peer
@@ -80,21 +91,25 @@ export func App() {
             return
         }
         try {
+            const payload = { code: c, name: n }
+            if totp.trim() { payload.totp = totp.trim() }
             const r = await fetch("/api/auth", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ code: c, name: n })
+                body: JSON.stringify(payload)
             })
             if !r.ok {
                 let errMsg = "Invalid code"
                 try {
                     const ed = await r.json()
-                    if ed && ed.error { errMsg = ed.error }
+                    if ed && ed.twoFactorRequired { setTwoFactorRequired(true) }
+                    if ed && ed.error { errMsg = ed.error === "2fa_required" ? "Enter your 6-digit 2FA or recovery code" : ed.error }
                 } catch (e) {}
                 setAuthErr(errMsg)
                 return
             }
             const data = await r.json()
+            setTotp("")
             sessionRef.current = { peer: data.peer, token: data.token }
             setPeer(data.peer)
             setToken(data.token)
@@ -199,9 +214,12 @@ export func App() {
                     <AuthView
                         code={code}
                         name={name}
+                        totp={totp}
+                        twoFactorRequired={twoFactorRequired}
                         error={authErr}
                         onCodeChange={setCode}
                         onNameChange={setName}
+                        onTotpChange={setTotp}
                         onConnect={connect}
                     />
                 ) : (

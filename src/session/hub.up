@@ -179,6 +179,14 @@ class GroupHub {
         }
     }
 
+    ## Enables or disables optional TOTP two-factor verification on the Mobile Web Bridge.
+    ## @param enabled True to require a valid TOTP or single-use recovery code on `/api/auth`.
+    ## @param totpPath Path to `totp.json` (e.g. `~/.upcom/totp.json`).
+    func setTwoFactor(enabled: bool, totpPath: str) -> nil {
+        this.webState.twoFactorRequired = enabled
+        this.webState.totpFilePath = totpPath
+    }
+
     ## Binds local Unix Domain Socket IPC (plus TCP, UDP, and optional uplift Web Bridge unless `localOnly` is set) and registers them on the `asyncio` event loop.
     ## @returns True on successful startup.
     func start() -> bool {

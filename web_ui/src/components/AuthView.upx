@@ -1,6 +1,6 @@
-/* Join code authentication screen auto-populated from the URL #code= fragment. */
+/* Join code authentication screen auto-populated from the URL #code= fragment, with optional 2FA TOTP / recovery code field. */
 
-export func AuthView({ code, name, error, onCodeChange, onNameChange, onConnect }) {
+export func AuthView({ code, name, totp, twoFactorRequired, error, onCodeChange, onNameChange, onTotpChange, onConnect }) {
     const onKeyDown = (e) => {
         if e.key === "Enter" {
             e.preventDefault()
@@ -37,6 +37,21 @@ export func AuthView({ code, name, error, onCodeChange, onNameChange, onConnect 
                     onKeyDown={onKeyDown}
                 />
             </div>
+            {twoFactorRequired ? (
+                <div className="field">
+                    <label className="field-label" htmlFor="totpInput">2FA / Recovery code (Google Authenticator or KeePass)</label>
+                    <input
+                        id="totpInput"
+                        className="text-input mono"
+                        type="text"
+                        autoComplete="one-time-code"
+                        placeholder="123456 or XXXX-XXXX-XXXX-XXXX"
+                        value={totp}
+                        onInput={(e) => onTotpChange(e.target.value)}
+                        onKeyDown={onKeyDown}
+                    />
+                </div>
+            ) : null}
             <button id="joinBtn" className="primary-btn" type="button" onClick={onConnect}>
                 <i className="ri-lock-2-line"></i>
                 <span>Connect</span>

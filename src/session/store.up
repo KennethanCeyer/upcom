@@ -52,6 +52,13 @@ func storeInboxFile() -> str {
     return path.join(storeHomeDir(), "inbox.jsonl")
 }
 
+## Returns the path to the optional two-factor authentication config file (`~/.upcom/totp.json`).
+## @returns File path.
+func storeTotpFile() -> str {
+    storeEnsureDirs()
+    return path.join(storeHomeDir(), "totp.json")
+}
+
 ## Stored local session configuration persisted between CLI invocations and MCP tools.
 class SessionRecord {
     role: str

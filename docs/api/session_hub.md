@@ -84,6 +84,7 @@ Multi-peer encrypted group host driven by a single non-blocking `asyncio` event 
 | `paused` | `paused: bool` |
 | `bannedPeers` | `bannedPeers: Map<str,int>` |
 | `bannedIps` | `bannedIps: Map<str,int>` |
+| `lastHeartbeatMs` | `lastHeartbeatMs: int` |
 
 #### `init`
 
@@ -133,6 +134,19 @@ Switches the hub to zero-port local-only IPC mode (Unix Domain Socket only, no T
 | --- | --- |
 | `enabled` | True to disable network sockets and serve only same-machine IPC peers. |
 
+#### `setTwoFactor`
+
+```up
+func setTwoFactor(enabled: bool, totpPath: str)
+```
+
+Enables or disables optional TOTP two-factor verification on the Mobile Web Bridge.
+
+| Parameter | Description |
+| --- | --- |
+| `enabled` | True to require a valid TOTP or single-use recovery code on `/api/auth`. |
+| `totpPath` | Path to `totp.json` (e.g. `~/.upcom/totp.json`). |
+
 #### `start`
 
 ```up
@@ -160,6 +174,30 @@ func encodeForPeer(p: HubPeer, env: WireEnvelope) -> str
 ```
 
 Formats a wire frame using the zero-crypto fast path for local IPC peers and E2EE AEAD for TCP peers.
+
+#### `removeDeadFds`
+
+```up
+func removeDeadFds(deadFds: List<int>) -> bool
+```
+
+Closes and removes dead peer descriptors from the roster without rebroadcasting.
+
+#### `pruneDeadFds`
+
+```up
+func pruneDeadFds(deadFds: List<int>)
+```
+
+Removes dead peer descriptors that failed socket writes, broadcasting updated roster once.
+
+#### `pruneStalePeers`
+
+```up
+func pruneStalePeers() -> bool
+```
+
+Probes connected peer sockets for EOF/closed state and evicts dead peers before accepting reconnects.
 
 #### `setHostStatus`
 

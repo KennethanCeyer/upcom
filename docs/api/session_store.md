@@ -95,6 +95,16 @@ Returns the path to the JSONL inbox log file.
 
 **Returns:** File path.
 
+### `storeTotpFile`
+
+```up
+func storeTotpFile() -> str
+```
+
+Returns the path to the optional two-factor authentication config file (`~/.upcom/totp.json`).
+
+**Returns:** File path.
+
 ### `storeSaveSession`
 
 ```up
@@ -124,6 +134,35 @@ func storeClearSession()
 ```
 
 Clears the active session metadata file.
+
+### `storeResolveCode`
+
+```up
+func storeResolveCode(explicitCode: str) -> str
+```
+
+Resolves an explicit join code or falls back to the persisted active session code.
+
+| Parameter | Description |
+| --- | --- |
+| `explicitCode` | Optional code supplied via CLI or tool argument. |
+
+**Returns:** Resolved join code string, or empty if unavailable.
+
+### `storeResolvePassphrase`
+
+```up
+func storeResolvePassphrase(explicitCode: str, explicitPass: str) -> str
+```
+
+Resolves an explicit passphrase or falls back to the persisted session passphrase when targeting the same active session.
+
+| Parameter | Description |
+| --- | --- |
+| `explicitCode` | Optional explicit join code supplied by caller (empty means active session). |
+| `explicitPass` | Optional explicit passphrase supplied by caller. |
+
+**Returns:** Resolved passphrase string (never leaks cached passphrase to an unrelated join code).
 
 ### `storeAppendInbox`
 

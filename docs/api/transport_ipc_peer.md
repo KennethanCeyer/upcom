@@ -12,11 +12,15 @@ Near-zero-cost same-machine IPC transport using OS-native Unix Domain Sockets (`
 func ipcCSocket(domain: int32, ty: int32, proto: int32) -> int32
 ```
 
+POSIX `socket(2)` binding for creating Unix Domain Sockets.
+
 ### `ipcCBind`
 
 ```up
 func ipcCBind(fd: int32, addr: Ptr, addrlen: int32) -> int32
 ```
+
+POSIX `bind(2)` binding for attaching a Unix Domain Socket to a filesystem path.
 
 ### `ipcCListen`
 
@@ -24,11 +28,15 @@ func ipcCBind(fd: int32, addr: Ptr, addrlen: int32) -> int32
 func ipcCListen(fd: int32, backlog: int32) -> int32
 ```
 
+POSIX `listen(2)` binding for accepting connections on a Unix Domain Socket.
+
 ### `ipcCConnect`
 
 ```up
 func ipcCConnect(fd: int32, addr: Ptr, addrlen: int32) -> int32
 ```
+
+POSIX `connect(2)` binding for connecting to a peer Unix Domain Socket.
 
 ### `ipcCChmod`
 
@@ -36,11 +44,15 @@ func ipcCConnect(fd: int32, addr: Ptr, addrlen: int32) -> int32
 func ipcCChmod(sockPath: str, mode: int32) -> int32
 ```
 
+POSIX `chmod(2)` binding for restricting Unix Domain Socket file permissions to `0600`.
+
 ### `ipcCUnlink`
 
 ```up
 func ipcCUnlink(sockPath: str) -> int32
 ```
+
+POSIX `unlink(2)` binding for removing stale Unix Domain Socket paths before bind or on close.
 
 ### `ipcCSetsockopt`
 

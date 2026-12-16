@@ -34,7 +34,7 @@ Runs `upcom host` to bind TCP/UDP (and optional uplift Web UI) and serve the enc
 func cmdJoin(args: List<str>) -> int
 ```
 
-Runs `upcom join <code>` to connect to a hosted group and open the interactive chat shell.
+Runs `upcom join [<code>]` to connect to a hosted group (interactive shell by default, or headless `--listen` mode).
 
 | Parameter | Description |
 | --- | --- |
@@ -132,7 +132,7 @@ Runs `upcom doctor [<code>]` to inspect local network, clipboard, and optional r
 func cmdInbox(args: List<str>) -> int
 ```
 
-Runs `upcom inbox [--clear]` to display persisted incoming messages and received files.
+Runs `upcom inbox [--json] [--clear]` to display persisted incoming messages and received files.
 
 | Parameter | Description |
 | --- | --- |
@@ -166,6 +166,20 @@ Runs `upcom plug [agent|all]` or `upcom unplug [agent|all]` for one-line AI agen
 | --- | --- |
 | `detach` | True for `unplug`, false for `plug`. |
 | `args` | CLI arguments after `plug`/`unplug`. |
+
+**Returns:** Process exit code.
+
+### `cmdTwoFactor`
+
+```up
+func cmdTwoFactor(args: List<str>) -> int
+```
+
+Runs `upcom 2fa <status|setup|confirm|verify|recover|regen|disable|reset>` to manage optional Google Authenticator / KeePass TOTP and recovery codes.
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `2fa`. |
 
 **Returns:** Process exit code.
 

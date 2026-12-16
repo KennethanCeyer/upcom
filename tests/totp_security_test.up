@@ -1,0 +1,271 @@
+##! Comprehensive tests for upcom optional RFC 6238 TOTP (Google Authenticator / KeePass), salted recovery codes, anti-replay, exponential lockout, CLI `upcom 2fa`, and Mobile Web Bridge 2FA gating.
+
+import os
+import file
+import path
+import time
+import json
+import crypto
+import HttpRequest from uplift.protocol.http_parser
+import totpHexNibble, totpHexToBytes, totpBytesToHex, totpBase32Encode, totpBase32Decode, totpGenerateSecret, totpFormatSecret, totpComputeHotp, totpGenerateCodeAt, totpBuildOtpAuthUri, totpNormalizeRecoveryCode, totpGenerateRecoveryCodes, totpHashRecoveryCode, totpCleanSixDigits, TotpStore, totpLoadFile, totpSaveFile from core.totp
+import codeEncode from core.code
+import e2eeDeriveRoomKey from core.crypto_e2ee
+import WebBridgeState, webBuildRouter, webHandleRequest from web.server
+import cmdDispatch from cli.commands
+
+test "totp base32 rfc6238 test vectors and otpauth uri" {
+    # RFC 4648 Base32 & hex round-trip
+    rawHex = "3132333435363738393031323334353637383930"
+    rawBytes = totpHexToBytes(rawHex)
+    assertEq(len(rawBytes), 20)
+    assertEq(totpBytesToHex(rawBytes), rawHex)
+    assertEq(totpHexNibble(65), 10)
+    assertEq(totpHexNibble(33), -1)
+    assertEq(len(totpHexToBytes("abc")), 0)
+    assertEq(len(totpHexToBytes("zz")), 0)
+
+    b32 = totpBase32Encode(rawBytes)
+    assertEq(b32, "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ")
+    dec = totpBase32Decode("gezd-gnbv gy3t qojq gezd gnbv gy3t qojq====")
+    assertEq(totpBytesToHex(dec), rawHex)
+    assertEq(len(totpBase32Decode("   ")), 0)
+    assertEq(len(totpBase32Decode("INVALID!1")), 0)
+
+    # Official RFC 6238 SHA-1 test vectors (8 digits, 30s period)
+    assertEq(totpGenerateCodeAt(b32, 59000, 8, 30), "94287082")
+    assertEq(totpGenerateCodeAt(b32, 1111111109000, 8, 30), "07081804")
+    assertEq(totpGenerateCodeAt(b32, 1234567890000, 8, 30), "89005924")
+    assertEq(totpComputeHotp("!!!", 1, 6), "")
+
+    sec = totpGenerateSecret()
+    assertEq(len(sec), 32)
+    fmt = totpFormatSecret(sec)
+    assertTrue(fmt.contains(" "))
+
+    uri = totpBuildOtpAuthUri("upcom", "dev box", sec)
+    assertTrue(uri.startsWith("otpauth://totp/upcom:dev%20box?secret=" + sec))
+    assertTrue(uri.contains("&issuer=upcom&algorithm=SHA1&digits=6&period=30"))
+    uriDef = totpBuildOtpAuthUri("", "", sec)
+    assertTrue(uriDef.startsWith("otpauth://totp/upcom:operator?"))
+
+    codes = totpGenerateRecoveryCodes(10)
+    assertEq(len(codes), 10)
+    assertEq(len(totpNormalizeRecoveryCode(codes[0])), 16)
+    h1 = totpHashRecoveryCode(codes[0], "0123456789abcdef0123456789abcdef")
+    h2 = totpHashRecoveryCode(codes[0].toLower().replace("-", " "), "0123456789abcdef0123456789abcdef")
+    assertEq(h1, h2)
+    assertEq(totpCleanSixDigits("123 456"), "123456")
+    assertEq(totpCleanSixDigits("12a456"), "")
+    assertEq(totpCleanSixDigits("12345"), "")
+}
+
+test "totp store enrollment anti-replay recovery codes lockout and persistence" {
+    tmpDir = "/tmp/upcom_totp_test_" + str(time.nowMs()) + "_" + crypto.randomHex(4)
+    file.mkdirAll(tmpDir)
+    fp = path.join(tmpDir, "totp.json")
+
+    st = totpLoadFile(fp)
+    assertFalse(st.enabled)
+    now = 1700000010000
+
+    # Verify fails while disabled
+    disRes = st.verify("123456", now, true)
+    assertFalse(disRes.ok)
+
+    # Setup + expiry handling
+    _ = st.beginSetup("upcom", "mac", "KeePassXC", now)
+    assertEq(len(st.confirmSetup("123456", now + 700000)), 0)
+
+    # Fresh setup + wrong code then valid confirm
+    uri = st.beginSetup("", "", "", now)
+    assertTrue(uri.contains("otpauth://totp/"))
+    assertEq(len(st.confirmSetup("abc", now)), 0)
+    assertEq(len(st.confirmSetup("000000", now)), 0)
+
+    liveCode = totpGenerateCodeAt(st.pendingSecret, now, 6, 30)
+    codes = st.confirmSetup(liveCode, now)
+    assertEq(len(codes), 10)
+    assertTrue(st.enabled)
+    assertEq(st.remainingCodes(), 10)
+
+    # Save & reload from disk
+    totpSaveFile(fp, st)
+    st2 = totpLoadFile(fp)
+    assertTrue(st2.enabled)
+    assertEq(st2.remainingCodes(), 10)
+
+    # Anti-replay: reusing same 30s code fails
+    rep = st2.verify(liveCode, now, true)
+    assertFalse(rep.ok)
+    assertTrue(rep.replayed)
+
+    # Next 30s window succeeds
+    now += 30000
+    nextCode = totpGenerateCodeAt(st2.secret, now, 6, 30)
+    okRes = st2.verify(nextCode, now, true)
+    assertTrue(okRes.ok)
+    assertEq(okRes.method, "totp")
+
+    # Single-use recovery code works once, rejected on reuse
+    rc0 = codes[0]
+    recOk = st2.verify(rc0, now, true)
+    assertTrue(recOk.ok)
+    assertEq(recOk.method, "recovery")
+    assertEq(recOk.remainingRecoveryCodes, 9)
+    recAgain = st2.verify(rc0, now, true)
+    assertFalse(recAgain.ok)
+
+    # Regenerating recovery codes requires TOTP (not recovery code)
+    assertEq(len(st2.regenerateRecoveryCodes(codes[1], now)), 0)
+    now += 30000
+    newCodes = st2.regenerateRecoveryCodes(totpGenerateCodeAt(st2.secret, now, 6, 30), now)
+    assertEq(len(newCodes), 10)
+    assertEq(st2.remainingCodes(), 10)
+    # Old code invalidated
+    assertFalse(st2.verify(codes[1], now, true).ok)
+
+    # Brute-force exponential lockout after 5 failures
+    for _ in range(4) {
+        f = st2.verify("999999", now, true)
+        assertFalse(f.ok)
+    }
+    locked = st2.verify("999999", now, true)
+    assertFalse(locked.ok)
+    assertTrue(locked.locked)
+    assertTrue(locked.retryAfterSec >= 60)
+    stillLocked = st2.verify(newCodes[0], now + 5000, true)
+    assertTrue(stillLocked.locked)
+
+    # After lockout window expires, recoverAndDisable rejects 6-digit TOTP and accepts recovery code
+    now += 125000
+    badRec = st2.recoverAndDisable("123456", now)
+    assertFalse(badRec.ok)
+    recDis = st2.recoverAndDisable(newCodes[0], now)
+    assertTrue(recDis.ok)
+    assertFalse(st2.enabled)
+    assertEq(st2.remainingCodes(), 0)
+
+    # Re-enable and disableWithCode
+    _ = st2.beginSetup("upcom", "box", "Google Authenticator", now)
+    _ = st2.confirmSetup(totpGenerateCodeAt(st2.pendingSecret, now, 6, 30), now)
+    now += 30000
+    dRes = st2.disableWithCode(totpGenerateCodeAt(st2.secret, now, 6, 30), now)
+    assertTrue(dRes.ok)
+    assertFalse(st2.enabled)
+}
+
+test "upcom cli 2fa commands and web bridge 2fa enforcement" {
+    tmpHome = "/tmp/upcom_cli_2fa_" + str(time.nowMs()) + "_" + crypto.randomHex(4)
+    file.mkdirAll(tmpHome)
+    os.setEnv("UPCOM_HOME", tmpHome)
+
+    assertEq(cmdDispatch(["2fa", "status"]), 0)
+    assertEq(cmdDispatch(["2fa", "setup", "--account", "laptop", "--label", "KeePassXC"]), 0)
+    fp = path.join(tmpHome, "totp.json")
+    st = totpLoadFile(fp)
+    assertTrue(st.pendingSecret != "")
+
+    now = time.nowMs()
+    code0 = totpGenerateCodeAt(st.pendingSecret, now, 6, 30)
+    assertEq(cmdDispatch(["2fa", "confirm", code0]), 0)
+    stActive = totpLoadFile(fp)
+    assertTrue(stActive.enabled)
+    assertEq(stActive.remainingCodes(), 10)
+
+    # Web Bridge enforces 2FA on POST /api/auth when enabled
+    secHex = "0123456789abcdef0123"
+    joinCode = codeEncode("127.0.0.1", 41234, secHex, true, false, false)
+    roomKey = e2eeDeriveRoomKey(secHex, "")
+    state = WebBridgeState(roomKey, "", "host-a", path.join(tmpHome, "received"))
+    state.twoFactorRequired = true
+    state.totpFilePath = fp
+    router = webBuildRouter()
+
+    # GET /api/2fa/status reports twoFactorRequired = true
+    rStat = HttpRequest()
+    rStat.method = "GET"
+    rStat.path = "/api/2fa/status"
+    rStat.valid = true
+    rStat.complete = true
+    resStat = webHandleRequest(rStat, router, state)
+    assertEq(resStat.statusCode, 200)
+    assertTrue(resStat.body.contains("\"twoFactorRequired\":true"))
+
+    # Missing totp -> 401 2fa_required
+    rNo2fa = HttpRequest()
+    rNo2fa.method = "POST"
+    rNo2fa.path = "/api/auth"
+    rNo2fa.body = "{\"code\":\"" + joinCode + "\",\"name\":\"phone\"}"
+    rNo2fa.valid = true
+    rNo2fa.complete = true
+    resNo2fa = webHandleRequest(rNo2fa, router, state)
+    assertEq(resNo2fa.statusCode, 401)
+    assertTrue(resNo2fa.body.contains("2fa_required"))
+
+    # Invalid totp -> 401
+    rBad = HttpRequest()
+    rBad.method = "POST"
+    rBad.path = "/api/auth"
+    rBad.body = "{\"code\":\"" + joinCode + "\",\"name\":\"phone\",\"totp\":\"000000\"}"
+    rBad.valid = true
+    rBad.complete = true
+    resBad = webHandleRequest(rBad, router, state)
+    assertEq(resBad.statusCode, 401)
+
+    # Valid TOTP from next step (+1 window) -> 200 with session token!
+    nextStepCode = totpComputeHotp(stActive.secret, (time.nowMs() / 30000) + 1, 6)
+    rOk = HttpRequest()
+    rOk.method = "POST"
+    rOk.path = "/api/auth"
+    rOk.body = "{\"code\":\"" + joinCode + "\",\"name\":\"phone\",\"totp\":\"" + nextStepCode + "\"}"
+    rOk.valid = true
+    rOk.complete = true
+    resOk = webHandleRequest(rOk, router, state)
+    assertEq(resOk.statusCode, 200)
+    assertTrue(resOk.body.contains("\"token\""))
+
+    # CLI error paths & break-glass reset
+    assertEq(cmdDispatch(["2fa"]), 0)
+    assertEq(cmdDispatch(["2fa", "unknown-sub"]), 1)
+    assertEq(cmdDispatch(["2fa", "setup"]), 1)
+    assertEq(cmdDispatch(["2fa", "setup", "--current", "000000"]), 1)
+    assertEq(cmdDispatch(["2fa", "confirm"]), 1)
+    assertEq(cmdDispatch(["2fa", "confirm", "000000"]), 1)
+    assertEq(cmdDispatch(["2fa", "verify"]), 1)
+    assertEq(cmdDispatch(["2fa", "verify", "000000"]), 1)
+    assertEq(cmdDispatch(["2fa", "recover"]), 1)
+    assertEq(cmdDispatch(["2fa", "recover", "BAD-CODE"]), 1)
+    assertEq(cmdDispatch(["2fa", "recover", "BAD-CODE", "--disable"]), 1)
+    assertEq(cmdDispatch(["2fa", "regen"]), 1)
+    assertEq(cmdDispatch(["2fa", "regen", "000000"]), 1)
+    assertEq(cmdDispatch(["2fa", "disable"]), 1)
+    assertEq(cmdDispatch(["2fa", "disable", "000000"]), 1)
+    assertEq(cmdDispatch(["2fa", "reset"]), 1)
+    assertEq(cmdDispatch(["2fa", "reset", "--break-glass", "--confirm", "RESET_2FA"]), 0)
+    assertFalse(totpLoadFile(fp).enabled)
+    assertEq(cmdDispatch(["2fa", "status"]), 0)
+
+    # Full CLI happy path: setup -> confirm -> verify -> regen -> setup rotation -> recover -> disable
+    assertEq(cmdDispatch(["2fa", "setup", "--issuer", "upcom", "--account", "ops", "--label", "KeePassXC"]), 0)
+    stCli = totpLoadFile(fp)
+    nowCli = time.nowMs()
+    codeCli = totpGenerateCodeAt(stCli.pendingSecret, nowCli, 6, 30)
+    assertEq(cmdDispatch(["2fa", "confirm", codeCli]), 0)
+    stCli2 = totpLoadFile(fp)
+    assertTrue(stCli2.enabled)
+    stCli2.lastUsedStep = 0
+    totpSaveFile(fp, stCli2)
+    codeVerify = totpGenerateCodeAt(stCli2.secret, time.nowMs(), 6, 30)
+    assertEq(cmdDispatch(["2fa", "verify", codeVerify]), 0)
+    stCli3 = totpLoadFile(fp)
+    stCli3.lastUsedStep = 0
+    totpSaveFile(fp, stCli3)
+    codeRegen = totpGenerateCodeAt(stCli3.secret, time.nowMs(), 6, 30)
+    assertEq(cmdDispatch(["2fa", "regen", codeRegen]), 0)
+    stCli4 = totpLoadFile(fp)
+    stCli4.lastUsedStep = 0
+    totpSaveFile(fp, stCli4)
+    codeDis = totpGenerateCodeAt(stCli4.secret, time.nowMs(), 6, 30)
+    assertEq(cmdDispatch(["2fa", "disable", codeDis]), 0)
+    assertFalse(totpLoadFile(fp).enabled)
+}

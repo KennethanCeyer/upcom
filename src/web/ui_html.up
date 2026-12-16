@@ -830,14 +830,14 @@ function Topbar({ connected, peerCount, paused, theme, onPushClipboard, onToggle
   return _jsxs("header", {className: "topbar", children: [_jsxs("div", {className: "brand", children: [_jsx("i", {className: "ri-terminal-box-line"}), _jsx("span", {children: "upcom"}), (connected ? _jsx("span", {className: "count", children: peerCount}) : null), ((connected && paused) ? _jsx("span", {className: "paused-pill", children: "paused"}) : null)]}), _jsxs("div", {className: "actions", children: [(connected ? _jsx("button", {className: "icon-btn", type: "button", title: "Push clipboard", "aria-label": "Push clipboard", onClick: onPushClipboard, children: _jsx("i", {className: "ri-clipboard-line"})}) : null), _jsx("button", {className: "icon-btn", type: "button", title: "Toggle theme", "aria-label": "Toggle theme", onClick: onToggleTheme, children: _jsx("i", {className: ((theme === "dark") ? "ri-sun-line" : "ri-moon-line")})}), (connected ? _jsx("button", {className: "icon-btn", type: "button", title: "Leave", "aria-label": "Leave", onClick: onLeave, children: _jsx("i", {className: "ri-logout-box-r-line"})}) : null)]})]});
 }
 
-function AuthView({ code, name, error, onCodeChange, onNameChange, onConnect }) {
+function AuthView({ code, name, totp, twoFactorRequired, error, onCodeChange, onNameChange, onTotpChange, onConnect }) {
   const onKeyDown = (e) => {
     if ((e.key === "Enter")) {
       e.preventDefault();
       onConnect();
     }
   };
-  return _jsxs("section", {className: "auth-wrap", children: [_jsx("h1", {className: "auth-title", children: "Join group"}), _jsxs("div", {className: "field", children: [_jsx("label", {className: "field-label", htmlFor: "codeInput", children: "Join code"}), _jsx("input", {id: "codeInput", className: "text-input mono", type: "text", autoComplete: "off", autoCapitalize: "characters", placeholder: "XXXX-XXXX-XXXX", value: code, onInput: (e) => onCodeChange(e.target.value), onKeyDown: onKeyDown})]}), _jsxs("div", {className: "field", children: [_jsx("label", {className: "field-label", htmlFor: "nameInput", children: "Device name"}), _jsx("input", {id: "nameInput", className: "text-input", type: "text", autoComplete: "off", placeholder: "mobile", value: name, onInput: (e) => onNameChange(e.target.value), onKeyDown: onKeyDown})]}), _jsxs("button", {id: "joinBtn", className: "primary-btn", type: "button", onClick: onConnect, children: [_jsx("i", {className: "ri-lock-2-line"}), _jsx("span", {children: "Connect"})]}), _jsx("div", {className: "err-text", role: "alert", children: error})]});
+  return _jsxs("section", {className: "auth-wrap", children: [_jsx("h1", {className: "auth-title", children: "Join group"}), _jsxs("div", {className: "field", children: [_jsx("label", {className: "field-label", htmlFor: "codeInput", children: "Join code"}), _jsx("input", {id: "codeInput", className: "text-input mono", type: "text", autoComplete: "off", autoCapitalize: "characters", placeholder: "XXXX-XXXX-XXXX", value: code, onInput: (e) => onCodeChange(e.target.value), onKeyDown: onKeyDown})]}), _jsxs("div", {className: "field", children: [_jsx("label", {className: "field-label", htmlFor: "nameInput", children: "Device name"}), _jsx("input", {id: "nameInput", className: "text-input", type: "text", autoComplete: "off", placeholder: "mobile", value: name, onInput: (e) => onNameChange(e.target.value), onKeyDown: onKeyDown})]}), (twoFactorRequired ? _jsxs("div", {className: "field", children: [_jsx("label", {className: "field-label", htmlFor: "totpInput", children: "2FA / Recovery code (Google Authenticator or KeePass)"}), _jsx("input", {id: "totpInput", className: "text-input mono", type: "text", autoComplete: "one-time-code", placeholder: "123456 or XXXX-XXXX-XXXX-XXXX", value: totp, onInput: (e) => onTotpChange(e.target.value), onKeyDown: onKeyDown})]}) : null), _jsxs("button", {id: "joinBtn", className: "primary-btn", type: "button", onClick: onConnect, children: [_jsx("i", {className: "ri-lock-2-line"}), _jsx("span", {children: "Connect"})]}), _jsx("div", {className: "err-text", role: "alert", children: error})]});
 }
 
 function PeerBar({ peers, target, onSelect }) {
@@ -971,6 +971,8 @@ function App() {
   const [theme, setTheme] = useState(() => detectInitialTheme());
   const [code, setCode] = useState(() => readHashCode());
   const [name, setName] = useState("");
+  const [totp, setTotp] = useState("");
+  const [twoFactorRequired, setTwoFactorRequired] = useState(false);
   const [authErr, setAuthErr] = useState("");
   const [peer, setPeer] = useState("");
   const [token, setToken] = useState("");
@@ -992,6 +994,14 @@ function App() {
   useEffect(() => {
     applyDocumentTheme(theme);
   }, [theme]);
+  useEffect(() => {
+    fetch("/api/2fa/status").then((r) => (r.ok ? r.json() : null)).then((d) => {
+      if ((d && d.twoFactorRequired)) {
+        setTwoFactorRequired(true);
+      }
+    }).catch(() => {
+    });
+  }, []);
   const pollState = async (curPeer, curToken) => {
     const p = (curPeer || sessionRef.current.peer);
     const t = (curToken || sessionRef.current.token);
@@ -1043,13 +1053,20 @@ function App() {
       return;
     }
     try {
-      const r = (await fetch("/api/auth", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({code: c, name: n})}));
+      const payload = {code: c, name: n};
+      if (totp.trim()) {
+        payload.totp = totp.trim();
+      }
+      const r = (await fetch("/api/auth", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)}));
       if ((!r.ok)) {
         let errMsg = "Invalid code";
         try {
           const ed = (await r.json());
+          if ((ed && ed.twoFactorRequired)) {
+            setTwoFactorRequired(true);
+          }
           if ((ed && ed.error)) {
-            errMsg = ed.error;
+            errMsg = ((ed.error === "2fa_required") ? "Enter your 6-digit 2FA or recovery code" : ed.error);
           }
         } catch (e) {
         }
@@ -1057,6 +1074,7 @@ function App() {
         return;
       }
       const data = (await r.json());
+      setTotp("");
       sessionRef.current = {peer: data.peer, token: data.token};
       setPeer(data.peer);
       setToken(data.token);
@@ -1145,7 +1163,7 @@ function App() {
     }
   };
   const connected = (token !== "");
-  return _jsxs(_Fragment, {children: [_jsxs("div", {className: "app", children: [_jsx(Topbar, {connected: connected, peerCount: peers.length, paused: paused, theme: theme, onPushClipboard: pushDeviceClipboard, onToggleTheme: toggleTheme, onLeave: leave}), ((!connected) ? _jsx(AuthView, {code: code, name: name, error: authErr, onCodeChange: setCode, onNameChange: setName, onConnect: connect}) : _jsxs("section", {className: "room-wrap", children: [_jsx(PeerBar, {peers: peers, target: target, onSelect: setTarget}), _jsx(MessageFeed, {messages: messages, selfPeer: peer, token: token, feedRef: feedRef, onCopy: copySnippet}), _jsx(Composer, {peers: peers, selfPeer: peer, paused: paused, onSelectTarget: setTarget, onSendText: sendText, onSendClip: sendClip, onUploadFile: uploadFile})]}))]}), _jsx("div", {className: (toast ? "status-toast show" : "status-toast"), children: toast})]});
+  return _jsxs(_Fragment, {children: [_jsxs("div", {className: "app", children: [_jsx(Topbar, {connected: connected, peerCount: peers.length, paused: paused, theme: theme, onPushClipboard: pushDeviceClipboard, onToggleTheme: toggleTheme, onLeave: leave}), ((!connected) ? _jsx(AuthView, {code: code, name: name, totp: totp, twoFactorRequired: twoFactorRequired, error: authErr, onCodeChange: setCode, onNameChange: setName, onTotpChange: setTotp, onConnect: connect}) : _jsxs("section", {className: "room-wrap", children: [_jsx(PeerBar, {peers: peers, target: target, onSelect: setTarget}), _jsx(MessageFeed, {messages: messages, selfPeer: peer, token: token, feedRef: feedRef, onCopy: copySnippet}), _jsx(Composer, {peers: peers, selfPeer: peer, paused: paused, onSelectTarget: setTarget, onSendText: sendText, onSendClip: sendClip, onUploadFile: uploadFile})]}))]}), _jsx("div", {className: (toast ? "status-toast show" : "status-toast"), children: toast})]});
 }
 
 const rootEl = document.getElementById("root");

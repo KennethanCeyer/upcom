@@ -1,0 +1,820 @@
+##! Optional RFC 6238 TOTP (Google Authenticator & KeePassXC/KeePassDX compatible) two-factor authentication with salted iterated recovery codes, monotonic anti-replay, constant-time verification, and exponential brute-force lockout.
+
+import crypto
+import file
+import json
+import os
+import path
+import time
+
+## Applies POSIX file permissions via libc `chmod(2)` for `0600` secret protection.
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "chmod")
+func totpLibcChmod(p: str, mode: int) -> int
+
+const TOTP_B32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+const TOTP_DEFAULT_PERIOD = 30
+const TOTP_DEFAULT_DIGITS = 6
+const TOTP_DEFAULT_WINDOW = 1
+const TOTP_PENDING_TTL_MS = 600000
+const TOTP_MAX_STRIKES = 5
+const TOTP_BASE_LOCK_MS = 60000
+const TOTP_MAX_LOCK_MS = 900000
+const TOTP_RECOVERY_KDF_ROUNDS = 2048
+
+## Converts a lowercase or uppercase hex character byte into its 4-bit nibble (`0..15`), or `-1` if invalid.
+## @param b ASCII byte value.
+## @returns Nibble `0..15` or `-1`.
+func totpHexNibble(b: int) -> int {
+    if b >= 48 && b <= 57 { return b - 48 }
+    if b >= 97 && b <= 102 { return b - 87 }
+    if b >= 65 && b <= 70 { return b - 55 }
+    return -1
+}
+
+## Decodes a hex string into a list of raw byte values (`0..255`).
+## @param hexStr Even-length hexadecimal string.
+## @returns Byte list (empty if invalid).
+func totpHexToBytes(hexStr: str) -> List<int> {
+    out = List<int>()
+    n = len(hexStr)
+    if n % 2 != 0 { return out }
+    i = 0
+    while i < n {
+        hi = totpHexNibble(hexStr.byteAt(i))
+        lo = totpHexNibble(hexStr.byteAt(i + 1))
+        if hi < 0 || lo < 0 {
+            out.clear()
+            return out
+        }
+        out.push((hi << 4) | lo)
+        i += 2
+    }
+    return out
+}
+
+## Encodes a list of byte values (`0..255`) into a lowercase hexadecimal string.
+## @param data Raw bytes list.
+## @returns Lowercase hex string.
+func totpBytesToHex(data: List<int>) -> str {
+    digits = "0123456789abcdef"
+    sb = StrBuf()
+    for i in range(len(data)) {
+        b = data[i] & 255
+        sb.appendByte(byte(digits.byteAt((b >> 4) & 15)))
+        sb.appendByte(byte(digits.byteAt(b & 15)))
+    }
+    return sb.str()
+}
+
+## Encodes a list of raw bytes into an RFC 4648 Base32 string without padding.
+## @param data Raw bytes list (`0..255`).
+## @returns Uppercase Base32 string.
+func totpBase32Encode(data: List<int>) -> str {
+    sb = StrBuf()
+    bits = 0
+    val = 0
+    for i in range(len(data)) {
+        val = (val << 8) | (data[i] & 255)
+        bits += 8
+        while bits >= 5 {
+            idx = (val >> (bits - 5)) & 31
+            sb.appendByte(byte(TOTP_B32_ALPHABET.byteAt(idx)))
+            bits -= 5
+        }
+    }
+    if bits > 0 {
+        idx = (val << (5 - bits)) & 31
+        sb.appendByte(byte(TOTP_B32_ALPHABET.byteAt(idx)))
+    }
+    return sb.str()
+}
+
+## Decodes an RFC 4648 Base32 string (ignoring spaces, hyphens, case, and `=` padding) into raw bytes.
+## @param input Base32-encoded secret.
+## @returns Decoded byte list (empty on invalid character or empty input).
+func totpBase32Decode(input: str) -> List<int> {
+    out = List<int>()
+    upper = input.toUpper()
+    bits = 0
+    val = 0
+    seen = 0
+    for i in range(len(upper)) {
+        b = upper.byteAt(i)
+        if b == 32 || b == 45 || b == 61 || b == 9 || b == 10 || b == 13 { continue }
+        idx = -1
+        if b >= 65 && b <= 90 { idx = b - 65 }
+        else if b >= 50 && b <= 55 { idx = (b - 50) + 26 }
+        if idx < 0 {
+            out.clear()
+            return out
+        }
+        seen += 1
+        val = (val << 5) | idx
+        bits += 5
+        if bits >= 8 {
+            out.push((val >> (bits - 8)) & 255)
+            bits -= 8
+        }
+    }
+    if seen == 0 { out.clear() }
+    return out
+}
+
+## Generates a fresh 160-bit CSPRNG Base32 TOTP secret compatible with Google Authenticator and KeePassXC.
+## @returns 32-character uppercase Base32 secret.
+func totpGenerateSecret() -> str {
+    rawHex = crypto.randomHex(20)
+    return totpBase32Encode(totpHexToBytes(rawHex))
+}
+
+## Formats a Base32 secret into readable 4-character groups for manual entry.
+## @param secret Raw Base32 secret.
+## @returns Space-grouped Base32 string.
+func totpFormatSecret(secret: str) -> str {
+    clean = secret.toUpper().replace(" ", "").replace("-", "")
+    sb = StrBuf()
+    for i in range(len(clean)) {
+        if i > 0 && i % 4 == 0 { sb.append(" ") }
+        sb.appendByte(byte(clean.byteAt(i)))
+    }
+    return sb.str()
+}
+
+## Performs a 32-bit unsigned left rotation.
+## @param x 32-bit value.
+## @param n Bit shift count (`1..31`).
+## @returns Rotated 32-bit unsigned integer.
+func totpRotl32(x: int, n: int) -> int {
+    u = x & 4294967295
+    return ((u << n) | (u >> (32 - n))) & 4294967295
+}
+
+## Computes the RFC 3174 SHA-1 digest of raw byte list `msg` and returns the 20-byte digest list.
+## @param msg Input bytes (`0..255`).
+## @returns 20-byte SHA-1 digest list.
+func totpSha1Bytes(msg: List<int>) -> List<int> {
+    buf = List<int>()
+    for i in range(len(msg)) { buf.push(msg[i] & 255) }
+    bitLen = len(msg) * 8
+    buf.push(128)
+    while (len(buf) % 64) != 56 {
+        buf.push(0)
+    }
+    for shift in [56, 48, 40, 32, 24, 16, 8, 0] {
+        buf.push((bitLen >> shift) & 255)
+    }
+
+    h0 = 1732584193
+    h1 = 4023233417
+    h2 = 2562383102
+    h3 = 271733878
+    h4 = 3285377520
+
+    mask = 4294967295
+    off = 0
+    while off < len(buf) {
+        w = List<int>()
+        for i in range(16) {
+            base = off + i * 4
+            word = ((buf[base] & 255) << 24) | ((buf[base + 1] & 255) << 16) | ((buf[base + 2] & 255) << 8) | (buf[base + 3] & 255)
+            w.push(word & mask)
+        }
+        for i in range(16, 80) {
+            x = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]) & mask
+            w.push(totpRotl32(x, 1))
+        }
+        a = h0
+        b = h1
+        c = h2
+        d = h3
+        e = h4
+        for i in range(80) {
+            f = 0
+            k = 0
+            if i < 20 {
+                f = ((b & c) | (((b ^ mask) & mask) & d)) & mask
+                k = 1518500249
+            } else if i < 40 {
+                f = (b ^ c ^ d) & mask
+                k = 1859775393
+            } else if i < 60 {
+                f = ((b & c) | (b & d) | (c & d)) & mask
+                k = 2400959708
+            } else {
+                f = (b ^ c ^ d) & mask
+                k = 3395469782
+            }
+            temp = (totpRotl32(a, 5) + f + e + k + w[i]) & mask
+            e = d
+            d = c
+            c = totpRotl32(b, 30)
+            b = a
+            a = temp
+        }
+        h0 = (h0 + a) & mask
+        h1 = (h1 + b) & mask
+        h2 = (h2 + c) & mask
+        h3 = (h3 + d) & mask
+        h4 = (h4 + e) & mask
+        off += 64
+    }
+
+    digest = List<int>()
+    hs = [h0, h1, h2, h3, h4]
+    for hi in range(5) {
+        v = hs[hi]
+        digest.push((v >> 24) & 255)
+        digest.push((v >> 16) & 255)
+        digest.push((v >> 8) & 255)
+        digest.push(v & 255)
+    }
+    return digest
+}
+
+## Computes RFC 2104 HMAC-SHA1 over raw key bytes and message bytes.
+## @param keyBytes Secret key bytes.
+## @param msgBytes Message bytes.
+## @returns 20-byte HMAC-SHA1 tag.
+func totpHmacSha1(keyBytes: List<int>, msgBytes: List<int>) -> List<int> {
+    k = List<int>()
+    if len(keyBytes) > 64 {
+        hashed = totpSha1Bytes(keyBytes)
+        for i in range(len(hashed)) { k.push(hashed[i]) }
+    } else {
+        for i in range(len(keyBytes)) { k.push(keyBytes[i] & 255) }
+    }
+    while len(k) < 64 { k.push(0) }
+
+    inner = List<int>()
+    for i in range(64) { inner.push((k[i] ^ 54) & 255) }
+    for i in range(len(msgBytes)) { inner.push(msgBytes[i] & 255) }
+    innerHash = totpSha1Bytes(inner)
+
+    outer = List<int>()
+    for i in range(64) { outer.push((k[i] ^ 92) & 255) }
+    for i in range(len(innerHash)) { outer.push(innerHash[i]) }
+    return totpSha1Bytes(outer)
+}
+
+## Computes an RFC 4226 HOTP code (SHA-1) for `secretBase32` and 64-bit `counter`.
+## @param secretBase32 Base32 secret string.
+## @param counter Monotonic counter value.
+## @param digits Number of output digits (`6` or `8`).
+## @returns Zero-padded numeric OTP string, or empty string if secret is invalid.
+func totpComputeHotp(secretBase32: str, counter: int, digits: int) -> str {
+    key = totpBase32Decode(secretBase32)
+    if len(key) == 0 { return "" }
+    msg = List<int>()
+    for shift in [56, 48, 40, 32, 24, 16, 8, 0] {
+        msg.push((counter >> shift) & 255)
+    }
+    mac = totpHmacSha1(key, msg)
+    off = mac[19] & 15
+    binCode = ((mac[off] & 127) << 24) | ((mac[off + 1] & 255) << 16) | ((mac[off + 2] & 255) << 8) | (mac[off + 3] & 255)
+    mod = 1
+    for _ in range(digits) { mod = mod * 10 }
+    codeStr = str(binCode % mod)
+    while len(codeStr) < digits {
+        codeStr = "0" + codeStr
+    }
+    return codeStr
+}
+
+## Computes the current RFC 6238 TOTP code at millisecond timestamp `nowMs`.
+## @param secretBase32 Base32 secret string.
+## @param nowMs Unix timestamp in milliseconds.
+## @param digits Number of digits (default 6).
+## @param periodSec Time-step period in seconds (default 30).
+## @returns Zero-padded numeric TOTP string.
+func totpGenerateCodeAt(secretBase32: str, nowMs: int, digits: int, periodSec: int) -> str {
+    step = nowMs / (periodSec * 1000)
+    return totpComputeHotp(secretBase32, step, digits)
+}
+
+## Percent-encodes unsafe characters for `otpauth://` URI labels and query parameters.
+## @param raw Raw label or parameter value.
+## @returns Percent-encoded string.
+func totpUrlEncode(raw: str) -> str {
+    hex = "0123456789ABCDEF"
+    sb = StrBuf()
+    for i in range(len(raw)) {
+        b = raw.byteAt(i)
+        isSafe = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 45 || b == 95 || b == 46 || b == 126
+        if isSafe {
+            sb.appendByte(byte(b))
+        } else {
+            sb.append("%")
+            sb.appendByte(byte(hex.byteAt((b >> 4) & 15)))
+            sb.appendByte(byte(hex.byteAt(b & 15)))
+        }
+    }
+    return sb.str()
+}
+
+## Builds a standard `otpauth://totp/...` provisioning URI compatible with Google Authenticator and KeePassXC.
+## @param issuer Application issuer name (e.g. `"upcom"`).
+## @param account Account or host label.
+## @param secret Base32 TOTP secret.
+## @returns Standard `otpauth://` URI string.
+func totpBuildOtpAuthUri(issuer: str, account: str, secret: str) -> str {
+    iss = issuer.trim()
+    if iss == "" { iss = "upcom" }
+    acc = account.trim()
+    if acc == "" { acc = "operator" }
+    cleanSec = secret.toUpper().replace(" ", "").replace("-", "")
+    return "otpauth://totp/" + totpUrlEncode(iss) + ":" + totpUrlEncode(acc) + "?secret=" + cleanSec + "&issuer=" + totpUrlEncode(iss) + "&algorithm=SHA1&digits=6&period=30"
+}
+
+## Normalizes a recovery code by uppercasing and removing spaces/hyphens.
+## @param raw Candidate recovery code.
+## @returns Normalized alphanumeric uppercase string.
+func totpNormalizeRecoveryCode(raw: str) -> str {
+    u = raw.toUpper()
+    sb = StrBuf()
+    for i in range(len(u)) {
+        b = u.byteAt(i)
+        if (b >= 65 && b <= 90) || (b >= 48 && b <= 57) {
+            sb.appendByte(byte(b))
+        }
+    }
+    return sb.str()
+}
+
+## Generates `count` high-entropy single-use recovery codes formatted as `XXXX-XXXX-XXXX-XXXX`.
+## @param count Number of recovery codes to generate (typically 10).
+## @returns List of plaintext recovery codes to display once.
+func totpGenerateRecoveryCodes(count: int) -> List<str> {
+    out = List<str>()
+    for _ in range(count) {
+        h = crypto.randomHex(8).toUpper()
+        c = h.readN(0, 4).toStr() + "-" + h.readN(4, 4).toStr() + "-" + h.readN(8, 4).toStr() + "-" + h.readN(12, 4).toStr()
+        out.push(c)
+    }
+    return out
+}
+
+## Hashes a recovery code with a per-code random salt using iterated HMAC-SHA256 key stretching.
+## @param code Plaintext recovery code.
+## @param saltHex 32-char hex random salt.
+## @returns 64-char hex stretched digest.
+func totpHashRecoveryCode(code: str, saltHex: str) -> str {
+    norm = totpNormalizeRecoveryCode(code)
+    acc = crypto.hmacSha256(saltHex, "totp-rc-v1|" + norm)
+    for _ in range(TOTP_RECOVERY_KDF_ROUNDS) {
+        acc = crypto.hmacSha256(saltHex, acc)
+    }
+    return acc
+}
+
+## Checks whether a candidate string consists exclusively of 6 ASCII digits (ignoring spaces/hyphens).
+## @param raw Candidate input string.
+## @returns Cleaned 6-digit string, or empty string if not a 6-digit numeric code.
+func totpCleanSixDigits(raw: str) -> str {
+    sb = StrBuf()
+    for i in range(len(raw)) {
+        b = raw.byteAt(i)
+        if b == 32 || b == 45 { continue }
+        if b < 48 || b > 57 { return "" }
+        sb.appendByte(byte(b))
+    }
+    s = sb.str()
+    if len(s) != 6 { return "" }
+    return s
+}
+
+## One stored salted recovery code hash record (plaintext is never persisted).
+class TotpRecoveryEntry {
+    id: str
+    saltHex: str
+    hashHex: str
+    usedAtMs: int
+
+    ## Initializes a TotpRecoveryEntry.
+    ## @param id Unique recovery code identifier.
+    ## @param saltHex 32-char hex random salt.
+    ## @param hashHex 64-char hex stretched digest.
+    ## @param usedAtMs Millisecond timestamp when consumed, or `0` if unused.
+    func init(id: str, saltHex: str, hashHex: str, usedAtMs: int) {
+        this.id = id
+        this.saltHex = saltHex
+        this.hashHex = hashHex
+        this.usedAtMs = usedAtMs
+    }
+}
+
+## Outcome of a TOTP or recovery code verification attempt.
+class TotpVerifyOutcome {
+    ok: bool
+    method: str
+    locked: bool
+    replayed: bool
+    retryAfterSec: int
+    remainingRecoveryCodes: int
+    err: str
+
+    ## Initializes a default failed TotpVerifyOutcome.
+    func init() {
+        this.ok = false
+        this.method = ""
+        this.locked = false
+        this.replayed = false
+        this.retryAfterSec = 0
+        this.remainingRecoveryCodes = 0
+        this.err = ""
+    }
+}
+
+## Persistent optional 2FA state stored under `~/.upcom/totp.json` (mode `0600`).
+class TotpStore {
+    enabled: bool
+    secret: str
+    issuer: str
+    account: str
+    label: str
+    lastUsedStep: int
+    enabledAtMs: int
+    pendingSecret: str
+    pendingIssuer: str
+    pendingAccount: str
+    pendingLabel: str
+    pendingExpiresAtMs: int
+    failedAttempts: int
+    lockedUntilMs: int
+    recoveryCodes: List<TotpRecoveryEntry>
+
+    ## Initializes a disabled empty TotpStore.
+    func init() {
+        this.enabled = false
+        this.secret = ""
+        this.issuer = "upcom"
+        this.account = "operator"
+        this.label = "Google Authenticator / KeePass"
+        this.lastUsedStep = -1
+        this.enabledAtMs = 0
+        this.pendingSecret = ""
+        this.pendingIssuer = "upcom"
+        this.pendingAccount = "operator"
+        this.pendingLabel = "Google Authenticator / KeePass"
+        this.pendingExpiresAtMs = 0
+        this.failedAttempts = 0
+        this.lockedUntilMs = 0
+        this.recoveryCodes = List<TotpRecoveryEntry>()
+    }
+
+    ## Counts unused single-use recovery codes remaining.
+    ## @returns Count of unused recovery codes.
+    func remainingCodes() -> int {
+        cnt = 0
+        for i in range(len(this.recoveryCodes)) {
+            if this.recoveryCodes[i].usedAtMs == 0 { cnt += 1 }
+        }
+        return cnt
+    }
+
+    ## Checks if verification is currently locked out at `nowMs`.
+    ## @param nowMs Current millisecond timestamp.
+    ## @returns Remaining lockout seconds (`0` if not locked).
+    func lockoutRemainingSec(nowMs: int) -> int {
+        if this.lockedUntilMs <= nowMs { return 0 }
+        diff = this.lockedUntilMs - nowMs
+        sec = (diff + 999) / 1000
+        if sec < 1 { sec = 1 }
+        return sec
+    }
+
+    ## Records a failed verification attempt and escalates lockout duration exponentially.
+    ## @param nowMs Current millisecond timestamp.
+    ## @returns Remaining lockout seconds if lockout engaged, else `0`.
+    func recordFailure(nowMs: int) -> int {
+        this.failedAttempts += 1
+        if this.failedAttempts >= TOTP_MAX_STRIKES {
+            exp = this.failedAttempts - TOTP_MAX_STRIKES
+            if exp > 6 { exp = 6 }
+            lockMs = TOTP_BASE_LOCK_MS * (1 << exp)
+            if lockMs > TOTP_MAX_LOCK_MS { lockMs = TOTP_MAX_LOCK_MS }
+            this.lockedUntilMs = nowMs + lockMs
+            return (lockMs + 999) / 1000
+        }
+        return 0
+    }
+
+    ## Clears failed attempt strikes and lockout after a successful authentication.
+    func clearFailures() -> nil {
+        this.failedAttempts = 0
+        this.lockedUntilMs = 0
+    }
+
+    ## Starts two-step 2FA enrollment by generating a pending secret with a 10-minute TTL.
+    ## @param issuer Issuer label (e.g. `"upcom"`).
+    ## @param account Account name.
+    ## @param label Friendly authenticator name (e.g. `"KeePassXC"`).
+    ## @param nowMs Current millisecond timestamp.
+    ## @returns Provisioning `otpauth://` URI for Google Authenticator / KeePassXC.
+    func beginSetup(issuer: str, account: str, label: str, nowMs: int) -> str {
+        sec = totpGenerateSecret()
+        this.pendingSecret = sec
+        this.pendingIssuer = issuer
+        if this.pendingIssuer.trim() == "" { this.pendingIssuer = "upcom" }
+        this.pendingAccount = account
+        if this.pendingAccount.trim() == "" { this.pendingAccount = "operator" }
+        this.pendingLabel = label
+        if this.pendingLabel.trim() == "" { this.pendingLabel = "Google Authenticator / KeePass" }
+        this.pendingExpiresAtMs = nowMs + TOTP_PENDING_TTL_MS
+        return totpBuildOtpAuthUri(this.pendingIssuer, this.pendingAccount, sec)
+    }
+
+    ## Replaces all stored recovery code hashes with 10 fresh single-use codes and returns the plaintext list once.
+    ## @returns List of 10 plaintext recovery codes.
+    func mintRecoveryCodes() -> List<str> {
+        plain = totpGenerateRecoveryCodes(10)
+        this.recoveryCodes = List<TotpRecoveryEntry>()
+        for i in range(len(plain)) {
+            salt = crypto.randomHex(16)
+            digest = totpHashRecoveryCode(plain[i], salt)
+            this.recoveryCodes.push(TotpRecoveryEntry("rc_" + str(i + 1) + "_" + crypto.randomHex(4), salt, digest, 0))
+        }
+        return plain
+    }
+
+    ## Verifies a candidate 6-digit TOTP against `secretStr` at `nowMs` enforcing `step > minStep`.
+    ## @param secretStr Base32 secret.
+    ## @param codeSix Cleaned 6-digit code string.
+    ## @param nowMs Current millisecond timestamp.
+    ## @param minStep Last accepted step (must be strictly exceeded).
+    ## @returns Matched step `>= 0`, `-2` if replayed, or `-1` if invalid.
+    func checkTotpStep(secretStr: str, codeSix: str, nowMs: int, minStep: int) -> int {
+        curStep = nowMs / (TOTP_DEFAULT_PERIOD * 1000)
+        matched = -1
+        replayed = false
+        for delta in [-1, 0, 1] {
+            st = curStep + delta
+            if st < 0 { continue }
+            exp = totpComputeHotp(secretStr, st, TOTP_DEFAULT_DIGITS)
+            if exp != "" && crypto.constEq(exp, codeSix) {
+                if st <= minStep {
+                    replayed = true
+                } else if matched < 0 {
+                    matched = st
+                }
+            }
+        }
+        if matched >= 0 { return matched }
+        if replayed { return -2 }
+        return -1
+    }
+
+    ## Confirms pending enrollment by verifying a live 6-digit TOTP code and returns 10 one-time recovery codes.
+    ## @param rawCode 6-digit code from authenticator app.
+    ## @param nowMs Current millisecond timestamp.
+    ## @returns List of 10 plaintext recovery codes on success, or empty list on failure.
+    func confirmSetup(rawCode: str, nowMs: int) -> List<str> {
+        empty = List<str>()
+        if this.lockoutRemainingSec(nowMs) > 0 { return empty }
+        if this.pendingSecret == "" || nowMs > this.pendingExpiresAtMs {
+            this.pendingSecret = ""
+            this.pendingExpiresAtMs = 0
+            return empty
+        }
+        clean = totpCleanSixDigits(rawCode)
+        if clean == "" {
+            this.recordFailure(nowMs)
+            return empty
+        }
+        step = this.checkTotpStep(this.pendingSecret, clean, nowMs, -1)
+        if step < 0 {
+            this.recordFailure(nowMs)
+            return empty
+        }
+        this.clearFailures()
+        this.enabled = true
+        this.secret = this.pendingSecret
+        this.issuer = this.pendingIssuer
+        this.account = this.pendingAccount
+        this.label = this.pendingLabel
+        this.lastUsedStep = step
+        this.enabledAtMs = nowMs
+        this.pendingSecret = ""
+        this.pendingExpiresAtMs = 0
+        return this.mintRecoveryCodes()
+    }
+
+    ## Verifies a live 6-digit TOTP code or (when `allowRecovery` is true) a single-use recovery code.
+    ## @param rawCode Candidate 6-digit TOTP or 16-char recovery code.
+    ## @param nowMs Current millisecond timestamp.
+    ## @param allowRecovery True to accept and consume a single-use recovery code.
+    ## @returns Detailed `TotpVerifyOutcome`.
+    func verify(rawCode: str, nowMs: int, allowRecovery: bool) -> TotpVerifyOutcome {
+        out = TotpVerifyOutcome()
+        out.remainingRecoveryCodes = this.remainingCodes()
+        if !this.enabled || this.secret == "" {
+            out.err = "2FA is not enabled"
+            return out
+        }
+        remLock = this.lockoutRemainingSec(nowMs)
+        if remLock > 0 {
+            out.locked = true
+            out.retryAfterSec = remLock
+            out.err = "too many failed 2FA attempts; retry in " + str(remLock) + "s"
+            return out
+        }
+
+        cleanSix = totpCleanSixDigits(rawCode)
+        if cleanSix != "" {
+            step = this.checkTotpStep(this.secret, cleanSix, nowMs, this.lastUsedStep)
+            if step >= 0 {
+                this.lastUsedStep = step
+                this.clearFailures()
+                out.ok = true
+                out.method = "totp"
+                out.remainingRecoveryCodes = this.remainingCodes()
+                return out
+            }
+            lockSec = this.recordFailure(nowMs)
+            out.replayed = (step == -2)
+            if lockSec > 0 {
+                out.locked = true
+                out.retryAfterSec = lockSec
+            }
+            if out.replayed {
+                out.err = "2FA code already used; wait for next 30s window"
+            } else {
+                out.err = "invalid 2FA code"
+            }
+            return out
+        }
+
+        if allowRecovery {
+            norm = totpNormalizeRecoveryCode(rawCode)
+            if len(norm) >= 12 {
+                matchedIdx = -1
+                # Constant-work scan across all unused codes to avoid index timing leakage
+                for i in range(len(this.recoveryCodes)) {
+                    rc = this.recoveryCodes[i]
+                    if rc.usedAtMs != 0 { continue }
+                    candHash = totpHashRecoveryCode(norm, rc.saltHex)
+                    if crypto.constEq(candHash, rc.hashHex) && matchedIdx < 0 {
+                        matchedIdx = i
+                    }
+                }
+                if matchedIdx >= 0 {
+                    this.recoveryCodes[matchedIdx].usedAtMs = nowMs
+                    this.clearFailures()
+                    out.ok = true
+                    out.method = "recovery"
+                    out.remainingRecoveryCodes = this.remainingCodes()
+                    return out
+                }
+            }
+        }
+
+        lockSec = this.recordFailure(nowMs)
+        if lockSec > 0 {
+            out.locked = true
+            out.retryAfterSec = lockSec
+        }
+        out.err = "invalid 2FA or recovery code"
+        return out
+    }
+
+    ## Regenerates 10 fresh recovery codes after verifying a live 6-digit TOTP code (recovery codes cannot mint new codes).
+    ## @param totpCode Live 6-digit TOTP code.
+    ## @param nowMs Current millisecond timestamp.
+    ## @returns 10 fresh plaintext recovery codes, or empty list on auth failure.
+    func regenerateRecoveryCodes(totpCode: str, nowMs: int) -> List<str> {
+        res = this.verify(totpCode, nowMs, false)
+        if !res.ok { return List<str>() }
+        return this.mintRecoveryCodes()
+    }
+
+    ## Consumes a valid unused recovery code to safely disable 2FA when the authenticator device is lost.
+    ## @param recoveryCode Single-use recovery code.
+    ## @param nowMs Current millisecond timestamp.
+    ## @returns Verification outcome (`ok == true` when 2FA was safely disabled).
+    func recoverAndDisable(recoveryCode: str, nowMs: int) -> TotpVerifyOutcome {
+        if totpCleanSixDigits(recoveryCode) != "" {
+            bad = TotpVerifyOutcome()
+            bad.err = "recovery reset requires a 16-character recovery code"
+            return bad
+        }
+        res = this.verify(recoveryCode, nowMs, true)
+        if !res.ok { return res }
+        this.disableUnchecked()
+        res.remainingRecoveryCodes = 0
+        return res
+    }
+
+    ## Disables 2FA after verifying either a live TOTP code or an unused recovery code.
+    ## @param code Live TOTP code or unused recovery code.
+    ## @param nowMs Current millisecond timestamp.
+    ## @returns Verification outcome (`ok == true` when disabled).
+    func disableWithCode(code: str, nowMs: int) -> TotpVerifyOutcome {
+        res = this.verify(code, nowMs, true)
+        if !res.ok { return res }
+        this.disableUnchecked()
+        res.remainingRecoveryCodes = 0
+        return res
+    }
+
+    ## Resets all 2FA secrets, pending setups, recovery codes, and failure strikes (for verified disable or break-glass CLI).
+    func disableUnchecked() -> nil {
+        this.enabled = false
+        this.secret = ""
+        this.lastUsedStep = -1
+        this.enabledAtMs = 0
+        this.pendingSecret = ""
+        this.pendingExpiresAtMs = 0
+        this.failedAttempts = 0
+        this.lockedUntilMs = 0
+        this.recoveryCodes.clear()
+    }
+}
+
+## Serializes a `TotpStore` to JSON string for `0600` persistence on disk.
+## @param st TotpStore instance.
+## @returns JSON string representation.
+func totpStoreToJson(st: TotpStore) -> str {
+    o = json.object()
+    o.setBool("enabled", st.enabled)
+    o.setStr("secret", st.secret)
+    o.setStr("issuer", st.issuer)
+    o.setStr("account", st.account)
+    o.setStr("label", st.label)
+    o.setInt("lastUsedStep", st.lastUsedStep)
+    o.setInt("enabledAtMs", st.enabledAtMs)
+    o.setStr("pendingSecret", st.pendingSecret)
+    o.setStr("pendingIssuer", st.pendingIssuer)
+    o.setStr("pendingAccount", st.pendingAccount)
+    o.setStr("pendingLabel", st.pendingLabel)
+    o.setInt("pendingExpiresAtMs", st.pendingExpiresAtMs)
+    o.setInt("failedAttempts", st.failedAttempts)
+    o.setInt("lockedUntilMs", st.lockedUntilMs)
+    arr = json.array()
+    for i in range(len(st.recoveryCodes)) {
+        rc = st.recoveryCodes[i]
+        ro = json.object()
+        ro.setStr("id", rc.id)
+        ro.setStr("saltHex", rc.saltHex)
+        ro.setStr("hashHex", rc.hashHex)
+        ro.setInt("usedAtMs", rc.usedAtMs)
+        arr.push(ro)
+    }
+    o.set("recoveryCodes", arr)
+    return o.stringify()
+}
+
+## Parses a JSON string into a `TotpStore` instance.
+## @param raw JSON file content.
+## @returns Restored TotpStore (empty disabled store if invalid JSON).
+func totpStoreFromJson(raw: str) -> TotpStore {
+    st = TotpStore()
+    doc = json.parse(raw)
+    if !doc.isValid() || doc.kind() != "object" { return st }
+    if doc.has("enabled") { st.enabled = doc.get("enabled").asBool() }
+    if doc.has("secret") { st.secret = doc.get("secret").asStr() }
+    if doc.has("issuer") { st.issuer = doc.get("issuer").asStr() }
+    if doc.has("account") { st.account = doc.get("account").asStr() }
+    if doc.has("label") { st.label = doc.get("label").asStr() }
+    if doc.has("lastUsedStep") { st.lastUsedStep = doc.get("lastUsedStep").asInt() }
+    if doc.has("enabledAtMs") { st.enabledAtMs = doc.get("enabledAtMs").asInt() }
+    if doc.has("pendingSecret") { st.pendingSecret = doc.get("pendingSecret").asStr() }
+    if doc.has("pendingIssuer") { st.pendingIssuer = doc.get("pendingIssuer").asStr() }
+    if doc.has("pendingAccount") { st.pendingAccount = doc.get("pendingAccount").asStr() }
+    if doc.has("pendingLabel") { st.pendingLabel = doc.get("pendingLabel").asStr() }
+    if doc.has("pendingExpiresAtMs") { st.pendingExpiresAtMs = doc.get("pendingExpiresAtMs").asInt() }
+    if doc.has("failedAttempts") { st.failedAttempts = doc.get("failedAttempts").asInt() }
+    if doc.has("lockedUntilMs") { st.lockedUntilMs = doc.get("lockedUntilMs").asInt() }
+    if doc.has("recoveryCodes") {
+        arr = doc.get("recoveryCodes")
+        if arr.kind() == "array" {
+            for i in range(arr.len()) {
+                el = arr.at(i)
+                if el.kind() == "object" && el.has("saltHex") && el.has("hashHex") {
+                    idStr = "rc_" + str(i + 1)
+                    if el.has("id") { idStr = el.get("id").asStr() }
+                    used = 0
+                    if el.has("usedAtMs") { used = el.get("usedAtMs").asInt() }
+                    st.recoveryCodes.push(TotpRecoveryEntry(idStr, el.get("saltHex").asStr(), el.get("hashHex").asStr(), used))
+                }
+            }
+        }
+    }
+    return st
+}
+
+## Loads a `TotpStore` from `fp` (returns an empty disabled store when the file does not exist).
+## @param fp File path to `totp.json`.
+## @returns Loaded TotpStore.
+func totpLoadFile(fp: str) -> TotpStore {
+    if !file.exists(fp) { return TotpStore() }
+    return totpStoreFromJson(file.readAll(fp))
+}
+
+## Atomically persists `st` to `fp` with owner-only `0600` permissions.
+## @param fp Target file path.
+## @param st TotpStore to persist.
+func totpSaveFile(fp: str, st: TotpStore) -> nil {
+    dir = path.dir(fp)
+    if dir != "" { file.mkdirAll(dir) }
+    file.writeAll(fp, totpStoreToJson(st) + "\n")
+    _ = totpLibcChmod(fp, 384)
+}
