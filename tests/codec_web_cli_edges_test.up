@@ -16,7 +16,7 @@ import session.client
 import cli.suggest
 import cli.shell
 import cli.commands
-import HttpRequest, parseHttpRequest from protocol.http_parser
+import HttpRequest, parseHttpRequest from uplift.protocol.http_parser
 
 test "code ipv6 bracketed format, embedded ipv4, single-zero format, and unsupported mode byte" {
     # Already-bracketed IPv6 host
