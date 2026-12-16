@@ -262,13 +262,13 @@ func formatRowJson(name: str, startupMs: float, msgUs: float, fileMs: float, rss
 ## @returns Formatted JSON object string for `upcom`.
 func benchUpcom(repoDir: str, benchDir: str, work: str, initReqPath: str) -> str {
     binPath = work + "/bench_upcom_bin"
-    mustExec("cd '" + repoDir + "' && up build -O2 -o '" + binPath + "' '" + benchDir + "/bench_upcom.up' >/dev/null")
+    mustExec("cd '" + repoDir + "' && up build -O3 -o '" + binPath + "' '" + benchDir + "/bench_upcom.up' >/dev/null")
 
     upcomBin = work + "/upcom_bin"
     if file.exists(repoDir + "/upcom") {
         mustExec("cp -f '" + repoDir + "/upcom' '" + upcomBin + "'")
     } else {
-        mustExec("cd '" + repoDir + "' && up build -O2 -o '" + upcomBin + "' '" + repoDir + "/src/main.up' >/dev/null")
+        mustExec("cd '" + repoDir + "' && up build -O3 -o '" + upcomBin + "' '" + repoDir + "/src/main.up' >/dev/null")
     }
     startupMs = benchMcpStartup("'" + upcomBin + "' mcp", initReqPath, 20)
 
@@ -819,6 +819,232 @@ func benchPython(work: str, initReqPath: str) -> str {
     return formatRowJson("python", startupMs, j.get("msg_us").asFloat(), j.get("file_ms").asFloat(), rssMb, false, 0)
 }
 
+## Returns a pure-stdlib Rust ChaCha20 + SHA-256 HMAC authenticated TCP/MCP peer baseline source.
+func rustBenchSource() -> str {
+    return """use std::io::{self, BufRead, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::time::Instant;
+
+const KEY: [u8; 32] = [0x42; 32];
+const K: [u32; 64] = [
+    0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+    0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+    0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+    0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+    0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+    0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+    0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2,
+];
+
+fn sha256(data: &[u8]) -> [u8; 32] {
+    let mut h: [u32; 8] = [
+        0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,
+        0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19,
+    ];
+    let bit_len = (data.len() as u64) * 8;
+    let mut msg = data.to_vec();
+    msg.push(0x80);
+    while (msg.len() % 64) != 56 { msg.push(0); }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+    let mut w = [0u32; 64];
+    for chunk in msg.chunks_exact(64) {
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([chunk[4*i], chunk[4*i+1], chunk[4*i+2], chunk[4*i+3]]);
+        }
+        for i in 16..64 {
+            let s0 = w[i-15].rotate_right(7) ^ w[i-15].rotate_right(18) ^ (w[i-15] >> 3);
+            let s1 = w[i-2].rotate_right(17) ^ w[i-2].rotate_right(19) ^ (w[i-2] >> 10);
+            w[i] = w[i-16].wrapping_add(s0).wrapping_add(w[i-7]).wrapping_add(s1);
+        }
+        let (mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh) =
+            (h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let t1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            hh = g; g = f; f = e; e = d.wrapping_add(t1);
+            d = c; c = b; b = a; a = t1.wrapping_add(t2);
+        }
+        h[0]=h[0].wrapping_add(a); h[1]=h[1].wrapping_add(b);
+        h[2]=h[2].wrapping_add(c); h[3]=h[3].wrapping_add(d);
+        h[4]=h[4].wrapping_add(e); h[5]=h[5].wrapping_add(f);
+        h[6]=h[6].wrapping_add(g); h[7]=h[7].wrapping_add(hh);
+    }
+    let mut out = [0u8; 32];
+    for i in 0..8 { out[4*i..4*i+4].copy_from_slice(&h[i].to_be_bytes()); }
+    out
+}
+
+fn hmac_sha256(key: &[u8; 32], data: &[u8]) -> [u8; 32] {
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5cu8; 64];
+    for i in 0..32 { ipad[i] ^= key[i]; opad[i] ^= key[i]; }
+    let mut inner = Vec::with_capacity(64 + data.len());
+    inner.extend_from_slice(&ipad);
+    inner.extend_from_slice(data);
+    let ih = sha256(&inner);
+    let mut outer = [0u8; 96];
+    outer[..64].copy_from_slice(&opad);
+    outer[64..].copy_from_slice(&ih);
+    sha256(&outer)
+}
+
+#[inline(always)]
+fn qr(s: &mut [u32; 16], a: usize, b: usize, c: usize, d: usize) {
+    s[a] = s[a].wrapping_add(s[b]); s[d] = (s[d] ^ s[a]).rotate_left(16);
+    s[c] = s[c].wrapping_add(s[d]); s[b] = (s[b] ^ s[c]).rotate_left(12);
+    s[a] = s[a].wrapping_add(s[b]); s[d] = (s[d] ^ s[a]).rotate_left(8);
+    s[c] = s[c].wrapping_add(s[d]); s[b] = (s[b] ^ s[c]).rotate_left(7);
+}
+
+fn chacha20_xor(key: &[u8; 32], seq: u64, data: &mut [u8]) {
+    let mut st = [0u32; 16];
+    st[0]=0x61707865; st[1]=0x3320646e; st[2]=0x79622d32; st[3]=0x6b206574;
+    for i in 0..8 {
+        st[4+i] = u32::from_le_bytes([key[4*i], key[4*i+1], key[4*i+2], key[4*i+3]]);
+    }
+    st[13] = 0;
+    st[14] = (seq & 0xffffffff) as u32;
+    st[15] = (seq >> 32) as u32;
+    let mut ctr: u32 = 1;
+    let mut off = 0;
+    while off < data.len() {
+        st[12] = ctr;
+        ctr = ctr.wrapping_add(1);
+        let mut x = st;
+        for _ in 0..10 {
+            qr(&mut x, 0,4,8,12); qr(&mut x, 1,5,9,13); qr(&mut x, 2,6,10,14); qr(&mut x, 3,7,11,15);
+            qr(&mut x, 0,5,10,15); qr(&mut x, 1,6,11,12); qr(&mut x, 2,7,8,13); qr(&mut x, 3,4,9,14);
+        }
+        let mut blk = [0u8; 64];
+        for i in 0..16 {
+            let v = x[i].wrapping_add(st[i]).to_le_bytes();
+            blk[4*i..4*i+4].copy_from_slice(&v);
+        }
+        let n = (data.len() - off).min(64);
+        for i in 0..n { data[off + i] ^= blk[i]; }
+        off += n;
+    }
+}
+
+fn write_frame(s: &mut TcpStream, seq: u64, payload: &[u8]) -> io::Result<()> {
+    let mut ct = payload.to_vec();
+    chacha20_xor(&KEY, seq, &mut ct);
+    let tag = hmac_sha256(&KEY, &ct);
+    let total = (ct.len() + 32) as u32;
+    s.write_all(&total.to_be_bytes())?;
+    s.write_all(&ct)?;
+    s.write_all(&tag)?;
+    Ok(())
+}
+
+fn read_frame(s: &mut TcpStream, seq: u64) -> io::Result<Vec<u8>> {
+    let mut hdr = [0u8; 4];
+    s.read_exact(&mut hdr)?;
+    let total = u32::from_be_bytes(hdr) as usize;
+    let mut buf = vec![0u8; total];
+    s.read_exact(&mut buf)?;
+    let ct_len = total - 32;
+    let tag = hmac_sha256(&KEY, &buf[..ct_len]);
+    if tag != buf[ct_len..] { return Err(io::Error::new(io::ErrorKind::InvalidData, "bad tag")); }
+    let mut pt = buf[..ct_len].to_vec();
+    chacha20_xor(&KEY, seq, &mut pt);
+    Ok(pt)
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() > 1 && args[1] == "mcp" {
+        let stdin = io::stdin();
+        let mut line = String::new();
+        let _ = stdin.lock().read_line(&mut line);
+        println!(r#"{{"jsonrpc":"2.0","id":1,"result":{{"protocolVersion":"2024-11-05","capabilities":{{"tools":{{}}}},"serverInfo":{{"name":"rust-peer","version":"0.1.0"}}}}}}"#);
+        return;
+    }
+    if args.len() > 1 && args[1] == "host" {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        println!("PORT {}", port);
+        io::stdout().flush().unwrap();
+        for stream in listener.incoming() {
+            if let Ok(mut conn) = stream {
+                let _ = conn.set_nodelay(true);
+                std::thread::spawn(move || {
+                    let mut seq = 1u64;
+                    while let Ok(pt) = read_frame(&mut conn, seq) {
+                        if write_frame(&mut conn, seq, &pt).is_err() { break; }
+                        seq += 1;
+                    }
+                });
+            }
+        }
+        return;
+    }
+    let port = &args[2];
+    let mut conn = TcpStream::connect(format!("127.0.0.1:{}", port)).unwrap();
+    let _ = conn.set_nodelay(true);
+    let mut seq = 1u64;
+    let msg = b"benchmark encrypted p2p message payload 0123456789abcdef";
+    for _ in 0..10 {
+        write_frame(&mut conn, seq, msg).unwrap();
+        let _ = read_frame(&mut conn, seq).unwrap();
+        seq += 1;
+    }
+    let t0 = Instant::now();
+    for _ in 0..100 {
+        write_frame(&mut conn, seq, msg).unwrap();
+        let _ = read_frame(&mut conn, seq).unwrap();
+        seq += 1;
+    }
+    let msg_us = (t0.elapsed().as_secs_f64() * 1e6) / 100.0;
+    let chunk = vec![0x5Au8; 16384];
+    let tf = Instant::now();
+    for _ in 0..16 {
+        write_frame(&mut conn, seq, &chunk).unwrap();
+        let _ = read_frame(&mut conn, seq).unwrap();
+        seq += 1;
+    }
+    let file_ms = tf.elapsed().as_secs_f64() * 1e3;
+    println!(r#"{{"msg_us":{:.1},"file_ms":{:.2}}}"#, msg_us, file_ms);
+}
+"""
+}
+
+## Benchmarks the Rust ChaCha20 + HMAC-SHA256 peer-to-peer and MCP baseline.
+func benchRust(work: str, initReqPath: str) -> str {
+    src = work + "/bench_rust.rs"
+    binPath = work + "/bench_rust_bin"
+    file.writeAll(src, rustBenchSource())
+    mustExec("rustc -O -o '" + binPath + "' '" + src + "'")
+
+    startupMs = benchMcpStartup("'" + binPath + "' mcp", initReqPath, 20)
+
+    hostLog = work + "/rust_host.log"
+    hostPid = process.spawnBg("exec '" + binPath + "' host > '" + hostLog + "' 2>&1", work)
+    port = ""
+    for tries in range(80) {
+        time.sleepMs(25)
+        port = extractPort(file.tryReadAll(hostLog))
+        if port != "" { break }
+    }
+    if port == "" {
+        _ = process.killGroup(hostPid)
+        print("ERROR: rust host failed to print PORT")
+        os.exit(1)
+    }
+
+    out = process.capture("'" + binPath + "' client '" + port + "'")
+    rssMb = readVmHwmMb(hostPid)
+    _ = process.killGroup(hostPid)
+
+    j = json.parse(lastNonEmptyLine(out))
+    return formatRowJson("rust", startupMs, j.get("msg_us").asFloat(), j.get("file_ms").asFloat(), rssMb, false, 0)
+}
+
 ## Formats a numeric metric value compactly with automatic unit scaling.
 ## @param val Metric value in base units.
 ## @param unit Display unit (`ms`, `us`, `MB`).
@@ -904,7 +1130,7 @@ func renderOverviewSvg(rawJson: str, theme: str) -> str {
   </defs>
   <rect x="1" y="1" width="958" height="498" rx="20" ry="20" fill="__BG__" stroke="__STROKE__" stroke-width="2"/>
   <text x="36" y="46" class="title">Performance and Footprint</text>
-  <text x="924" y="44" text-anchor="end" class="unit">lower is better, log scale</text>
+  <text x="924" y="44" text-anchor="end" class="unit">GCP n2-standard-8 (lower is better, log scale)</text>
 """
     hdr = headerTmpl.replace("__MAIN__", textMain)
         .replace("__MUTED__", textMuted)
@@ -963,7 +1189,13 @@ func renderOverviewSvg(rawJson: str, theme: str) -> str {
             rName = obj.get("name").asStr()
             v = obj.get(key).asFloat()
             if v < 0.1 { v = 0.1 }
-            by = yTop + 10.0 + float(idx) * 30.0
+            rowStep = 30.0
+            barH = "17"
+            if rowCount >= 5 {
+                rowStep = 24.5
+                barH = "14.5"
+            }
+            by = yTop + 6.0 + float(idx) * rowStep
             ratio = (calcLog10(v) - float(minExp)) / span
             bw = ratio * maxBarW
             if bw < 6.0 { bw = 6.0 }
@@ -982,10 +1214,10 @@ func renderOverviewSvg(rawJson: str, theme: str) -> str {
                 stroke = upFill
             }
 
-            txtY = by + 12.5
+            txtY = by + 11.5
             valX = axisX + bw + 8.0
             sb.append("    <text x=\"56.0\" y=\"" + txtY.toFloat(1) + "\" text-anchor=\"end\" class=\"" + lblCls + "\">" + rName + "</text>\n")
-            sb.append("    <rect x=\"66.0\" y=\"" + by.toFloat(1) + "\" width=\"" + bw.toFloat(1) + "\" height=\"17\" rx=\"5\" ry=\"5\" fill=\"" + fill + "\" stroke=\"" + stroke + "\" stroke-width=\"2\"/>\n")
+            sb.append("    <rect x=\"66.0\" y=\"" + by.toFloat(1) + "\" width=\"" + bw.toFloat(1) + "\" height=\"" + barH + "\" rx=\"4.5\" ry=\"4.5\" fill=\"" + fill + "\" stroke=\"" + stroke + "\" stroke-width=\"1.8\"/>\n")
             sb.append("    <text x=\"" + valX.toFloat(1) + "\" y=\"" + txtY.toFloat(1) + "\" class=\"" + valCls + "\">" + fmtVal(v, unit) + "</text>\n")
         }
 
@@ -1023,6 +1255,11 @@ func main() {
         file.writeAll(initReqPath, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n")
 
         rowUpcom = benchUpcom(repoDir, benchDir, work, initReqPath)
+        hasRust = process.capture("command -v rustc 2>/dev/null").trim() != ""
+        rowRust = ""
+        if hasRust {
+            rowRust = benchRust(work, initReqPath)
+        }
         rowGo = benchGo(work, initReqPath)
         rowNode = benchNode(work, initReqPath)
         rowPy = benchPython(work, initReqPath)
@@ -1032,6 +1269,10 @@ func main() {
         sb = StrBuf()
         sb.append("[\n")
         sb.append(rowUpcom)
+        if rowRust != "" {
+            sb.append(",\n")
+            sb.append(rowRust)
+        }
         sb.append(",\n")
         sb.append(rowGo)
         sb.append(",\n")
@@ -1042,6 +1283,10 @@ func main() {
         rawJson = sb.str()
 
         file.writeAll(outJson, rawJson)
+        envPath = os.env("BENCH_ENV_JSON")
+        if envPath != "" && file.exists(envPath) {
+            file.writeAll(benchDir + "/environment.json", file.readAll(envPath))
+        }
         print(rawJson)
         io.flush()
     }
