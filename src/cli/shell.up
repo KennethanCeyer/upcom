@@ -169,7 +169,7 @@ func shellExecHostLine(hub: GroupHub, raw: str) -> int {
         print(uiKv("clipboard", rep.clipBackend))
         return 0
     }
-    if line.startsWith("/send ") {
+    if line == "/send" || line.startsWith("/send ") {
         toks = shellSplit(line)
         if len(toks) < 2 {
             print(uiErr("usage: /send <file> [@peer]"))
@@ -274,7 +274,7 @@ func shellExecClientLine(client: GroupClient, raw: str) -> int {
         print(uiKv("clipboard", rep.clipBackend))
         return 0
     }
-    if line.startsWith("/send ") {
+    if line == "/send" || line.startsWith("/send ") {
         toks = shellSplit(line)
         if len(toks) < 2 {
             print(uiErr("usage: /send <file> [@peer]"))

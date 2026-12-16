@@ -1,0 +1,262 @@
+##! Unit tests covering JoinCode IPv6 edge cases, protocol presence path matching, file reassembly/write errors, web bridge auth/pause/remove/404 paths, CLI suggestion scoring/truncation, shell prompt tab-cycling, and CLI command error branches.
+
+import os
+import file
+import path
+import json
+import crypto
+import term
+import core.code
+import core.crypto_e2ee
+import core.protocol
+import transfer.files
+import web.server
+import session.hub
+import session.client
+import cli.suggest
+import cli.shell
+import cli.commands
+import HttpRequest, parseHttpRequest from protocol.http_parser
+
+test "code ipv6 bracketed format, embedded ipv4, single-zero format, and unsupported mode byte" {
+    # Already-bracketed IPv6 host
+    assert_eq(codeFormatHostPort("[::1]", 43991), "[::1]:43991")
+
+    # Uncompressed IPv6 with embedded IPv4 tail (without '::') + invalid embedded IPv4
+    mapped = codeParseIpv6("0:0:0:0:0:ffff:192.0.2.1")
+    assert_eq(len(mapped), 16)
+    assert_eq(mapped[12], 192)
+    assert_eq(mapped[15], 1)
+    assert_eq(len(codeParseIpv6("0:0:0:0:0:ffff:999.0.2.1")), 0)
+
+    # Single zero hextet must NOT be compressed to '::' (RFC 5952 Section 4.2.2)
+    singleZero = codeParseIpv6("2001:db8:0:1:2:3:4:5")
+    assert_eq(len(singleZero), 16)
+    assert_eq(codeFormatIpv6(singleZero), "2001:db8:0:1:2:3:4:5")
+
+    # Construct v2 join code with unsupported mode=2 and valid CRC8 -> rejected
+    badRaw = List<int>()
+    # header byte: version 2 (2 << 5 = 64) | mode 2 (2 << 3 = 16) = 80
+    badRaw.push(80)
+    # 16 bytes ipv6 + 2 bytes port + 10 bytes secret
+    for i in range(28) {
+        badRaw.push(1)
+    }
+    badRaw.push(codeCrc8(badRaw))
+    badCode = codeB32EncodeGrouped(badRaw)
+    jcBad = codeDecode(badCode)
+    assert(!jcBad.valid)
+    assert(jcBad.err.contains("unsupported ipv6 join code mode"))
+}
+
+test "protocol presence checkPath matching and file transfer missing chunk / unwritable dest errors" {
+    # Presence snapshot with checkPath matching exact, child, and parent worktrees
+    sMap = Map<str, str>()
+    sMap["agent-a"] = protoBuildPresenceJson("agent-a", "coding", "/repo/wt-a", "feat/a", "task-a", "plan-a", "src/a.up", "tcp", 1000)
+    sMap["agent-b"] = protoBuildPresenceJson("agent-b", "coding", "/repo/wt-a/sub", "feat/b", "task-b", "plan-b", "src/b.up", "ipc", 1000)
+    snapExact = json.parse(protoFormatPresenceSnapshot("host", sMap, "/repo/wt-a"))
+    assert(snapExact.isValid())
+    assert(snapExact.get("conflicts").len() >= 1)
+
+    snapChild = json.parse(protoFormatPresenceSnapshot("host", sMap, "/repo/wt-a/nested/file.up"))
+    assert(snapChild.isValid())
+    assert(snapChild.get("conflicts").len() >= 1)
+
+    # File transfer reassembly with missing chunk index
+    metaEnv = WireEnvelope()
+    metaEnv.kind = "file_meta"
+    metaEnv.msgId = "tr-miss"
+    metaEnv.fromPeer = "alice"
+    metaEnv.toPeer = "bob"
+    metaEnv.fileName = "demo.bin"
+    metaEnv.fileSize = 6
+    metaEnv.fileSha256 = crypto.sha256("616263646566")
+    metaEnv.chunkTotal = 2
+    stMiss = fileBeginReceive(metaEnv)
+    # Simulate chunksReceived reaching chunkTotal while chunk index 0 is absent
+    stMiss.chunksReceived = 1
+    ch1 = WireEnvelope()
+    ch1.kind = "file_chunk"
+    ch1.msgId = "tr-miss"
+    ch1.chunkIdx = 1
+    ch1.chunkTotal = 2
+    ch1.dataHex = "646566"
+    tmpDir = path.join(file.tempDir().replace("\\", "/"), "upcom_fedge_" + str(os.pid()))
+    file.mkdirAll(tmpDir)
+    assert(!fileAcceptChunk(stMiss, ch1, tmpDir))
+    assert(stMiss.err.contains("missing chunk"))
+
+    # File write failure when destDir points to an existing regular file instead of a directory
+    blockerFile = path.join(tmpDir, "not_a_dir.txt")
+    file.writeAll(blockerFile, "blocker")
+    meta2 = WireEnvelope()
+    meta2.kind = "file_meta"
+    meta2.msgId = "tr-wr"
+    meta2.fromPeer = "alice"
+    meta2.toPeer = "bob"
+    meta2.fileName = "out.bin"
+    meta2.fileSize = 3
+    meta2.fileSha256 = crypto.sha256("616263")
+    meta2.chunkTotal = 1
+    stWr = fileBeginReceive(meta2)
+    ch0 = WireEnvelope()
+    ch0.kind = "file_chunk"
+    ch0.msgId = "tr-wr"
+    ch0.chunkIdx = 0
+    ch0.chunkTotal = 1
+    ch0.dataHex = "616263"
+    assert(!fileAcceptChunk(stWr, ch0, blockerFile))
+    assert(stWr.err.contains("failed to write"))
+    file.remove(blockerFile)
+    file.remove(tmpDir)
+}
+
+test "web bridge server auth failures, peer removal 403, paused 423, upload write 500, and 404" {
+    tmpDir = path.join(file.tempDir().replace("\\", "/"), "upcom_wedge_" + str(os.pid()))
+    file.mkdirAll(tmpDir)
+    blocker = path.join(tmpDir, "blocker_file")
+    file.writeAll(blocker, "x")
+
+    sec = "0123456789abcdef0123"
+    code = codeEncode("127.0.0.1", 43210, sec, true, false, false)
+    roomKey = e2eeDeriveRoomKey(sec, "")
+    state = WebBridgeState(roomKey, "", "host-peer", tmpDir)
+    router = webBuildRouter()
+
+    # 1. /api/auth missing code -> 404
+    rNoCode = parseHttpRequest("POST /api/auth HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n\r\n{}", 65536)
+    assert_eq(webHandleRequest(rNoCode, router, state).statusCode, 404)
+
+    # 2. /api/auth wrong code -> 404
+    wrongCode = codeEncode("127.0.0.1", 43210, "fedcba9876543210fedc", true, false, false)
+    wrongBody = "{\"code\":\"" + wrongCode + "\",\"peer\":\"web-a\"}"
+    rWrong = parseHttpRequest("POST /api/auth HTTP/1.1\r\nHost: localhost\r\nContent-Length: " + str(len(wrongBody)) + "\r\n\r\n" + wrongBody, 65536)
+    assert_eq(webHandleRequest(rWrong, router, state).statusCode, 404)
+
+    # 3. Authenticate two web peers so removeWebPeer iterates past first element
+    b1 = "{\"code\":\"" + code + "\",\"name\":\"web-one\"}"
+    r1 = parseHttpRequest("POST /api/auth HTTP/1.1\r\nHost: localhost\r\nContent-Length: " + str(len(b1)) + "\r\n\r\n" + b1, 65536)
+    res1 = webHandleRequest(r1, router, state)
+    assert_eq(res1.statusCode, 200)
+    tok1 = json.parse(res1.body).get("token").asStr()
+
+    b2 = "{\"code\":\"" + code + "\",\"name\":\"web-two\"}"
+    r2 = parseHttpRequest("POST /api/auth HTTP/1.1\r\nHost: localhost\r\nContent-Length: " + str(len(b2)) + "\r\n\r\n" + b2, 65536)
+    res2 = webHandleRequest(r2, router, state)
+    assert_eq(res2.statusCode, 200)
+    tok2 = json.parse(res2.body).get("token").asStr()
+
+    assert(state.removeWebPeer("web-two"))
+    # Removed peer token -> 403 peer removed
+    rRem = parseHttpRequest("GET /api/state HTTP/1.1\r\nHost: localhost\r\nX-Upcom-Peer: web-two\r\nX-Upcom-Token: " + tok2 + "\r\n\r\n", 65536)
+    resRem = webHandleRequest(rRem, router, state)
+    assert_eq(resRem.statusCode, 403)
+    assert(resRem.body.contains("peer removed"))
+
+    # 4. Paused room rejects /api/clip and /api/file with 423
+    state.paused = true
+    clipBody = "{\"to\":\"all\",\"body\":\"hi\"}"
+    rClip = parseHttpRequest("POST /api/clip HTTP/1.1\r\nHost: localhost\r\nX-Upcom-Peer: web-one\r\nX-Upcom-Token: " + tok1 + "\r\nContent-Length: " + str(len(clipBody)) + "\r\n\r\n" + clipBody, 65536)
+    assert_eq(webHandleRequest(rClip, router, state).statusCode, 423)
+
+    upBody = "{\"to\":\"all\",\"fileName\":\"a.txt\",\"dataHex\":\"6869\"}"
+    rUp = parseHttpRequest("POST /api/file HTTP/1.1\r\nHost: localhost\r\nX-Upcom-Peer: web-one\r\nX-Upcom-Token: " + tok1 + "\r\nContent-Length: " + str(len(upBody)) + "\r\n\r\n" + upBody, 65536)
+    assert_eq(webHandleRequest(rUp, router, state).statusCode, 423)
+
+    # 5. Unpause and trigger upload write failure -> 500
+    state.paused = false
+    state.receivedDir = blocker
+    assert_eq(webHandleRequest(rUp, router, state).statusCode, 500)
+
+    # 6. Unknown authenticated handler id -> fallback 404 (line 289)
+    router.get("/api/noop", 99)
+    rUnk = parseHttpRequest("GET /api/noop HTTP/1.1\r\nHost: localhost\r\nX-Upcom-Peer: web-one\r\nX-Upcom-Token: " + tok1 + "\r\n\r\n", 65536)
+    assert_eq(webHandleRequest(rUnk, router, state).statusCode, 404)
+
+    file.remove(blocker)
+    file.remove(tmpDir)
+}
+
+test "cli suggest scoring/truncation, shell prompt tab-active, shell error usages, and command failure paths" {
+    term.setColor(false)
+    tmpBase = path.join(file.tempDir().replace("\\", "/"), "upcom_cedge_" + str(os.pid()))
+    file.mkdirAll(tmpBase)
+    prevHome = os.env("UPCOM_HOME")
+    os.setEnv("UPCOM_HOME", tmpBase)
+    out {
+        os.setEnv("UPCOM_HOME", prevHome)
+    }
+
+    # Suggest: delimiter match after '-', selfPeer hint, missing scanDir, and >8 files truncation
+    rDelim = suggestAnalyze("@beta", ["alpha-beta", "self-peer"], "self-peer", "")
+    assert(len(rDelim.candidates) >= 1)
+    rSelf = suggestAnalyze("@self", ["self-peer", "other"], "self-peer", "")
+    assert(len(rSelf.candidates) >= 1)
+
+    rNoDir = suggestAnalyze("/send " + path.join(tmpBase, "no_such_dir") + "/a", List<str>(), "me", "")
+    assert_eq(len(rNoDir.candidates), 0)
+
+    manyDir = path.join(tmpBase, "many")
+    file.mkdirAll(manyDir)
+    for fi in range(11) {
+        file.writeAll(path.join(manyDir, "item_" + str(fi) + ".txt"), "x")
+    }
+    rMany = suggestAnalyze("/send " + manyDir + "/item_", List<str>(), "me", "")
+    assert_eq(len(rMany.candidates), 8)
+    for fi in range(11) {
+        file.remove(path.join(manyDir, "item_" + str(fi) + ".txt"))
+    }
+    file.remove(manyDir)
+
+    # ShellPrompt pressing Tab twice exercises tabActive == true in currentSuggestion()
+    spPeers = List<str>()
+    spPeers.push("alice")
+    spPeers.push("alicia")
+    sp = ShellPrompt("p > ")
+    sp.setPeers(spPeers, "host")
+    assert_eq(sp.feedKey(64), "")
+    assert_eq(sp.feedKey(9), "")
+    sTab = sp.currentSuggestion()
+    assert(len(sTab.candidates) >= 1)
+    assert_eq(sp.feedKey(9), "")
+    assert_eq(sp.feedKey(13), "line")
+
+    # Shell host /send usage error + client /send usage error + disconnected /clip and plain message errors
+    h = GroupHub("sh-e", "127.0.0.1", "127.0.0.1", 0, "", false, 0)
+    assert_eq(shellExecHostLine(h, "/send"), 0)
+
+    c = GroupClient()
+    assert_eq(shellExecClientLine(c, "/send"), 0)
+    assert_eq(shellExecClientLine(c, "/clip hello"), 0)
+    assert_eq(shellExecClientLine(c, "hello while disconnected"), -1)
+    file.remove(tmpBase)
+}
+
+test "cli command failure paths for ipv6 host bind, send, and clip" {
+    term.setColor(false)
+    tmpBase = path.join(file.tempDir().replace("\\", "/"), "upcom_cmdedge_" + str(os.pid()))
+    file.mkdirAll(tmpBase)
+    prevHome = os.env("UPCOM_HOME")
+    os.setEnv("UPCOM_HOME", tmpBase)
+    out {
+        os.setEnv("UPCOM_HOME", prevHome)
+    }
+
+    # cmdHost bind failures with --ipv6 and with IPv6 advertised host + invalid bind
+    assert_eq(cmdHost(["--ipv6", "--bind", "2001:db8::1", "--port", "44999"]), 1)
+    assert_eq(cmdHost(["--ip", "::1", "--bind", "2001:db8::1", "--port", "44999"]), 1)
+    # Also exercise preferIpv6 with default bindHost=0.0.0.0 and explicit --serve-ms 20 (stops cleanly)
+    if codeIsIpv6("::1") {
+        rcV6 = cmdHost(["--ipv6", "--port", "0", "--no-web", "--serve-ms", "20"])
+        assert(rcV6 == 0 || rcV6 == 1)
+        rcAdv = cmdHost(["--ip", "::1", "--port", "0", "--no-web", "--serve-ms", "20"])
+        assert(rcAdv == 0 || rcAdv == 1)
+    }
+
+    # cmdSend and cmdClip failure paths against closed/unreachable join code
+    badCode = codeEncode("127.0.0.1", 1, "0123456789abcdef0123", false, false, false)
+    assert_eq(cmdSend(["--code", badCode, "hello"]), 1)
+    assert_eq(cmdClip(["--code", badCode, "all", "clip-text"]), 1)
+
+    file.remove(tmpBase)
+}

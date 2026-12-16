@@ -1,0 +1,665 @@
+##! Live loopback and unit edge-case tests covering IPv6 TCP/UDP + UDP probes, TCP/IPC handshake rejections and name collisions, GroupHub status/kick/ban/pause/drop lifecycles, GroupClient rxBuf/EOF/prune paths, and MCP upcom_status + error branches.
+
+import os
+import file
+import path
+import json
+import net
+import time
+import term
+import atomic
+import c
+import core.code
+import core.crypto_e2ee
+import core.protocol
+import transport.net6
+import transport.ipc_peer
+import transport.tcp_peer
+import transport.udp_probe
+import platform.firewall
+import session.hub
+import session.client
+import session.store
+import cli.shell
+import agent.plug
+import agent.mcp
+
+## Helper creating a connected IPv4 loopback TCP pair `[clientFd, serverFd]` with bounded timeouts.
+## @returns Two-element list `[clientFd, serverFd]`.
+func makeUpcomLoopbackPair() -> List<int> {
+    lfd = net.listen("127.0.0.1", 0, 4)
+    assert(lfd >= 0)
+    port = net.port(lfd)
+    cfd = net.connectTimeout("127.0.0.1", port, 1500)
+    assert(cfd >= 0)
+    sfd = net.accept(lfd)
+    assert(sfd >= 0)
+    net.closeFd(lfd)
+    net.setTimeout(cfd, 1500, 1500)
+    net.setTimeout(sfd, 1500, 1500)
+    return [cfd, sfd]
+}
+
+## Background TCP mock server accepting `count` connections and replying with scripted handshake responses.
+## @param listenFd Listening TCP socket descriptor.
+## @param replyLine Raw line written to each accepted peer after reading its knock.
+## @returns `1` when finished.
+func mockTcpWelcomeResponder(listenFd: int, replyLine: str) -> int {
+    try {
+        sfd = net.accept(listenFd)
+        if sfd >= 0 {
+            net.setTimeout(sfd, 1000, 1000)
+            net.readFd(sfd, 512)
+            net.writeAllFd(sfd, replyLine)
+            time.sleepMs(20)
+            net.closeFd(sfd)
+        }
+    } catch e {
+        return 0
+    }
+    return 1
+}
+
+## Background AF_UNIX mock server accepting one connection and writing `replyLine` after reading knock.
+## @param listenFd Listening Unix socket descriptor.
+## @param replyLine Raw line written to the accepted peer.
+## @returns `1` when finished.
+func mockIpcWelcomeResponder(listenFd: int, replyLine: str) -> int {
+    try {
+        deadline = time.nowMs() + 3000
+        sfd = -1
+        while sfd < 0 && time.nowMs() < deadline {
+            sfd = net.acceptNb(listenFd)
+            if sfd < 0 { time.sleepMs(5) }
+        }
+        if sfd >= 0 {
+            net.setNonBlocking(sfd, false)
+            net.setTimeout(sfd, 1000, 1000)
+            net.readFd(sfd, 512)
+            net.writeAllFd(sfd, replyLine)
+            time.sleepMs(20)
+            net.closeFd(sfd)
+        }
+    } catch e {
+        return 0
+    }
+    return 1
+}
+
+## Background IPv6 GroupHub runner servicing UDP probes and IPv6 client connections until stopped.
+## @param stopAtom Shared atomic flag; non-zero stops the hub.
+## @param readyAtom Shared atomic flag set to `1` once started (or `-1` on bind failure).
+## @param baseDir Isolated UPCOM_HOME directory.
+## @param codeOutPath Path where joinCode and udpPort (`code|udpPort`) are written.
+## @returns `1` on clean shutdown.
+func bgV6HubRunner(stopAtom: int, readyAtom: int, baseDir: str, codeOutPath: str) -> int {
+    os.setEnv("UPCOM_HOME", baseDir)
+    hub = GroupHub("v6-host", "::1", "", 0, "", true, 0)
+    if !hub.start() {
+        atomic.store(readyAtom, -1)
+        return -1
+    }
+    file.writeAll(codeOutPath, hub.joinCode + "|" + str(hub.udpPort) + "|" + hub.roomKey)
+    atomic.store(readyAtom, 1)
+    deadline = time.nowMs() + 8000
+    while atomic.load(stopAtom) == 0 && time.nowMs() < deadline {
+        hub.step(10)
+    }
+    hub.stop()
+    return 1
+}
+
+## Background IPv4 GroupHub runner exercising status snapshot, ping, peers_req, pause, kick, ban, and clean disconnect.
+## @param stopAtom Shared atomic flag to stop the hub.
+## @param phaseAtom Shared atomic phase coordinator.
+## @param baseDir Isolated UPCOM_HOME directory.
+## @param codePath File where joinCode is written once ready.
+## @returns Count of completed hub-side edge checks.
+func bgFullHubEdgeRunner(stopAtom: int, phaseAtom: int, baseDir: str, codePath: str) -> int {
+    os.setEnv("UPCOM_HOME", baseDir)
+    term.setColor(false)
+    hub = GroupHub("edge-host", "127.0.0.1", "127.0.0.1", 0, "", true, 0)
+    if !hub.start() {
+        atomic.store(phaseAtom, -1)
+        return 0
+    }
+    checks = 0
+    # Publish initial host presence so late joiners receive sendStatusSnapshotToPeer
+    initSt = protoBuildPresenceJson("edge-host", "ready", "/repo/main", "main", "coord", "plan", "src/a.up", "tcp", time.nowMs())
+    hub.setHostStatus(initSt)
+    if hub.statusSnapshotJson("/repo/main").contains("edge-host") { checks += 1 }
+    file.writeAll(codePath, hub.joinCode)
+    atomic.store(phaseAtom, 1)
+
+    # Wait until phase 2 (alice + bob + carol joined and sent ping/peers_req/status)
+    deadline = time.nowMs() + 8000
+    while atomic.load(phaseAtom) < 2 && atomic.load(stopAtom) == 0 && time.nowMs() < deadline {
+        hub.step(10)
+    }
+    # Pause hub briefly while alice sends a message (ignored by paused guard), then unpause
+    hub.paused = true
+    pEnv = protoMakeMsg("alice", "all", "ignored-while-paused", time.nowMs())
+    hub.routeEnvelope("alice", pEnv)
+    hub.paused = false
+
+    # Kick bob via shellExecHostLine (covers shell.up line 115 and hub.up line 448)
+    if shellExecHostLine(hub, "/kick bob") == 0 { checks += 1 }
+    # Kick a web peer too (covers hub.up line 452)
+    hub.webState.webPeers.push("web-ghost")
+    hub.webState.peers.push("web-ghost")
+    if hub.kickPeer("web-ghost") { checks += 1 }
+
+    # Update host status with connected peers (alice, carol) to broadcast presence
+    hub.setHostStatus(protoBuildPresenceJson("edge-host", "active", "/repo/main", "main", "t2", "p2", "b.up", "tcp", time.nowMs()))
+    atomic.store(phaseAtom, 3)
+
+    # Wait until phase 4 (alice observed bob removed & status pruned)
+    while atomic.load(phaseAtom) < 4 && atomic.load(stopAtom) == 0 && time.nowMs() < deadline {
+        hub.step(10)
+    }
+
+    # Ban alice while carol stays connected (covers hub.up lines 476-486)
+    hub.banPeer("alice")
+    # Exercise banned peer guard on presence and msg envelopes (hub.up lines 546, 561)
+    hub.routeEnvelope("alice", protoMakePresence("alice", initSt, time.nowMs()))
+    hub.routeEnvelope("alice", protoMakeMsg("alice", "all", "blocked", time.nowMs()))
+    atomic.store(phaseAtom, 5)
+
+    # Step while alice retries (denied via isDenied lines 647-648) and carol disconnects (dropPeerFd lines 755-756, 785)
+    while atomic.load(stopAtom) == 0 && time.nowMs() < deadline {
+        hub.step(10)
+    }
+    hub.stop()
+    return checks
+}
+
+## Background MCP host runner for upcom_status (host + client), upcom_join saved session, and error paths.
+## @param stopAtom Shared atomic flag to stop host.
+## @param readyAtom Shared atomic readiness flag.
+## @param baseDir Isolated UPCOM_HOME directory.
+## @param codeFile Path where host joinCode is written.
+## @returns `1` when all host-side MCP checks passed.
+func bgMcpStatusHost(stopAtom: int, readyAtom: int, baseDir: str, codeFile: str) -> int {
+    os.setEnv("UPCOM_HOME", baseDir)
+    st = McpSessionState()
+    okCount = 0
+
+    # Idle status and idle clipboard errors (pass non-empty text to reach mode == idle branch line 437)
+    idleSt = mcpDispatchTool(st, "upcom_status", json.object())
+    if idleSt.get("isError").asBool() { okCount += 1 }
+    idleClipArgs = json.object()
+    idleClipArgs.setStr("text", "idle-clip")
+    idleClip = mcpDispatchTool(st, "upcom_clipboard", idleClipArgs)
+    if idleClip.get("isError").asBool() { okCount += 1 }
+
+    # Host bind failure path
+    badHostArgs = json.object()
+    badHostArgs.setStr("name", "bad-h")
+    badHostArgs.setStr("bind", "2001:db8::1")
+    badHostArgs.setInt("port", 44888)
+    badHostRes = mcpDispatchTool(st, "upcom_host", badHostArgs)
+    if badHostRes.get("isError").asBool() { okCount += 1 }
+
+    # Start valid host on loopback
+    hArgs = json.object()
+    hArgs.setStr("name", "mcp-h")
+    hArgs.setStr("bind", "127.0.0.1")
+    hArgs.setStr("ip", "127.0.0.1")
+    hArgs.setInt("port", 0)
+    hRes = mcpDispatchTool(st, "upcom_host", hArgs)
+    hInfo = json.parse(hRes.get("content").at(0).get("text").asStr())
+    code = hInfo.get("code").asStr()
+    file.writeAll(codeFile, code)
+
+    # Host upcom_status with update + checkPath
+    sArgs = json.object()
+    sArgs.setStr("state", "working")
+    sArgs.setStr("worktree", "/wt/host")
+    sArgs.setStr("branch", "main")
+    sArgs.setStr("task", "cov")
+    sArgs.setStr("plan", "tests")
+    sArgs.setStr("files", "src/a.up")
+    sArgs.setStr("checkPath", "/wt/host")
+    sRes = mcpDispatchTool(st, "upcom_status", sArgs)
+    if !sRes.get("isError").asBool() && sRes.get("content").at(0).get("text").asStr().contains("mcp-h") { okCount += 1 }
+
+    # Host upcom_send_file missing file error
+    mfArgs = json.object()
+    mfArgs.setStr("to", "all")
+    mfArgs.setStr("path", path.join(baseDir, "does_not_exist.bin"))
+    mfRes = mcpDispatchTool(st, "upcom_send_file", mfArgs)
+    if mfRes.get("isError").asBool() { okCount += 1 }
+
+    # upcom_doctor with target code (covers rep.targetChecked)
+    dArgs = json.object()
+    dArgs.setStr("code", code)
+    dRes = mcpDispatchTool(st, "upcom_doctor", dArgs)
+    if dRes.get("content").at(0).get("text").asStr().contains("targetReachable") { okCount += 1 }
+
+    atomic.store(readyAtom, 1)
+    deadline = time.nowMs() + 8000
+    while atomic.load(stopAtom) == 0 && time.nowMs() < deadline {
+        st.hub.step(10)
+    }
+    mcpDispatchTool(st, "upcom_leave", json.object())
+    return okCount
+}
+
+test "net6 ipv6 udp/tcp errors, dual-stack hub, ipv6 udp probe, firewall doctor v6, and ipv6 client dial" {
+    # Pure net6 helpers that work on every platform
+    emptyPkt = Net6UdpPacket()
+    assert_eq(emptyPkt.peerPort, 0)
+    mappedSa = net6MakeSockaddr6("127.0.0.1", 8080)
+    assert(net6ReadSockaddrPort(mappedSa) == 8080 || !net6Supported())
+    zeroSa = c.alloc(32)
+    zeroSa.zero()
+    assert_eq(net6FormatSockaddrHost(zeroSa), "")
+    _ = net6LocalIpv6()
+
+    if !net6Supported() { return }
+
+    # Invalid/unassigned IPv6 bind failures for TCP and UDP
+    assert_eq(net6ListenTcp("2001:db8::1", 44777, 4, false), -1)
+    assert_eq(net6UdpBind("2001:db8::1", 44777, false), -1)
+
+    # Dual-stack UDP bind + invalid sendTo/recvFrom guards
+    uDs = net6UdpBind("::", 0, true)
+    if uDs >= 0 { net.closeFd(uDs) }
+    assert_eq(net6UdpSendTo(-1, "::1", 1234, "x"), -1)
+    assert_eq(net6UdpRecvFrom(-1, 64).data, "")
+
+    # Live IPv6 UDP loopback sendTo / recvFrom roundtrip
+    uSrv = net6UdpBind("::1", 0, false)
+    uCli = net6UdpBind("::1", 0, false)
+    if uSrv >= 0 && uCli >= 0 {
+        uPort = net6LocalPort(uSrv)
+        net.setTimeout(uSrv, 500, 500)
+        assert(net6UdpSendTo(uCli, "::1", uPort, "PING6") > 0)
+        got6 = net6UdpRecvFrom(uSrv, 0)
+        assert_eq(got6.data, "PING6")
+        assert_eq(got6.peerHost, "::1")
+        assert(got6.peerPort > 0)
+        net.closeFd(uSrv)
+        net.closeFd(uCli)
+    }
+
+    # Connection refused on unused IPv6 loopback port
+    tmpL6 = net6ListenTcp("::1", 0, 4, false)
+    if tmpL6 >= 0 {
+        unusedP6 = net6LocalPort(tmpL6)
+        net.closeFd(tmpL6)
+        assert_eq(net6ConnectTimeout("::1", unusedP6, 250), -1)
+    }
+
+    # Dual-stack 0.0.0.0 hub + "::" hub + failed IPv6 bind hub
+    tmpBase = path.join(file.tempDir().replace("\\", "/"), "upcom_v6e_" + str(os.pid()))
+    file.mkdirAll(tmpBase)
+    prevHome = os.env("UPCOM_HOME")
+    os.setEnv("UPCOM_HOME", tmpBase)
+    out {
+        os.setEnv("UPCOM_HOME", prevHome)
+    }
+
+    dsHub = GroupHub("ds-h", "0.0.0.0", "", 0, "", true, 0)
+    if dsHub.start() {
+        assert(dsHub.webPort > 0)
+        dsHub.stop()
+    }
+    any6Hub = GroupHub("any6-h", "::", "", 0, "", false, 0)
+    if any6Hub.start() {
+        assert(any6Hub.advertisedHost != "")
+        any6Hub.stop()
+    }
+    badHub = GroupHub("bad-h", "2001:db8::1", "", 44777, "", false, 0)
+    assert(!badHub.start())
+    loHub = GroupHub("lo-h", "127.0.0.1", "", 0, "", false, 0)
+    assert(loHub.start())
+    assert_eq(loHub.advertisedHost, "127.0.0.1")
+    loHub.stop()
+
+    # Live background IPv6 hub + UDP v6 probe + firewall doctor v6 + IPv6 GroupClient dial
+    stopA = atomic.new(0)
+    readyA = atomic.new(0)
+    infoPath = path.join(tmpBase, "v6_info.txt")
+    fV6 = up bgV6HubRunner(stopA, readyA, tmpBase, infoPath)
+    out {
+        atomic.store(stopA, 1)
+        down fV6
+        atomic.free(stopA)
+        atomic.free(readyA)
+    }
+    for wi in range(100) {
+        if atomic.load(readyA) != 0 { break }
+        time.sleepMs(10)
+    }
+    assert_eq(atomic.load(readyA), 1)
+    parts = file.readAll(infoPath).split("|")
+    v6Code = parts[0]
+    v6UdpPort = parts[1].toInt()
+    v6RoomKey = parts[2]
+
+    assert(udpProbeHost("::1", v6UdpPort, v6RoomKey, 600))
+    doc6 = fwRunDoctor(v6Code, 600)
+    assert(doc6.targetChecked && doc6.targetReachable)
+
+    # Dial IPv6 hub over TCP using peerDialCode (disable IPC via bogus dir so TCP IPv6 branch runs)
+    prevIpc = os.env("UPCOM_IPC_DIR")
+    os.setEnv("UPCOM_IPC_DIR", path.join(tmpBase, "no_ipc_here"))
+    cli6 = GroupClient()
+    assert(cli6.connect(v6Code, "v6-peer", "", 1500))
+    cli6.disconnect()
+    os.setEnv("UPCOM_IPC_DIR", prevIpc)
+    file.remove(infoPath)
+    file.remove(tmpBase)
+}
+
+test "tcp_peer and ipc_peer handshake error branches, fastPlain decode, and duplicate name collision" {
+    # PeerChannel fastPlain decode ("P|...") + EOF readLine + peerReadHandshakeLine
+    p1 = makeUpcomLoopbackPair()
+    ch1 = PeerChannel()
+    ch1.fd = p1[1]
+    ch1.ok = true
+    ch1.fastPlain = true
+    fastLine = protoEncodeFastEnvelope(protoMakeMsg("alice", "bob", "fast-ok", 123))
+    net.writeAllFd(p1[0], fastLine)
+    gotFast = ch1.recvEnvelope()
+    assert_eq(gotFast.kind, "msg")
+    assert_eq(gotFast.body, "fast-ok")
+    net.closeFd(p1[0])
+    assert_eq(ch1.readLine(), "")
+    ch1.close()
+
+    pHs = makeUpcomLoopbackPair()
+    net.writeAllFd(pHs[0], "HELLO_LINE\n")
+    assert_eq(peerReadHandshakeLine(pHs[1], 128), "HELLO_LINE")
+    net.closeFd(pHs[0])
+    assert_eq(peerReadHandshakeLine(pHs[1], 128), "")
+    net.closeFd(pHs[1])
+
+    # peerDialCode server welcome error paths: malformed W|a|b and bad HMAC tag
+    sec = "0123456789abcdef0123"
+    roomKey = e2eeDeriveRoomKey(sec, "")
+    for badWelcome in ["W|only|three\n", "W|sn1|peer1|host1|0000000000000000\n"] {
+        lfd = net.listen("127.0.0.1", 0, 4)
+        assert(lfd >= 0)
+        port = net.port(lfd)
+        fSrv = up mockTcpWelcomeResponder(lfd, badWelcome)
+        code = codeEncode("127.0.0.1", port, sec, false, false, false)
+        resCh = peerDialCode(code, "cli", "", 1000)
+        down fSrv
+        net.closeFd(lfd)
+        assert(!resCh.ok)
+        assert_eq(resCh.errKind, "auth")
+    }
+
+    # peerAcceptAuth duplicate peer name collision ("dup", "dup-2" -> "dup-3")
+    pDup = makeUpcomLoopbackPair()
+    cNonce = "11223344556677881122334455667788"
+    kTag = e2eeKnockTag(roomKey, cNonce, "dup")
+    net.writeAllFd(pDup[0], protoBuildKnockLine(cNonce, "dup", kTag))
+    lim0 = RateLimiter(5, 5000)
+    existing = List<str>()
+    existing.push("dup")
+    existing.push("dup-2")
+    accDup = peerAcceptAuth(pDup[1], roomKey, "host", existing, lim0, 1000)
+    assert(accDup.ok)
+    assert_eq(accDup.remotePeer, "dup-3")
+    accDup.close()
+    net.closeFd(pDup[0])
+
+    # peerAcceptIpcAuth error paths over loopback TCP pairs (cross-platform: Linux, macOS, Windows!)
+    # 1. Rate-limited IP
+    limBlk = RateLimiter(1, 60000)
+    limBlk.recordFailure("ipc", time.nowMs())
+    pBlk = makeUpcomLoopbackPair()
+    chBlk = peerAcceptIpcAuth(pBlk[1], roomKey, "host", List<str>(), limBlk, 500)
+    assert(!chBlk.ok && chBlk.errKind == "ratelimit")
+    net.closeFd(pBlk[0])
+
+    # 2. Invalid knock (not starting with K|), malformed knock (!= 4 parts), bad HMAC knock
+    for badKnock in ["GET / HTTP/1.1\n", "K|only|three\n", "K|cn1|alice|0000000000000000\n"] {
+        pK = makeUpcomLoopbackPair()
+        net.writeAllFd(pK[0], badKnock)
+        limK = RateLimiter(5, 5000)
+        chK = peerAcceptIpcAuth(pK[1], roomKey, "host", List<str>(), limK, 500)
+        assert(!chK.ok)
+        net.closeFd(pK[0])
+    }
+
+    # 3. Valid IPC knock with duplicate peer name collision ("dup", "dup-2" -> "dup-3")
+    pIpcDup = makeUpcomLoopbackPair()
+    net.writeAllFd(pIpcDup[0], protoBuildKnockLine(cNonce, "dup", kTag))
+    limOk = RateLimiter(5, 5000)
+    chIpcDup = peerAcceptIpcAuth(pIpcDup[1], roomKey, "host", existing, limOk, 1000)
+    assert(chIpcDup.ok && chIpcDup.remotePeer == "dup-3")
+    chIpcDup.close()
+    net.closeFd(pIpcDup[0])
+
+    # Unix-domain IPC tests guarded by ipcSupported()
+    if ipcSupported() {
+        prevDir = os.env("UPCOM_IPC_DIR")
+        prevH = os.env("UPCOM_HOME")
+        os.setEnv("UPCOM_IPC_DIR", "")
+        os.setEnv("UPCOM_HOME", "")
+        defDir = ipcSocketDir()
+        assert(defDir != "")
+        os.setEnv("UPCOM_HOME", prevH)
+        os.setEnv("UPCOM_IPC_DIR", prevDir)
+
+        # plugUserHome() fallback when UPCOM_AGENT_HOME is unset
+        prevPlug = os.env("UPCOM_AGENT_HOME")
+        os.setEnv("UPCOM_AGENT_HOME", "")
+        assert(plugUserHome() != "")
+        os.setEnv("UPCOM_AGENT_HOME", prevPlug)
+
+        assert_eq(ipcListen("/no_such_upcom_dir_xyz/bad.sock", 4), -1)
+        assert_eq(ipcConnect("/no_such_upcom_dir_xyz/bad.sock"), -1)
+
+        tmpIpc = path.join(file.tempDir().replace("\\", "/"), "upcom_ipce_" + str(os.pid()))
+        file.mkdirAll(tmpIpc)
+        os.setEnv("UPCOM_IPC_DIR", tmpIpc)
+        out {
+            os.setEnv("UPCOM_IPC_DIR", prevDir)
+        }
+        assert(!ipcSocketExists(roomKey))
+        sockPath = ipcSocketPath(roomKey)
+
+        # peerDialIpcDecoded error paths: non-W|, malformed W|, invalid HMAC welcome
+        jcIpc = codeDecode(codeEncode("127.0.0.1", 43210, sec, false, false, false))
+        for badIpcW in ["BAD\n", "W|a|b\n", "W|sn1|p1|h1|0000000000000000\n"] {
+            ilfd = ipcListen(sockPath, 4)
+            assert(ilfd >= 0)
+            assert(ipcSocketExists(roomKey))
+            fIpc = up mockIpcWelcomeResponder(ilfd, badIpcW)
+            icRes = peerDialIpcDecoded(jcIpc, "cli", "", 1000)
+            down fIpc
+            net.closeFd(ilfd)
+            ipcUnlink(sockPath)
+            assert(!icRes.ok && icRes.errKind == "auth")
+        }
+        file.remove(tmpIpc)
+    }
+}
+
+test "hub status/ping/peers_req/kick/ban/drop, client rxBuf/prune/EOF, and mcp upcom_status + errors" {
+    tmpBase = path.join(file.tempDir().replace("\\", "/"), "upcom_hmedge_" + str(os.pid()))
+    file.mkdirAll(tmpBase)
+    prevHome = os.env("UPCOM_HOME")
+    os.setEnv("UPCOM_HOME", tmpBase)
+    out {
+        os.setEnv("UPCOM_HOME", prevHome)
+    }
+
+    # Part A: Full GroupHub + 3 GroupClients edge lifecycle
+    stopA = atomic.new(0)
+    phaseA = atomic.new(0)
+    codePath = path.join(tmpBase, "hub_code.txt")
+    fHub = up bgFullHubEdgeRunner(stopA, phaseA, tmpBase, codePath)
+    out {
+        atomic.store(stopA, 1)
+    }
+    for wi in range(100) {
+        if atomic.load(phaseA) != 0 { break }
+        time.sleepMs(10)
+    }
+    assert_eq(atomic.load(phaseA), 1)
+    hubCode = file.readAll(codePath)
+
+    alice = GroupClient()
+    bob = GroupClient()
+    carol = GroupClient()
+    assert(alice.connect(hubCode, "alice", "", 1500))
+    assert(bob.connect(hubCode, "bob", "", 1500))
+    # Connect carol & aliceRetry over TCP (bypass IPC via bogus dir) so TCP accept isDenied + dropPeerFd branches run
+    prevIpcDir = os.env("UPCOM_IPC_DIR")
+    os.setEnv("UPCOM_IPC_DIR", path.join(tmpBase, "force_tcp_only"))
+    assert(carol.connect(hubCode, "carol", "", 1500))
+    os.setEnv("UPCOM_IPC_DIR", prevIpcDir)
+
+    # Send ping, peers_req, and bob presence so alice tracks bob's status
+    pingEnv = WireEnvelope()
+    pingEnv.kind = "ping"
+    pingEnv.fromPeer = "alice"
+    alice.channel.sendEnvelope(pingEnv)
+
+    prEnv = WireEnvelope()
+    prEnv.kind = "peers_req"
+    prEnv.fromPeer = "alice"
+    alice.channel.sendEnvelope(prEnv)
+
+    bob.publishStatus(protoBuildPresenceJson("bob", "busy", "/wt/bob", "b", "t", "p", "f", "tcp", time.nowMs()))
+    time.sleepMs(40)
+    alice.waitReactive(80)
+    bob.waitReactive(80)
+    assert(bob.statusSnapshotJson("").contains("edge-host"))
+
+    # Advance to phase 2 -> hub pauses, kicks bob + web-ghost, updates host status -> sets phase 3
+    atomic.store(phaseA, 2)
+    for wi in range(100) {
+        if atomic.load(phaseA) >= 3 { break }
+        time.sleepMs(10)
+    }
+    assert_eq(atomic.load(phaseA), 3)
+
+    # Alice receives updated peers list (without bob) and prunes bob from peerStatus (client.up lines 185-186)
+    alice.waitReactive(100)
+    alice.drainReadable()
+    assert(!alice.peerStatus.has("bob"))
+
+    # Exercise client.waitReactive when rxBuf already contains a framed newline (client.up lines 233-235)
+    alice.channel.rxBuf = protoEncodeFastEnvelope(protoMakeMsg("edge-host", "alice", "buffered-fast", time.nowMs()))
+    prevFast = alice.channel.fastPlain
+    alice.channel.fastPlain = true
+    assert(alice.waitReactive(50) >= 1)
+    alice.channel.fastPlain = prevFast
+
+    # Bob was kicked -> drainReadable hits EOF & disconnects (client.up lines 172-173)
+    bob.drainReadable()
+    bob.disconnect()
+    # Disconnected client sendFile returns 0 (client.up line 138)
+    assert_eq(bob.sendFile("all", codePath), 0)
+
+    # Advance to phase 4 -> hub bans alice while carol stays connected -> sets phase 5
+    atomic.store(phaseA, 4)
+    for wi in range(100) {
+        if atomic.load(phaseA) >= 5 { break }
+        time.sleepMs(10)
+    }
+    assert_eq(atomic.load(phaseA), 5)
+
+    # Alice reconnect attempt over TCP gets dropped by hub.isDenied right after handshake (hub.up lines 647-648)
+    os.setEnv("UPCOM_IPC_DIR", path.join(tmpBase, "force_tcp_only"))
+    aliceRetry = GroupClient()
+    if aliceRetry.connect(hubCode, "alice", "", 600) {
+        dropped = false
+        for di in range(30) {
+            aliceRetry.drainReadable()
+            if !aliceRetry.channel.ok {
+                dropped = true
+                break
+            }
+            time.sleepMs(10)
+        }
+        assert(dropped)
+        aliceRetry.disconnect()
+    }
+    os.setEnv("UPCOM_IPC_DIR", prevIpcDir)
+    alice.disconnect()
+
+    # Carol disconnects cleanly so hub.step() drops carol via EOF branch (hub.up lines 755-756, 785)
+    carol.disconnect()
+    time.sleepMs(80)
+    atomic.store(stopA, 1)
+    hubChecks = down fHub
+    atomic.free(stopA)
+    atomic.free(phaseA)
+    assert_eq(hubChecks, 3)
+
+    # Part B: MCP upcom_status (host + client), upcom_join saved session + timeoutMs, error branches, and upcomMcpStdinReady
+    stopM = atomic.new(0)
+    readyM = atomic.new(0)
+    mcpCodeFile = path.join(tmpBase, "mcp_code.txt")
+    fMcp = up bgMcpStatusHost(stopM, readyM, tmpBase, mcpCodeFile)
+    for wi in range(100) {
+        if atomic.load(readyM) != 0 { break }
+        time.sleepMs(10)
+    }
+    assert_eq(atomic.load(readyM), 1)
+    mcpCode = file.readAll(mcpCodeFile)
+
+    # Save session so upcom_join with empty code loads it from storeLoadSession() (mcp.up lines 228-229)
+    sRec = SessionRecord()
+    sRec.role = "client"
+    sRec.peerName = "mcp-c"
+    sRec.code = mcpCode
+    storeSaveSession(sRec)
+    cState = McpSessionState()
+    jArgs = json.object()
+    jArgs.setStr("name", "mcp-c")
+    jArgs.setInt("timeoutMs", 1500)
+    jRes = mcpDispatchTool(cState, "upcom_join", jArgs)
+    assert(!jRes.get("isError").asBool())
+
+    # Client upcom_status with update + checkPath (mcp.up lines 305-311)
+    csArgs = json.object()
+    csArgs.setStr("state", "testing")
+    csArgs.setStr("worktree", "/wt/cli")
+    csArgs.setStr("branch", "feat")
+    csArgs.setStr("task", "run")
+    csArgs.setStr("plan", "verify")
+    csArgs.setStr("files", "tests/a.up")
+    csArgs.setStr("checkPath", "/wt/host")
+    csRes = mcpDispatchTool(cState, "upcom_status", csArgs)
+    assert(!csRes.get("isError").asBool())
+
+    # Client upcom_send_file missing file error (mcp.up line 408)
+    cmf = json.object()
+    cmf.setStr("to", "all")
+    cmf.setStr("path", path.join(tmpBase, "missing_client_file.bin"))
+    assert(mcpDispatchTool(cState, "upcom_send_file", cmf).get("isError").asBool())
+
+    # Disconnect underlying client socket to exercise mcp send & clipboard error paths (mcp.up lines 331, 433)
+    cState.client.disconnect()
+    sBad = json.object()
+    sBad.setStr("to", "all")
+    sBad.setStr("message", "nope")
+    assert(mcpDispatchTool(cState, "upcom_send", sBad).get("isError").asBool())
+    cBad = json.object()
+    cBad.setStr("to", "all")
+    cBad.setStr("text", "nope")
+    assert(mcpDispatchTool(cState, "upcom_clipboard", cBad).get("isError").asBool())
+
+    # Exercise upcomMcpStdinReady(0) non-blocking poll helper (mcp.up lines 542-555)
+    _ = upcomMcpStdinReady(0)
+
+    mcpDispatchTool(cState, "upcom_leave", json.object())
+    atomic.store(stopM, 1)
+    mcpHostChecks = down fMcp
+    atomic.free(stopM)
+    atomic.free(readyM)
+    assert_eq(mcpHostChecks, 6)
+
+    file.remove(codePath)
+    file.remove(mcpCodeFile)
+    file.remove(tmpBase)
+}
