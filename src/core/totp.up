@@ -1,5 +1,6 @@
 ##! Optional RFC 6238 TOTP (Google Authenticator & KeePassXC/KeePassDX compatible) two-factor authentication with salted iterated recovery codes, monotonic anti-replay, constant-time verification, and exponential brute-force lockout.
 
+import c
 import crypto
 import file
 import json
@@ -816,5 +817,7 @@ func totpSaveFile(fp: str, st: TotpStore) -> nil {
     dir = path.dir(fp)
     if dir != "" { file.mkdirAll(dir) }
     file.writeAll(fp, totpStoreToJson(st) + "\n")
-    _ = totpLibcChmod(fp, 384)
+    if !os.platform().toLower().contains("win") && c.has_sym("libc.so.6|libSystem.B.dylib", "chmod") {
+        _ = totpLibcChmod(fp, 384)
+    }
 }
