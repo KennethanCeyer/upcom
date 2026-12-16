@@ -16,7 +16,7 @@ export func InstallPage({ navigate }) {
 
             <h2 style={{ fontSize: "20px", marginTop: "32px" }}>One-Line Install (Linux & macOS)</h2>
             <p style={{ color: "var(--text-secondary)" }}>
-                Install directly into <code>~/.local/bin/upcom</code> with curl or wget. Set <code>UPCOM_INSTALL_DIR</code> or <code>UPCOM_REF</code> to customize the target directory or pin a release tag.
+                Downloads the SHA-256 verified prebuilt release binary into <code>~/.local/bin/upcom</code> (with automatic source fallback if needed). Set <code>UPCOM_INSTALL_DIR</code> or <code>UPCOM_REF</code> to customize the target directory or pin a release tag.
             </p>
             <CodeBlock
                 title="curl"
