@@ -480,6 +480,7 @@ test "ShellPrompt raw-mode line editing and history" {
     assertEq(ed.feedKey(4), "eof")
     assertEq(ed.feedKey(3), "eof")
     assertEq(ed.feedKey(-1), "eof")
+    term.historyClear()
 }
 
 test "context-aware auto-suggestion for @peers, slash commands, file paths, history, and Tab cycling" {
@@ -581,5 +582,6 @@ test "context-aware auto-suggestion for @peers, slash commands, file paths, hist
     assertTrue(ed.dismissed)
     assertEq(len(ed.currentSuggestion().candidates), 0)
 
+    term.historyClear()
     file.remove(path.join(tmpDir, "release.bin"))
 }

@@ -662,6 +662,7 @@ func shellRunHost(hub: GroupHub) -> int {
     }
     if useRaw { term.rawMode(false) }
     term.historySave(hist)
+    term.historyClear()
     return 0
 }
 
@@ -702,5 +703,6 @@ func shellRunClient(client: GroupClient) -> int {
     }
     if useRaw { term.rawMode(false) }
     term.historySave(hist)
+    term.historyClear()
     return 0
 }
