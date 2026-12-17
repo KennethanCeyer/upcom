@@ -11,7 +11,7 @@ import path
 import codeEncode, codeIsIpv6 from core.code
 import aeadFrameMagic, aeadHeaderBytes, aeadTagBytes, aeadMaxFrameBody, aeadBytesToHex from core.aead_bin
 import E2eeSession, RateLimiter, e2eeDeriveRoomKey from core.crypto_e2ee
-import WireEnvelope, protoSanitizePeerName, protoSanitizeChannel, protoOpenEnvelope, protoSealEnvelope, protoEncodeFastEnvelope, protoDecodeFastEnvelope, protoMakePeers, protoMakeMsg, protoMakeClip, protoMakePresence, protoFormatPresenceSnapshot, protoEnvelopeFromJson, protoEnvelopeToJson, protoBinKindCode, protoBinPayloadSize, protoEncodeBinEnvelope, protoDecodeBinEnvelope, protoBinPeekTarget, protoBinPeekFrom from core.protocol
+import WireEnvelope, protoSanitizePeerName, protoSanitizeChannel, protoOpenEnvelope, protoSealEnvelope, protoEncodeFastEnvelope, protoDecodeFastEnvelope, protoMakePeers, protoMakeMsg, protoMakeClip, protoMakePresence, protoFormatPresenceSnapshot, protoEnvelopeFromJson, protoEnvelopeToJson, protoBinKindCode, protoBinPayloadSize, protoEncodeBinEnvelope, protoDecodeBinEnvelope, protoBinPeekTarget, protoBinPeekFrom, protoBinBytesEqStr from core.protocol
 import rawIoSupported, rawWriteAll, RawByteBuf, RawTxBuf from transport.raw_io
 import PeerChannel, peerAcceptAuth, peerAcceptIpcAuth from transport.tcp_peer
 import ipcSupported, ipcSocketPath, ipcListen, ipcUnlink from transport.ipc_peer
@@ -27,6 +27,7 @@ import WebBridgeState, webBuildRouter, webServeRawRequest from web.server
 class HubPeer {
     fd: int
     name: str
+    cleanName: str
     remoteHost: str
     remotePort: int
     transport: str
@@ -42,6 +43,7 @@ class HubPeer {
     func init(ch: PeerChannel) {
         this.fd = ch.fd
         this.name = ch.remotePeer
+        this.cleanName = protoSanitizePeerName(ch.remotePeer)
         this.remoteHost = ch.remoteHost
         this.remotePort = ch.remotePort
         this.transport = ch.transport
@@ -1117,30 +1119,33 @@ class GroupHub {
                         this.rxFrames += 1
                         this.rxBytes += totalLen
                         ptPtr12 = rp.offset(hdrLen)
-                        if !this.paused && !this.bannedPeers.has(protoSanitizePeerName(p.name)) {
-                            toPeer12 = protoBinPeekTarget(4, ptPtr12, bodyLen)
-                            fromPeer12 = protoBinPeekFrom(4, ptPtr12, bodyLen)
-                            if fromPeer12 == p.name && toPeer12 != "" && toPeer12 != "all" && toPeer12 != this.hostName {
-                                relayed12 = false
-                                dead12 = List<int>()
-                                for di in range(len(this.peers)) {
-                                    dst = this.peers[di]
-                                    if dst.name == toPeer12 && dst.name != p.name && !dst.fastPlain && dst.useBinV2 && dst.sess.hasRawKeys {
-                                        flen12 = dst.sess.sealLinkAuthFrame(12, bodyLen, rp)
-                                        if flen12 > 0 && rawWriteAll(dst.fd, rp, flen12) {
-                                            this.txFrames += 1
-                                            this.txBytes += flen12
-                                        } else {
-                                            dead12.push(dst.fd)
+                        if !this.paused && (len(this.bannedPeers) == 0 || !this.bannedPeers.has(p.cleanName)) && bodyLen >= 12 {
+                            fl12 = int(ptPtr12.readU8(0)) & 255
+                            tl12 = int(ptPtr12.readU8(1)) & 255
+                            if 12 + fl12 + tl12 <= bodyLen && tl12 > 0 && protoBinBytesEqStr(ptPtr12.offset(12), fl12, p.name) {
+                                toPtr12 = ptPtr12.offset(12 + fl12)
+                                if !protoBinBytesEqStr(toPtr12, tl12, "all") && !protoBinBytesEqStr(toPtr12, tl12, this.hostName) {
+                                    relayed12 = false
+                                    dead12 = List<int>()
+                                    for di in range(len(this.peers)) {
+                                        dst = this.peers[di]
+                                        if dst.fd != p.fd && protoBinBytesEqStr(toPtr12, tl12, dst.name) && !dst.fastPlain && dst.useBinV2 && dst.sess.hasRawKeys {
+                                            flen12 = dst.sess.sealLinkAuthFrame(12, bodyLen, rp)
+                                            if flen12 > 0 && rawWriteAll(dst.fd, rp, flen12) {
+                                                this.txFrames += 1
+                                                this.txBytes += flen12
+                                            } else {
+                                                dead12.push(dst.fd)
+                                            }
+                                            relayed12 = true
+                                            break
                                         }
-                                        relayed12 = true
-                                        break
                                     }
-                                }
-                                if len(dead12) > 0 { this.pruneDeadFds(dead12) }
-                                if relayed12 {
-                                    p.rxRaw.consume(totalLen)
-                                    continue
+                                    if len(dead12) > 0 { this.pruneDeadFds(dead12) }
+                                    if relayed12 {
+                                        p.rxRaw.consume(totalLen)
+                                        continue
+                                    }
                                 }
                             }
                         }
@@ -1158,31 +1163,38 @@ class GroupHub {
                     this.rxFrames += 1
                     this.rxBytes += totalLen
 
-                    # Fast in-place zero-allocation direct peer-to-peer relay (c2s verified -> s2c re-sealed in-place!)
-                    if (kc == 1 || kc == 2 || kc == 3 || kc == 4 || kc == 5 || kc == 11) && !this.paused && !this.bannedPeers.has(protoSanitizePeerName(p.name)) && !(this.webEnabled && len(this.webState.webPeers) > 0) {
-                        toPeer = protoBinPeekTarget(kc, ptPtr, bodyLen)
-                        fromPeer = protoBinPeekFrom(kc, ptPtr, bodyLen)
-                        if fromPeer == p.name && toPeer != "" && toPeer != "all" && toPeer != this.hostName {
-                            relayed = false
-                            deadFast = List<int>()
-                            for di in range(len(this.peers)) {
-                                dst = this.peers[di]
-                                if dst.name == toPeer && dst.name != p.name && !dst.fastPlain && dst.useBinV2 && dst.sess.hasRawKeys {
-                                    flen = dst.sess.sealBinFrame(kc, ptPtr, bodyLen, rp)
-                                    if flen > 0 && rawWriteAll(dst.fd, rp, flen) {
-                                        this.txFrames += 1
-                                        this.txBytes += flen
-                                    } else {
-                                        deadFast.push(dst.fd)
+                    # Fast in-place zero-allocation direct peer-to-peer relay (zero heap strings per message!)
+                    if (kc == 1 || kc == 2 || kc == 3 || kc == 5 || kc == 11) && !this.paused && (len(this.bannedPeers) == 0 || !this.bannedPeers.has(p.cleanName)) && !(this.webEnabled && len(this.webState.webPeers) > 0) {
+                        hdrOff = 12
+                        if kc == 3 { hdrOff = 32 }
+                        if bodyLen >= hdrOff {
+                            flP = int(ptPtr.readU8(0)) & 255
+                            tlP = int(ptPtr.readU8(1)) & 255
+                            if hdrOff + flP + tlP <= bodyLen && tlP > 0 && protoBinBytesEqStr(ptPtr.offset(hdrOff), flP, p.name) {
+                                toPtrP = ptPtr.offset(hdrOff + flP)
+                                if !protoBinBytesEqStr(toPtrP, tlP, "all") && !protoBinBytesEqStr(toPtrP, tlP, this.hostName) {
+                                    relayed = false
+                                    deadFast = List<int>()
+                                    for di in range(len(this.peers)) {
+                                        dst = this.peers[di]
+                                        if dst.fd != p.fd && protoBinBytesEqStr(toPtrP, tlP, dst.name) && !dst.fastPlain && dst.useBinV2 && dst.sess.hasRawKeys {
+                                            flen = dst.sess.sealBinFrame(kc, ptPtr, bodyLen, rp)
+                                            if flen > 0 && rawWriteAll(dst.fd, rp, flen) {
+                                                this.txFrames += 1
+                                                this.txBytes += flen
+                                            } else {
+                                                deadFast.push(dst.fd)
+                                            }
+                                            relayed = true
+                                            break
+                                        }
                                     }
-                                    relayed = true
-                                    break
+                                    if len(deadFast) > 0 { this.pruneDeadFds(deadFast) }
+                                    if relayed {
+                                        p.rxRaw.consume(totalLen)
+                                        continue
+                                    }
                                 }
-                            }
-                            if len(deadFast) > 0 { this.pruneDeadFds(deadFast) }
-                            if relayed {
-                                p.rxRaw.consume(totalLen)
-                                continue
                             }
                         }
                     }

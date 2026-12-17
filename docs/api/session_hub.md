@@ -20,6 +20,7 @@ Active authenticated peer slot tracked by the GroupHub event loop (E2EE TCP v2/v
 | --- | --- |
 | `fd` | `fd: int` |
 | `name` | `name: str` |
+| `cleanName` | `cleanName: str` |
 | `remoteHost` | `remoteHost: str` |
 | `remotePort` | `remotePort: int` |
 | `transport` | `transport: str` |

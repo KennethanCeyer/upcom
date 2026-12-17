@@ -2289,6 +2289,22 @@ Encodes a raw binary file chunk (zero hex bloat!) directly into `dst` (caller ne
 
 **Returns:** Encoded payload byte length, or -1 on invalid header lengths.
 
+### `protoBinBytesEqStr`
+
+```up
+func protoBinBytesEqStr(ptr: Ptr, n: int, s: str) -> bool
+```
+
+Compares `n` raw bytes at `ptr` directly against string `s` with zero heap string allocations.
+
+| Parameter | Description |
+| --- | --- |
+| `ptr` | Pointer to raw bytes. |
+| `n` | Byte length at `ptr`. |
+| `s` | Target string to compare against. |
+
+**Returns:** True if and only if lengths and all bytes match.
+
 ### `protoBinPeekTarget`
 
 ```up
@@ -2588,6 +2604,86 @@ func sha256CLibCrypto(data: Ptr, n: int64, out32: Ptr) -> Ptr
 
 Lazy OpenSSL `SHA256` binding used optionally on client file verification for hardware SHA-NI (never loaded on host relay or MCP startup).
 
+### `evpCCtxNew`
+
+```up
+func evpCCtxNew() -> Ptr
+```
+
+Lazy OpenSSL `EVP_CIPHER_CTX_new` binding for client AVX2/AVX-512 RFC 8439 ChaCha20-Poly1305 acceleration.
+
+### `evpCCtxFree`
+
+```up
+func evpCCtxFree(ctx: Ptr)
+```
+
+Lazy OpenSSL `EVP_CIPHER_CTX_free` binding.
+
+### `evpCChacha20Poly1305`
+
+```up
+func evpCChacha20Poly1305() -> Ptr
+```
+
+Lazy OpenSSL `EVP_chacha20_poly1305` cipher descriptor binding.
+
+### `evpCEncInit`
+
+```up
+func evpCEncInit(ctx: Ptr, cipher: Ptr, eng: Ptr, key: Ptr, iv: Ptr) -> int32
+```
+
+Lazy OpenSSL `EVP_EncryptInit_ex` binding.
+
+### `evpCEncUpdate`
+
+```up
+func evpCEncUpdate(ctx: Ptr, out: Ptr, outl: Ptr, inp: Ptr, inl: int32) -> int32
+```
+
+Lazy OpenSSL `EVP_EncryptUpdate` binding.
+
+### `evpCEncFinal`
+
+```up
+func evpCEncFinal(ctx: Ptr, out: Ptr, outl: Ptr) -> int32
+```
+
+Lazy OpenSSL `EVP_EncryptFinal_ex` binding.
+
+### `evpCDecInit`
+
+```up
+func evpCDecInit(ctx: Ptr, cipher: Ptr, eng: Ptr, key: Ptr, iv: Ptr) -> int32
+```
+
+Lazy OpenSSL `EVP_DecryptInit_ex` binding.
+
+### `evpCDecUpdate`
+
+```up
+func evpCDecUpdate(ctx: Ptr, out: Ptr, outl: Ptr, inp: Ptr, inl: int32) -> int32
+```
+
+Lazy OpenSSL `EVP_DecryptUpdate` binding.
+
+### `evpCDecFinal`
+
+```up
+func evpCDecFinal(ctx: Ptr, out: Ptr, outl: Ptr) -> int32
+```
+
+Lazy OpenSSL `EVP_DecryptFinal_ex` binding.
+
+### `evpCCtxCtrl`
+
+```up
+func evpCCtxCtrl(ctx: Ptr, ty: int32, arg: int32, ptrArg: Ptr) -> int32
+```
+
+Lazy OpenSSL `EVP_CIPHER_CTX_ctrl` binding for AEAD tag get/set.
+
 ### `sha256RawPure`
 
 ```up
@@ -2639,6 +2735,56 @@ Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes using ha
 | `dataLen` | Number of input bytes. |
 
 **Returns:** 64-character lowercase hex SHA-256 digest.
+
+### `evpChachaAccelAvailable`
+
+```up
+func evpChachaAccelAvailable() -> bool
+```
+
+Returns true when hardware-accelerated OpenSSL `EVP_chacha20_poly1305` is available on the client OS.
+
+### `evpChacha20Poly1305Seal`
+
+```up
+func evpChacha20Poly1305Seal(key32: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: int, pt: Ptr, ptLen: int, ctOut: Ptr, tagOut: Ptr) -> bool
+```
+
+Hardware-accelerated RFC 8439 ChaCha20-Poly1305 seal via `libcrypto` (bit-for-bit identical to `aeadSealRaw`, used on client large chunks only).
+
+| Parameter | Description |
+| --- | --- |
+| `key32` | 32-byte key pointer. |
+| `nonce12` | 12-byte RFC 8439 nonce pointer. |
+| `aadPtr` | Associated authenticated data pointer. |
+| `aadLen` | Byte length of AAD. |
+| `pt` | Plaintext input pointer. |
+| `ptLen` | Plaintext byte count. |
+| `ctOut` | Ciphertext output pointer (may alias `pt`). |
+| `tagOut` | 16-byte Poly1305 tag output pointer. |
+
+**Returns:** True if OpenSSL accelerated seal succeeded; false signals fallback to pure-up `aeadSealRaw`.
+
+### `evpChacha20Poly1305Open`
+
+```up
+func evpChacha20Poly1305Open(key32: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: int, ct: Ptr, ctLen: int, tagIn: Ptr, ptOut: Ptr) -> int
+```
+
+Hardware-accelerated RFC 8439 ChaCha20-Poly1305 open via `libcrypto` (bit-for-bit identical to `aeadOpenRaw`, used on client large chunks only).
+
+| Parameter | Description |
+| --- | --- |
+| `key32` | 32-byte key pointer. |
+| `nonce12` | 12-byte RFC 8439 nonce pointer. |
+| `aadPtr` | Associated authenticated data pointer. |
+| `aadLen` | Byte length of AAD. |
+| `ct` | Ciphertext input pointer. |
+| `ctLen` | Ciphertext byte count. |
+| `tagIn` | Expected 16-byte Poly1305 tag pointer. |
+| `ptOut` | Plaintext output pointer (may alias `ct`). |
+
+**Returns:** `1` if verified and decrypted, `0` if authentication failed, `-1` if hardware acceleration unavailable (fallback to pure-up).
 
 ---
 
@@ -4212,6 +4358,7 @@ Active authenticated peer slot tracked by the GroupHub event loop (E2EE TCP v2/v
 | --- | --- |
 | `fd` | `fd: int` |
 | `name` | `name: str` |
+| `cleanName` | `cleanName: str` |
 | `remoteHost` | `remoteHost: str` |
 | `remotePort` | `remotePort: int` |
 | `transport` | `transport: str` |

@@ -8,6 +8,46 @@ import aeadBytesToHex from core.aead_bin
 @c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", sym = "SHA256")
 func sha256CLibCrypto(data: Ptr, n: int64, out32: Ptr) -> Ptr
 
+## Lazy OpenSSL `EVP_CIPHER_CTX_new` binding for client AVX2/AVX-512 RFC 8439 ChaCha20-Poly1305 acceleration.
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", sym = "EVP_CIPHER_CTX_new")
+func evpCCtxNew() -> Ptr
+
+## Lazy OpenSSL `EVP_CIPHER_CTX_free` binding.
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", sym = "EVP_CIPHER_CTX_free")
+func evpCCtxFree(ctx: Ptr) -> nil
+
+## Lazy OpenSSL `EVP_chacha20_poly1305` cipher descriptor binding.
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", sym = "EVP_chacha20_poly1305")
+func evpCChacha20Poly1305() -> Ptr
+
+## Lazy OpenSSL `EVP_EncryptInit_ex` binding.
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", sym = "EVP_EncryptInit_ex")
+func evpCEncInit(ctx: Ptr, cipher: Ptr, eng: Ptr, key: Ptr, iv: Ptr) -> int32
+
+## Lazy OpenSSL `EVP_EncryptUpdate` binding.
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", sym = "EVP_EncryptUpdate")
+func evpCEncUpdate(ctx: Ptr, out: Ptr, outl: Ptr, inp: Ptr, inl: int32) -> int32
+
+## Lazy OpenSSL `EVP_EncryptFinal_ex` binding.
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", sym = "EVP_EncryptFinal_ex")
+func evpCEncFinal(ctx: Ptr, out: Ptr, outl: Ptr) -> int32
+
+## Lazy OpenSSL `EVP_DecryptInit_ex` binding.
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", sym = "EVP_DecryptInit_ex")
+func evpCDecInit(ctx: Ptr, cipher: Ptr, eng: Ptr, key: Ptr, iv: Ptr) -> int32
+
+## Lazy OpenSSL `EVP_DecryptUpdate` binding.
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", sym = "EVP_DecryptUpdate")
+func evpCDecUpdate(ctx: Ptr, out: Ptr, outl: Ptr, inp: Ptr, inl: int32) -> int32
+
+## Lazy OpenSSL `EVP_DecryptFinal_ex` binding.
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", sym = "EVP_DecryptFinal_ex")
+func evpCDecFinal(ctx: Ptr, out: Ptr, outl: Ptr) -> int32
+
+## Lazy OpenSSL `EVP_CIPHER_CTX_ctrl` binding for AEAD tag get/set.
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", sym = "EVP_CIPHER_CTX_ctrl")
+func evpCCtxCtrl(ctx: Ptr, ty: int32, arg: int32, ptrArg: Ptr) -> int32
+
 ## Pure-up register-unrolled FIPS 180-4 SHA-256 over arbitrary raw binary bytes at `data` (zero memory loads/stores in all 64 rounds).
 ## @param data Raw input byte pointer.
 ## @param dataLen Number of input bytes.
@@ -229,4 +269,78 @@ func sha256RawHexAccel(data: Ptr, dataLen: int) -> str {
         sha256RawPure(data, dataLen, op)
     }
     return aeadBytesToHex(op, 32)
+}
+
+## Returns true when hardware-accelerated OpenSSL `EVP_chacha20_poly1305` is available on the client OS.
+func evpChachaAccelAvailable() -> bool {
+    if os.platform().toLower().contains("win") { return false }
+    return c.has_sym("libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", "EVP_chacha20_poly1305")
+}
+
+## Hardware-accelerated RFC 8439 ChaCha20-Poly1305 seal via `libcrypto` (bit-for-bit identical to `aeadSealRaw`, used on client large chunks only).
+## @param key32 32-byte key pointer.
+## @param nonce12 12-byte RFC 8439 nonce pointer.
+## @param aadPtr Associated authenticated data pointer.
+## @param aadLen Byte length of AAD.
+## @param pt Plaintext input pointer.
+## @param ptLen Plaintext byte count.
+## @param ctOut Ciphertext output pointer (may alias `pt`).
+## @param tagOut 16-byte Poly1305 tag output pointer.
+## @returns True if OpenSSL accelerated seal succeeded; false signals fallback to pure-up `aeadSealRaw`.
+func evpChacha20Poly1305Seal(key32: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: int, pt: Ptr, ptLen: int, ctOut: Ptr, tagOut: Ptr) -> bool {
+    if ptLen < 4096 || !evpChachaAccelAvailable() { return false }
+    ctx = evpCCtxNew()
+    if ctx.isNull() { return false }
+    ciph = evpCChacha20Poly1305()
+    outl = c.alloc(4)
+    ok = evpCEncInit(ctx, ciph, c.null(), key32, nonce12) == 1
+    if ok && aadLen > 0 {
+        ok = evpCEncUpdate(ctx, c.null(), outl.ptr(), aadPtr, aadLen) == 1
+    }
+    if ok && ptLen > 0 {
+        ok = evpCEncUpdate(ctx, ctOut, outl.ptr(), pt, ptLen) == 1
+    }
+    if ok {
+        ok = evpCEncFinal(ctx, ctOut.offset(ptLen), outl.ptr()) == 1
+    }
+    if ok {
+        ok = evpCCtxCtrl(ctx, 16, 16, tagOut) == 1
+    }
+    evpCCtxFree(ctx)
+    return ok
+}
+
+## Hardware-accelerated RFC 8439 ChaCha20-Poly1305 open via `libcrypto` (bit-for-bit identical to `aeadOpenRaw`, used on client large chunks only).
+## @param key32 32-byte key pointer.
+## @param nonce12 12-byte RFC 8439 nonce pointer.
+## @param aadPtr Associated authenticated data pointer.
+## @param aadLen Byte length of AAD.
+## @param ct Ciphertext input pointer.
+## @param ctLen Ciphertext byte count.
+## @param tagIn Expected 16-byte Poly1305 tag pointer.
+## @param ptOut Plaintext output pointer (may alias `ct`).
+## @returns `1` if verified and decrypted, `0` if authentication failed, `-1` if hardware acceleration unavailable (fallback to pure-up).
+func evpChacha20Poly1305Open(key32: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: int, ct: Ptr, ctLen: int, tagIn: Ptr, ptOut: Ptr) -> int {
+    if ctLen < 4096 || !evpChachaAccelAvailable() { return -1 }
+    ctx = evpCCtxNew()
+    if ctx.isNull() { return -1 }
+    ciph = evpCChacha20Poly1305()
+    outl = c.alloc(4)
+    ok = evpCDecInit(ctx, ciph, c.null(), key32, nonce12) == 1
+    if ok && aadLen > 0 {
+        ok = evpCDecUpdate(ctx, c.null(), outl.ptr(), aadPtr, aadLen) == 1
+    }
+    if ok && ctLen > 0 {
+        ok = evpCDecUpdate(ctx, ptOut, outl.ptr(), ct, ctLen) == 1
+    }
+    if ok {
+        ok = evpCCtxCtrl(ctx, 17, 16, tagIn) == 1
+    }
+    fin = 0
+    if ok {
+        fin = int(evpCDecFinal(ctx, ptOut.offset(ctLen), outl.ptr()))
+    }
+    evpCCtxFree(ctx)
+    if fin > 0 { return 1 }
+    return 0
 }

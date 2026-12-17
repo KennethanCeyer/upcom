@@ -210,6 +210,22 @@ Encodes a raw binary file chunk (zero hex bloat!) directly into `dst` (caller ne
 
 **Returns:** Encoded payload byte length, or -1 on invalid header lengths.
 
+### `protoBinBytesEqStr`
+
+```up
+func protoBinBytesEqStr(ptr: Ptr, n: int, s: str) -> bool
+```
+
+Compares `n` raw bytes at `ptr` directly against string `s` with zero heap string allocations.
+
+| Parameter | Description |
+| --- | --- |
+| `ptr` | Pointer to raw bytes. |
+| `n` | Byte length at `ptr`. |
+| `s` | Target string to compare against. |
+
+**Returns:** True if and only if lengths and all bytes match.
+
 ### `protoBinPeekTarget`
 
 ```up

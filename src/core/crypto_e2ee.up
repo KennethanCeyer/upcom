@@ -3,6 +3,7 @@
 import c
 import crypto
 import aeadHexToBytes32, aeadChacha20Block, aeadPoly1305Tag, aeadConstEqPtr, aeadSealRaw, aeadOpenRaw, aeadFrameMagic, aeadHeaderBytes, aeadTagBytes from core.aead_bin
+import evpChacha20Poly1305Seal, evpChacha20Poly1305Open from core.sha256_raw
 
 ## Derives the master pre-shared room key from the 80-bit code secret and optional passphrase.
 ## @param secretHex 20-char hex room secret from the join code.
@@ -148,6 +149,14 @@ class E2eeSession {
         if !this.hasRawKeys || ptLen < 0 { return false }
         salt = this.tidNonceSalt(tid)
         nonceSeq = (salt << 32) | (chunkIdx & 4294967295)
+        if this.sendDir == "c2s" && ptLen >= 4096 {
+            sc = this.scratch.ptr()
+            sc.writeU32(0, 1160919365)
+            sc.writeI64(4, nonceSeq)
+            if evpChacha20Poly1305Seal(this.roomDataKey.ptr(), sc, aadPtr, aadLen, pt, ptLen, ctOut, tagOut) {
+                return true
+            }
+        }
         aeadSealRaw(this.roomDataKey.ptr(), 1160919365, nonceSeq, aadPtr, aadLen, pt, ptLen, ctOut, tagOut, this.scratch.ptr())
         return true
     }
@@ -166,6 +175,13 @@ class E2eeSession {
         if !this.hasRawKeys || ctLen < 0 { return false }
         salt = this.tidNonceSalt(tid)
         nonceSeq = (salt << 32) | (chunkIdx & 4294967295)
+        if this.sendDir == "c2s" && ctLen >= 4096 {
+            sc = this.scratch.ptr()
+            sc.writeU32(0, 1160919365)
+            sc.writeI64(4, nonceSeq)
+            rc = evpChacha20Poly1305Open(this.roomDataKey.ptr(), sc, aadPtr, aadLen, ct, ctLen, tagIn, ptOut)
+            if rc >= 0 { return rc == 1 }
+        }
         return aeadOpenRaw(this.roomDataKey.ptr(), 1160919365, nonceSeq, aadPtr, aadLen, ct, ctLen, tagIn, ptOut, this.scratch.ptr())
     }
 

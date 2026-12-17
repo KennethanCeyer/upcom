@@ -376,6 +376,21 @@ func protoEncodeBinFileChunk(fromPeer: str, toPeer: str, channel: str, transferI
     return off
 }
 
+## Compares `n` raw bytes at `ptr` directly against string `s` with zero heap string allocations.
+## @param ptr Pointer to raw bytes.
+## @param n Byte length at `ptr`.
+## @param s Target string to compare against.
+## @returns True if and only if lengths and all bytes match.
+func protoBinBytesEqStr(ptr: Ptr, n: int, s: str) -> bool {
+    if n != len(s) { return false }
+    i = 0
+    while i < n {
+        if (int(ptr.readU8(i)) & 255) != (s.byteAt(i) & 255) { return false }
+        i += 1
+    }
+    return true
+}
+
 ## Extracts the target peer handle (`toPeer`) directly from a decrypted v2 binary payload without allocating a full `WireEnvelope`.
 ## Valid for all standard v2 kind codes (`1..7`) whose header begins with `[fromLen:u8, toLen:u8, ...]`.
 ## @param kindCode Frame kind code (`1..10`).
