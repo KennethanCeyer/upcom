@@ -8,7 +8,6 @@ import crypto
 import aeadFrameMagic, aeadHeaderBytes, aeadTagBytes, aeadMaxFrameBody from core.aead_bin
 import sha256RawHexAccel, sha256WarmAccel from core.sha256_raw
 import WireEnvelope, protoMakeMsg, protoMakeMsgOnChannel, protoMakeClip, protoMakePresence, protoMakeFileResume, protoFormatPresenceSnapshot, protoOpenEnvelope, protoDecodeFastEnvelope, protoDecodeBinEnvelope, protoSanitizeChannel from core.protocol
-import rawIoSupported from transport.raw_io
 import PeerChannel, peerDialCode from transport.tcp_peer
 import FileTransferState, filePrepareEnvelopes, filePrepareEnvelopesFrom, fileBeginReceive, fileAcceptChunk, fileAcceptChunkRaw, fileApplyCommitRawAccel, fileSanitizeName, fileDefaultBinChunkBytes, fileMissingChunks, fileFormatMissingCsv, fileSavePartialState, fileLoadPartialState from transfer.files
 import clipWrite from platform.clipboard
@@ -461,32 +460,21 @@ class GroupClient {
         count = 0
         for drainIter in range(16) {
             gotEagain = false
-            if rawIoSupported() {
-                wantRead = 131072
-                if this.channel.rxRaw.readable() >= hdrLen && this.channel.rxRaw.byteAt(0) == aeadFrameMagic() {
-                    rpPeek = this.channel.rxRaw.readPtr()
-                    bPeek = int(rpPeek.readU32(2)) & 4294967295
-                    if bPeek <= aeadMaxFrameBody() {
-                        remNeed = (hdrLen + bPeek + tagLen) - this.channel.rxRaw.readable()
-                        if remNeed > 0 { wantRead = remNeed }
-                        if wantRead < 65536 { wantRead = 65536 }
-                    }
+            wantRead = 131072
+            if this.channel.rxRaw.readable() >= hdrLen && this.channel.rxRaw.byteAt(0) == aeadFrameMagic() {
+                rpPeek = this.channel.rxRaw.readPtr()
+                bPeek = int(rpPeek.readU32(2)) & 4294967295
+                if bPeek <= aeadMaxFrameBody() {
+                    remNeed = (hdrLen + bPeek + tagLen) - this.channel.rxRaw.readable()
+                    if remNeed > 0 { wantRead = remNeed }
+                    if wantRead < 65536 { wantRead = 65536 }
                 }
-                nRead = this.channel.rxRaw.recvFromFd(this.channel.fd, wantRead)
-                if nRead == 0 || nRead == -1 {
-                    closed = true
-                } else if nRead == -2 {
-                    gotEagain = true
-                }
-            } else {
-                chunk = net.readFd(this.channel.fd, 65536)
-                st = net.lastStatus()
-                if chunk == "" {
-                    if st != -2 { closed = true }
-                    gotEagain = true
-                } else {
-                    this.channel.rxRaw.appendStr(chunk)
-                }
+            }
+            nRead = this.channel.rxRaw.recvFromFd(this.channel.fd, wantRead)
+            if nRead == 0 || nRead == -1 {
+                closed = true
+            } else if nRead == -2 {
+                gotEagain = true
             }
 
             while this.channel.rxRaw.readable() > 0 {
@@ -559,7 +547,7 @@ class GroupClient {
                     this.applyEnvelope(env)
                 }
             }
-            if closed || gotEagain || !rawIoSupported() { break }
+            if closed || gotEagain { break }
         }
         if closed {
             this.disconnect()

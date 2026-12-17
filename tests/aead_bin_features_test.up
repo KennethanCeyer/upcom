@@ -15,8 +15,9 @@ import E2eeSession from core.crypto_e2ee
 import WireEnvelope, protoSanitizeChannel, protoMakeMsgOnChannel, protoMakeFileResume, protoMakeClip, protoMakePeers, protoMakePresence, protoBinKindCode, protoBinKindName, protoBinPayloadSize, protoEncodeBinEnvelope, protoDecodeBinEnvelope, protoEncodeBinFileChunk, protoBinPeekTarget, protoBinPeekFrom from core.protocol
 import rawPlatformKind, rawIoSupported, rawIsWouldBlock, rawIsIntr, rawWriteAll, rawRecvOnce, RawByteBuf, RawTxBuf from transport.raw_io
 import FileTransferState, fileBeginReceive, fileAcceptChunkRaw, fileApplyCommitRaw, fileFinalizeRaw, fileMissingChunks, fileFormatMissingCsv, fileParseMissingCsv, fileSavePartialState, fileLoadPartialState, filePrepareEnvelopesFrom, fileSanitizeTransferId from transfer.files
-import GroupHub from session.hub
+import GroupHub, HubPeer from session.hub
 import GroupClient from session.client
+import PeerChannel from transport.tcp_peer
 import McpSessionState, mcpHandleLine from agent.mcp
 import cmdDispatch from cli.commands
 
@@ -626,14 +627,32 @@ test "live tcp v2 binary aead p2p relay, multiplexed channels, streaming 140KiB 
     assertEq(cmdDispatch(["file", "peer-b", smallPath, "--code", code, "--channel", "ops"]), 0)
     assertEq(cmdDispatch(["file", "peer-b", resPath, "--code", code, "--resume-id", "tx-cli-res", "--chunks", "0"]), 0)
     assertEq(cmdDispatch(["join", code, "--name", "ch-listener", "--channel", "ops", "--listen", "--serve-ms", "60"]), 0)
-    # Exercise cmdHost 2FA branches (disabled totp.json + enabled totp.json auto/--2fa)
+    # Exercise cmdHost 2FA branches (missing totp.json + disabled totp.json + enabled totp.json auto/--2fa)
     totpJsonPath = path.join(tmpBase, "totp.json")
+    if file.exists(totpJsonPath) { _ = file.remove(totpJsonPath) }
+    assertEq(cmdDispatch(["host", "--2fa", "--bind", "127.0.0.1", "--serve-ms", "10"]), 1)
     file.writeAll(totpJsonPath, "{\"enabled\":false}\n")
     assertEq(cmdDispatch(["host", "--2fa", "--bind", "127.0.0.1", "--serve-ms", "10"]), 1)
     file.writeAll(totpJsonPath, "{\"enabled\":true,\"secret\":\"JBSWY3DPEHPK3PXP\",\"issuer\":\"upcom\",\"account\":\"a\",\"label\":\"l\"}\n")
     assertEq(cmdDispatch(["host", "--2fa", "--bind", "127.0.0.1", "--ip", "127.0.0.1", "--serve-ms", "15"]), 0)
     assertEq(cmdDispatch(["host", "--bind", "127.0.0.1", "--ip", "127.0.0.1", "--serve-ms", "15"]), 0)
     _ = file.remove(totpJsonPath)
+
+    # Direct GroupHub unit coverage for HubPeer coalesced rxBuf + v1 file_chunk + file_commit to host
+    unitHub = GroupHub("u-host", "127.0.0.1", "127.0.0.1", 0, "", false, 0)
+    unitHub.receivedDir = path.join(tmpBase, "uh_recv")
+    v1f = filePrepareEnvelopesFrom(smallPath, "sender-x", "u-host", "tx-uh-v1", 256, List<int>(), 100)
+    for vi in range(len(v1f)) {
+        unitHub.routeEnvelope("sender-x", v1f[vi])
+    }
+    assertTrue(len(unitHub.hostInbox) >= 1)
+    # Also exercise HubPeer.init preserving legacy rxBuf
+    fakeCh = PeerChannel()
+    fakeCh.remotePeer = "coalesced"
+    fakeCh.rxBuf = "hello\n"
+    hpCo = HubPeer(fakeCh)
+    assertEq(hpCo.rxRaw.popLine(), "hello")
+    unitHub.stop()
 
     # Exercise client drainReadable security rejections on tampered kc=12, tampered kc=1, and oversized bodyLen
     tamper12 = c.alloc(64)

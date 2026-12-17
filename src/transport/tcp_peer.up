@@ -307,43 +307,27 @@ func peerReadHandshakeLine(fd: int, maxBytes: int) -> str {
 ## @param ch PeerChannel whose receive buffer preserves bytes arriving after the first newline.
 ## @returns First line without trailing newline, or empty string on timeout/oversize/EOF.
 func peerReadHandshakeInto(fd: int, maxBytes: int, ch: PeerChannel) -> str {
-    if rawIoSupported() {
-        buf = c.alloc(maxBytes + 64)
-        bp = buf.ptr()
-        total = 0
-        while total < maxBytes {
-            n = rawRecvOnce(fd, bp.offset(total), maxBytes - total)
-            if n <= 0 { return "" }
-            scanStart = total
-            total += n
-            i = scanStart
-            while i < total {
-                if (int(bp.readU8(i)) & 255) == 10 {
-                    line = bp.readStrN(i).trim()
-                    rem = total - (i + 1)
-                    if rem > 0 {
-                        ch.rxRaw.ensureWritable(rem)
-                        ch.rxRaw.mem.ptr().offset(ch.rxRaw.tail).copyFrom(bp.offset(i + 1), rem)
-                        ch.rxRaw.tail += rem
-                    }
-                    return line
+    buf = c.alloc(maxBytes + 64)
+    bp = buf.ptr()
+    total = 0
+    while total < maxBytes {
+        n = rawRecvOnce(fd, bp.offset(total), maxBytes - total)
+        if n <= 0 { return "" }
+        scanStart = total
+        total += n
+        i = scanStart
+        while i < total {
+            if (int(bp.readU8(i)) & 255) == 10 {
+                line = bp.readStrN(i).trim()
+                rem = total - (i + 1)
+                if rem > 0 {
+                    ch.rxRaw.ensureWritable(rem)
+                    ch.rxRaw.mem.ptr().offset(ch.rxRaw.tail).copyFrom(bp.offset(i + 1), rem)
+                    ch.rxRaw.tail += rem
                 }
-                i += 1
+                return line
             }
-        }
-        return ""
-    }
-    buf = ""
-    while len(buf) < maxBytes {
-        chunk = net.readFd(fd, 512)
-        if chunk == "" { return "" }
-        buf = buf + chunk
-        nl = buf.indexOf("\n")
-        if nl >= 0 {
-            if nl + 1 < len(buf) {
-                ch.rxBuf = ch.rxBuf + buf.readN(nl + 1, len(buf) - nl - 1).toStr()
-            }
-            return buf.readN(0, nl).toStr().trim()
+            i += 1
         }
     }
     return ""

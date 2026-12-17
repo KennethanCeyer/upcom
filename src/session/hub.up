@@ -12,7 +12,7 @@ import codeEncode, codeIsIpv6 from core.code
 import aeadFrameMagic, aeadHeaderBytes, aeadTagBytes, aeadMaxFrameBody, aeadBytesToHex from core.aead_bin
 import E2eeSession, RateLimiter, e2eeDeriveRoomKey from core.crypto_e2ee
 import WireEnvelope, protoSanitizePeerName, protoSanitizeChannel, protoOpenEnvelope, protoSealEnvelope, protoEncodeFastEnvelope, protoDecodeFastEnvelope, protoMakePeers, protoMakeMsg, protoMakeClip, protoMakePresence, protoFormatPresenceSnapshot, protoEnvelopeFromJson, protoEnvelopeToJson, protoBinKindCode, protoBinPayloadSize, protoEncodeBinEnvelope, protoDecodeBinEnvelope, protoBinPeekTarget, protoBinPeekFrom, protoBinBytesEqStr from core.protocol
-import rawIoSupported, rawWriteAll, RawByteBuf, RawTxBuf from transport.raw_io
+import rawWriteAll, RawByteBuf, RawTxBuf from transport.raw_io
 import PeerChannel, peerAcceptAuth, peerAcceptIpcAuth from transport.tcp_peer
 import ipcSupported, ipcSocketPath, ipcListen, ipcUnlink from transport.ipc_peer
 import net6Supported, net6ListenTcp, net6LocalPort, net6UdpBind, net6UdpSendTo, net6UdpRecvFrom, net6LocalIpv6 from transport.net6
@@ -1065,34 +1065,23 @@ class GroupHub {
         tagLen = aeadTagBytes()
         for drainIter in range(16) {
             gotEagain = false
-            if rawIoSupported() {
-                wantRead = 4096
-                if p.rxRaw.readable() >= hdrLen && p.rxRaw.byteAt(0) == aeadFrameMagic() {
-                    rpPeek = p.rxRaw.readPtr()
-                    bPeek = int(rpPeek.readU32(2)) & 4294967295
-                    if bPeek <= aeadMaxFrameBody() {
-                        remNeed = (hdrLen + bPeek + tagLen) - p.rxRaw.readable()
-                        if remNeed > 0 { wantRead = remNeed }
-                        if wantRead > 69632 { wantRead = 69632 }
-                    }
-                } else if p.rxRaw.cap >= 65536 && p.rxRaw.readable() == 0 {
-                    wantRead = p.rxRaw.cap
+            wantRead = 4096
+            if p.rxRaw.readable() >= hdrLen && p.rxRaw.byteAt(0) == aeadFrameMagic() {
+                rpPeek = p.rxRaw.readPtr()
+                bPeek = int(rpPeek.readU32(2)) & 4294967295
+                if bPeek <= aeadMaxFrameBody() {
+                    remNeed = (hdrLen + bPeek + tagLen) - p.rxRaw.readable()
+                    if remNeed > 0 { wantRead = remNeed }
+                    if wantRead > 69632 { wantRead = 69632 }
                 }
-                nRead = p.rxRaw.recvFromFd(fd, wantRead)
-                if nRead == 0 || nRead == -1 {
-                    closed = true
-                } else if nRead == -2 {
-                    gotEagain = true
-                }
-            } else {
-                chunk = net.readFd(fd, 65536)
-                st = net.lastStatus()
-                if chunk == "" {
-                    if st != -2 { closed = true }
-                    gotEagain = true
-                } else {
-                    p.rxRaw.appendStr(chunk)
-                }
+            } else if p.rxRaw.cap >= 65536 && p.rxRaw.readable() == 0 {
+                wantRead = p.rxRaw.cap
+            }
+            nRead = p.rxRaw.recvFromFd(fd, wantRead)
+            if nRead == 0 || nRead == -1 {
+                closed = true
+            } else if nRead == -2 {
+                gotEagain = true
             }
 
             while p.rxRaw.readable() > 0 {
@@ -1230,7 +1219,7 @@ class GroupHub {
                     this.routeEnvelope(p.name, env)
                 }
             }
-            if closed || gotEagain || !rawIoSupported() { break }
+            if closed || gotEagain { break }
         }
         if closed {
             this.dropPeerFd(fd)

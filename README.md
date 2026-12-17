@@ -19,7 +19,7 @@
 ![upcom host and client split-view demo](./docs/assets/demo_dark.svg#gh-dark-mode-only)
 ![upcom host and client split-view demo](./docs/assets/demo_light.svg#gh-light-mode-only)
 
-`upcom` connects computers, phones, and AI coding agents directly over a single join code with no accounts or relay servers. Every session uses ChaCha20 + HMAC-SHA256 authenticated encryption, sends zero bytes to unauthenticated port scanners, and opens a built-in Mobile Web UI automatically so phones can join from any browser.
+`upcom` connects computers, phones, and AI coding agents directly over a single join code with no accounts or relay servers. Every session uses RFC 8439 ChaCha20-Poly1305 binary AEAD framing (with backwards-compatible v1 fallback), sends zero bytes to unauthenticated port scanners, supports multiplexed logical channels (`--channel`) and resumable 64 KiB chunked file transfers, and opens a built-in Mobile Web UI automatically so phones can join from any browser.
 
 ## Install
 
@@ -88,9 +88,9 @@ upcom peers
 ## Key Features
 
 - **Built-in Mobile Web UI:** Open the printed `mobile web` URL on iOS, Android, or desktop to chat, transfer files, and copy clipboard items with no app install. The join code stays inside the `#code=...` URL fragment and never appears in HTTP request paths. Pass `--no-web` for a CLI-only host, or `--2fa` to require TOTP verification.
-- **Multi-peer chat, files, and clipboard:** Address one device (`@studio-mac`) or everyone (`all`), send SHA-256 verified binary files (`/send` to `~/.upcom/received/`), and push text directly to a remote clipboard (`/clip`).
+- **Multi-peer chat, multiplexed channels, resumable files, and clipboard:** Address one device (`@studio-mac`) or everyone (`all`), route traffic across named logical channels (`--channel build`), transfer SHA-256 verified binary files in 64 KiB E2EE streaming chunks with chunk-level resume (`--resume-id` / `--chunks`), and push text directly to a remote clipboard (`/clip`).
 - **AI coding agent integration over MCP:** Run `upcom plug` to attach the local stdio MCP server (`upcom mcp`) across Claude Code, Gemini, Codex, Cursor, Copilot, and OpenCode. Use `--local` for zero-port owner-only (`0600`) Unix Domain Socket IPC between agents on the same machine.
-- **Network diagnostics and VPN/SSH support:** Run `upcom doctor` to check ports, clipboards, and reachability, or connect across routers via `--ip <tailscale-ip>` or an SSH tunnel.
+- **Network diagnostics and VPN/SSH support:** Run `upcom doctor` (or `upcom doctor --json` for scripts/CI) to check ports, protocol capabilities, clipboards, and reachability, or connect across routers via `--ip <tailscale-ip>` or an SSH tunnel.
 
 ![upcom CLI host and Mobile Web UI live sync demo](./docs/assets/demo_web_dark.svg#gh-dark-mode-only)
 ![upcom CLI host and Mobile Web UI live sync demo](./docs/assets/demo_web_light.svg#gh-light-mode-only)
@@ -100,7 +100,7 @@ upcom peers
 
 ## Benchmarks
 
-Measured on an isolated ephemeral **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8 vCPU, 31.3 GiB RAM, Ubuntu 24.04 LTS, OS page caches dropped; [run 49934125233](https://github.com/KennethanCeyer/up/actions/runs/49934125233))** comparing `upcom` (`-O3`) against equivalent encrypted P2P and stdio MCP servers in Rust (`rustc -O` portable ChaCha20 + HMAC-SHA256), Go (AES-NI GCM), Node.js v24 (AES-NI GCM), and Python 3 (reproducible sources in [`benchmarks/`](./benchmarks/)):
+Measured on an isolated ephemeral **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8 vCPU, 31.3 GiB RAM, Ubuntu 24.04 LTS, OS page caches dropped; [run 50108642715](https://github.com/KennethanCeyer/up/actions/runs/50108642715))** comparing `upcom` (`up 0.3.0 -O3`, real E2EE RFC 8439 ChaCha20-Poly1305 over loopback TCP with `UPCOM_DISABLE_IPC=1`) against equivalent encrypted P2P and stdio MCP servers in Rust (`rustc -O` portable ChaCha20 + HMAC-SHA256), Go (AES-NI GCM), Node.js v24 (AES-NI GCM), and Python 3 (reproducible sources in [`benchmarks/`](./benchmarks/)):
 
 ![upcom performance benchmarks](./docs/assets/bench_overview_dark.svg#gh-dark-mode-only)
 ![upcom performance benchmarks](./docs/assets/bench_overview_light.svg#gh-light-mode-only)
@@ -110,11 +110,11 @@ Measured on an isolated ephemeral **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2
 
 | Stack | Cold MCP Startup (ms) | E2EE Msg Latency (us) | 256 KiB E2EE File (ms) | Peak Host RSS (MB) | Notes |
 | --- | ---: | ---: | ---: | ---: | --- |
-| **`upcom` (`-O3`)** | **1.16** | **39.1** | **9.41** | **3.91** | 0.36 ms handshake, SW ChaCha20+HMAC-SHA256 + JSON envelope + SHA-256 + disk write |
-| Rust (`rustc -O`) | 1.09 | 29.4 | 7.17 | 2.47 | Portable SW ChaCha20 + HMAC-SHA256 over raw binary frames in memory |
-| Go (`crypto/aes` GCM) | 1.76 | 25.0 | 0.90 | 5.38 | CPU AES-NI hardware GCM over raw binary frames in memory |
-| Node.js v24 (`node:crypto`) | 35.23 | 158.2 | 2.78 | 55.14 | OpenSSL AES-NI GCM over raw binary frames in memory |
-| Python 3 (`asyncio`) | 62.84 | 85.1 | 69.28 | 21.19 | Pure stdlib asyncio + hmac in memory |
+| **`upcom` (`-O3`)** | **1.03** | **29.2** | **1.77** | **2.98** | RFC 8439 ChaCha20-Poly1305 binary AEAD, 64 KiB streaming E2EE chunks + SHA-256 + disk I/O (~141 MiB/s) |
+| Rust (`rustc -O`) | 1.04 | 30.7 | 7.24 | 2.47 | Portable SW ChaCha20 + HMAC-SHA256 over raw binary frames in memory |
+| Go (`crypto/aes` GCM) | 1.69 | 25.2 | 0.89 | 5.47 | CPU AES-NI hardware GCM over raw binary frames in memory |
+| Node.js v24 (`node:crypto`) | 34.97 | 152.3 | 2.93 | 54.96 | OpenSSL AES-NI GCM over raw binary frames in memory |
+| Python 3 (`asyncio`) | 60.56 | 79.5 | 68.75 | 21.14 | Pure stdlib asyncio + hmac in memory |
 
 </details>
 
