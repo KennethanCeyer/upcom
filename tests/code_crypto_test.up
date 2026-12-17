@@ -1,7 +1,7 @@
 ##! Unit tests for join code codec, E2EE AEAD channel cryptography, anti-replay, web tokens, and per-IP rate limiting.
 
-import core.code
-import core.crypto_e2ee
+import codeB32EncodeGrouped, codeB32Val, codeCrc8, codeDecode, codeEncode, codeHexNibble, codeHexToBytes from core.code
+import E2eeSession, RateLimiter, e2eeDeriveRoomKey, e2eeKnockTag, e2eeVerifyKnock, e2eeVerifyWebToken, e2eeVerifyWelcome, e2eeWebSessionToken, e2eeWelcomeTag from core.crypto_e2ee
 
 test "join code encodes and decodes all four IPv4 modes and flags" {
     sec = "0123456789abcdef0123"

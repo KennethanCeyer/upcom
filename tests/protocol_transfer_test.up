@@ -2,9 +2,9 @@
 
 import file
 import path
-import core.crypto_e2ee
-import core.protocol
-import transfer.files
+import E2eeSession, e2eeDeriveRoomKey from core.crypto_e2ee
+import WireEnvelope, protoBuildKnockLine, protoBuildWelcomeLine, protoDefaultPeerName, protoEnvelopeFromJson, protoEnvelopeToJson, protoMakeClip, protoMakeMsg, protoMakePeers, protoOpenEnvelope, protoSanitizePeerName, protoSealEnvelope, protoUniquePeerName from core.protocol
+import fileAcceptChunk, fileBeginReceive, filePrepareEnvelopes, fileSanitizeName from transfer.files
 
 test "peer name sanitization unique disambiguation and envelope roundtrip" {
     assertEq(protoSanitizePeerName("  MacBook Pro.01  "), "macbook-pro-01")

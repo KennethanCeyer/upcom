@@ -2,7 +2,7 @@
 
 Source: `src/transport/ipc_peer.up`
 
-Low-overhead same-machine IPC transport using OS-native Unix Domain Sockets (`AF_UNIX`, `SOCK_STREAM`) with `0600` owner-only permissions and zero-CPU `asyncio` epoll/kqueue readiness.
+Near-zero-cost same-machine IPC transport using OS-native Unix Domain Sockets (`AF_UNIX`, `SOCK_STREAM`) with `0600` owner-only permissions and zero-CPU `asyncio` epoll/kqueue readiness.
 
 ## Functions
 

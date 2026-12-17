@@ -80,18 +80,15 @@ func suggestInsertSorted(cands: List<str>, hints: List<str>, scores: List<int>, 
     hints.push(hint)
     scores.push(score)
     idx = len(cands) - 1
-    while idx > 0 && scores[idx] > scores[idx - 1] {
-        tc = cands[idx - 1]
-        cands[idx - 1] = cands[idx]
-        cands[idx] = tc
-        th = hints[idx - 1]
-        hints[idx - 1] = hints[idx]
-        hints[idx] = th
-        ts = scores[idx - 1]
-        scores[idx - 1] = scores[idx]
-        scores[idx] = ts
+    while idx > 0 && scores[idx - 1] < score {
+        cands[idx] = cands[idx - 1]
+        hints[idx] = hints[idx - 1]
+        scores[idx] = scores[idx - 1]
         idx -= 1
     }
+    cands[idx] = cand
+    hints[idx] = hint
+    scores[idx] = score
 }
 
 ## Finds the starting byte index of the last whitespace-delimited token in `buf`.

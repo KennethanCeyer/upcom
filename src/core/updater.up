@@ -709,7 +709,7 @@ func updBuildFromSource(targetTag: str, installDir: str, osName: str) -> str {
     upliftUrl = os.env("UPLIFT_REPO_URL")
     if upliftUrl == "" { upliftUrl = "https://github.com/KennethanCeyer/uplift.git" }
     upliftRef = os.env("UPLIFT_REF")
-    if upliftRef == "" { upliftRef = "v0.1.0" }
+    if upliftRef == "" { upliftRef = "main" }
     tmpDir = path.join(file.tempDir(), "upcom-src-upgrade-" + str(os.pid()) + "-" + str(time.nowMs()))
     _ = file.mkdirAll(tmpDir)
     srcDir = path.join(tmpDir, "upcom")

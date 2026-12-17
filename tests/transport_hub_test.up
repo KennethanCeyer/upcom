@@ -7,15 +7,14 @@ import path
 import time
 import json
 import atomic
-import core.code
-import core.crypto_e2ee
-import core.protocol
-import transport.tcp_peer
-import transport.udp_probe
-import session.hub
-import session.client
-import session.store
-import web.server
+import codeEncode from core.code
+import RateLimiter, e2eeDeriveRoomKey from core.crypto_e2ee
+import protoMakeMsg from core.protocol
+import peerAcceptAuth, peerDialCode from transport.tcp_peer
+import udpHandleProbePacket, udpProbeHost, udpVerifyProbeReply from transport.udp_probe
+import GroupHub from session.hub
+import GroupClient from session.client
+import storeReceivedDir from session.store
 
 func sendRawHttp(port: int, raw: str) -> str {
     fd = net.connectTimeout("127.0.0.1", port, 1500)

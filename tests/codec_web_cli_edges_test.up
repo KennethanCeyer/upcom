@@ -6,16 +6,16 @@ import path
 import json
 import crypto
 import term
-import core.code
-import core.crypto_e2ee
-import core.protocol
-import transfer.files
-import web.server
-import session.hub
-import session.client
-import cli.suggest
-import cli.shell
-import cli.commands
+import codeB32EncodeGrouped, codeCrc8, codeDecode, codeEncode, codeFormatHostPort, codeFormatIpv6, codeIsIpv6, codeParseIpv6 from core.code
+import e2eeDeriveRoomKey from core.crypto_e2ee
+import WireEnvelope, protoBuildPresenceJson, protoFormatPresenceSnapshot from core.protocol
+import fileAcceptChunk, fileBeginReceive from transfer.files
+import WebBridgeState, webBuildRouter, webHandleRequest from web.server
+import GroupHub from session.hub
+import GroupClient from session.client
+import suggestAnalyze from cli.suggest
+import ShellPrompt, shellExecClientLine, shellExecHostLine from cli.shell
+import cmdClip, cmdHost, cmdSend from cli.commands
 import HttpRequest, parseHttpRequest from uplift.protocol.http_parser
 
 test "code ipv6 bracketed format, embedded ipv4, single-zero format, and unsupported mode byte" {

@@ -8,17 +8,17 @@ import time
 import term
 import atomic
 import process
-import core.code
-import core.protocol
-import session.hub
-import session.client
-import session.store
-import agent.plug
-import agent.mcp
-import cli.ui
-import cli.suggest
-import cli.shell
-import cli.commands
+import codeEncode from core.code
+import WireEnvelope, protoMakeMsg from core.protocol
+import GroupHub from session.hub
+import GroupClient from session.client
+import storeLoadSession from session.store
+import plugAttach, plugDetach, plugResolveBin from agent.plug
+import McpSessionState, mcpDispatchTool, mcpHandleLine, mcpServeStdio from agent.mcp
+import uiChatLine, uiErr, uiHeader, uiInfo, uiKv, uiOk, uiPadRight, uiWarn from cli.ui
+import suggestAnalyze, suggestApply, suggestFormatGhost from cli.suggest
+import ShellPrompt, shellExecClientLine, shellExecHostLine, shellExtractTargetPeer, shellFlushClientInbox, shellFlushHostInbox, shellHelpText, shellSplit from cli.shell
+import cmdDispatch from cli.commands
 
 func bgMcpHost(stopAtom: int, readyAtom: int, baseDir: str, sampleFile: str) -> int {
     os.setEnv("UPCOM_HOME", baseDir)

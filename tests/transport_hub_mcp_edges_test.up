@@ -8,22 +8,23 @@ import net
 import time
 import term
 import atomic
+import asyncio
 import c
-import core.code
-import core.crypto_e2ee
-import core.protocol
-import transport.net6
-import transport.ipc_peer
-import transport.tcp_peer
-import transport.udp_probe
-import platform.firewall
-import session.hub
-import session.client
-import session.store
-import cli.shell
-import cli.commands
-import agent.plug
-import agent.mcp
+import codeDecode, codeEncode from core.code
+import RateLimiter, e2eeDeriveRoomKey, e2eeKnockTag from core.crypto_e2ee
+import WireEnvelope, protoBuildKnockLine, protoBuildPresenceJson, protoEncodeFastEnvelope, protoMakeMsg, protoMakePresence from core.protocol
+import Net6UdpPacket, net6ConnectTimeout, net6FormatSockaddrHost, net6ListenTcp, net6LocalIpv6, net6LocalPort, net6MakeSockaddr6, net6ReadSockaddrPort, net6Supported, net6UdpBind, net6UdpRecvFrom, net6UdpSendTo from transport.net6
+import ipcConnect, ipcListen, ipcSocketDir, ipcSocketExists, ipcSocketPath, ipcSupported, ipcUnlink from transport.ipc_peer
+import PeerChannel, peerAcceptAuth, peerAcceptIpcAuth, peerDialCode, peerDialIpcDecoded, peerReadHandshakeLine from transport.tcp_peer
+import udpProbeHost from transport.udp_probe
+import fwRunDoctor from platform.firewall
+import GroupHub, HubPeer from session.hub
+import GroupClient from session.client
+import SessionRecord, storeClearInbox, storeClearSession, storeReadInbox, storeSaveSession from session.store
+import shellExecHostLine from cli.shell
+import cmdDispatch from cli.commands
+import plugUserHome from agent.plug
+import McpSessionState, mcpDispatchTool, upcomMcpStdinReady from agent.mcp
 
 ## Helper creating a connected IPv4 loopback TCP pair `[clientFd, serverFd]` with bounded timeouts.
 ## @returns Two-element list `[clientFd, serverFd]`.

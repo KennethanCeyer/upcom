@@ -3,11 +3,11 @@
 import os
 import file
 import path
-import core.code
-import core.protocol
-import platform.clipboard
-import platform.firewall
-import session.store
+import codeEncode from core.code
+import protoMakeClip, protoMakeMsg from core.protocol
+import clipDetectBackend, clipOsc52Sequence, clipRead, clipReadCommand, clipSelectBackend, clipWrite, clipWriteCommand from platform.clipboard
+import fwAllowCommand, fwFallbackSteps, fwRunDoctor from platform.firewall
+import SessionRecord, storeAppendInbox, storeClearInbox, storeClearSession, storeHistoryFile, storeLoadSession, storeReadInbox, storeReceivedDir, storeResolveCode, storeResolvePassphrase, storeSaveSession from session.store
 
 test "clipboard backend detection OSC 52 sequence and write/read roundtrip" {
     base = file.tempDir().replace("\\", "/") + "/upcom_plat_test"
