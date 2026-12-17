@@ -76,7 +76,7 @@ Runs `upcom send [peer] <message>` as a fast one-shot encrypted dispatch (defaul
 func cmdFile(args: List<str>) -> int
 ```
 
-Runs `upcom file [peer] <path>` for binary-safe encrypted chunked transfer (defaults target to `all`).
+Runs `upcom file [peer] <path>` for binary-safe encrypted chunked transfer (defaults target to `all`, with optional `--channel` and `--resume-id`/`--chunks` resume).
 
 | Parameter | Description |
 | --- | --- |
@@ -118,7 +118,7 @@ Runs `upcom code [<code>]` to inspect the active code or decode a provided join 
 func cmdDoctor(args: List<str>) -> int
 ```
 
-Runs `upcom doctor [<code>]` to inspect local network, clipboard, and optional remote reachability.
+Runs `upcom doctor [<code>] [--json]` to inspect local network, protocol capabilities, clipboard, and optional remote reachability.
 
 | Parameter | Description |
 | --- | --- |

@@ -1,0 +1,320 @@
+##! Cross-platform zero-copy raw binary socket I/O (`send`/`recv` directly on `Ptr`/`CMem`) and reusable byte receive buffer for Linux, macOS, and Windows.
+
+import c
+import os
+import time
+
+## POSIX `send(2)` binding for Linux and macOS.
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "send")
+func rawPosixSend(fd: int32, buf: Ptr, buflen: int64, flags: int32) -> int64
+
+## POSIX `recv(2)` binding for Linux and macOS.
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "recv")
+func rawPosixRecv(fd: int32, buf: Ptr, buflen: int64, flags: int32) -> int64
+
+## Linux glibc `__errno_location` binding for non-blocking `EAGAIN`/`EINTR` detection.
+@c.extern(lib = "libc.so.6", sym = "__errno_location")
+func rawLinuxErrnoPtr() -> Ptr
+
+## macOS/BSD `__error` binding for non-blocking `EAGAIN`/`EINTR` detection.
+@c.extern(lib = "libSystem.B.dylib", sym = "__error")
+func rawBsdErrnoPtr() -> Ptr
+
+## Windows Winsock `send` binding.
+@c.extern(lib = "ws2_32.dll", sym = "send")
+func rawWinSend(fd: int64, buf: Ptr, buflen: int32, flags: int32) -> int32
+
+## Windows Winsock `recv` binding.
+@c.extern(lib = "ws2_32.dll", sym = "recv")
+func rawWinRecv(fd: int64, buf: Ptr, buflen: int32, flags: int32) -> int32
+
+## Windows Winsock `WSAGetLastError` binding.
+@c.extern(lib = "ws2_32.dll", sym = "WSAGetLastError")
+func rawWinLastError() -> int32
+
+## Cached OS kind identifier (`1 = linux`, `2 = darwin/bsd`, `3 = windows`, `0 = unknown`).
+func rawPlatformKind() -> int {
+    p = os.platform().toLower()
+    if p.contains("linux") { return 1 }
+    if p.contains("darwin") || p.contains("mac") || p.contains("bsd") { return 2 }
+    if p.contains("win") { return 3 }
+    return 0
+}
+
+## Returns true when raw binary socket I/O (`send`/`recv`) is available on this platform.
+func rawIoSupported() -> bool {
+    pk = rawPlatformKind()
+    if pk == 1 { return c.has_sym("libc.so.6", "send") && c.has_sym("libc.so.6", "recv") }
+    if pk == 2 { return c.has_sym("libSystem.B.dylib", "send") && c.has_sym("libSystem.B.dylib", "recv") }
+    if pk == 3 { return c.has_sym("ws2_32.dll", "send") && c.has_sym("ws2_32.dll", "recv") }
+    return false
+}
+
+## Returns the platform-specific socket error code after a negative `send`/`recv` call.
+## @param pk Platform kind from `rawPlatformKind()`.
+## @returns Integer errno / WSA error code.
+func rawLastErrno(pk: int) -> int {
+    if pk == 1 && c.has_sym("libc.so.6", "__errno_location") {
+        ep = rawLinuxErrnoPtr()
+        if !ep.isNull() { return int(ep.readI32(0)) }
+    }
+    if pk == 2 && c.has_sym("libSystem.B.dylib", "__error") {
+        ep = rawBsdErrnoPtr()
+        if !ep.isNull() { return int(ep.readI32(0)) }
+    }
+    if pk == 3 && c.has_sym("ws2_32.dll", "WSAGetLastError") {
+        return int(rawWinLastError())
+    }
+    return 0
+}
+
+## Returns true if `errCode` represents a transient non-blocking would-block condition.
+## @param pk Platform kind.
+## @param errCode Error code returned by `rawLastErrno`.
+## @returns True for `EAGAIN`/`EWOULDBLOCK`/`WSAEWOULDBLOCK`.
+func rawIsWouldBlock(pk: int, errCode: int) -> bool {
+    if pk == 1 { return errCode == 11 }
+    if pk == 2 { return errCode == 35 }
+    if pk == 3 { return errCode == 10035 }
+    return false
+}
+
+## Returns true if `errCode` represents an interrupted syscall (`EINTR`/`WSAEINTR`).
+## @param pk Platform kind.
+## @param errCode Error code returned by `rawLastErrno`.
+## @returns True for `EINTR`/`WSAEINTR`.
+func rawIsIntr(pk: int, errCode: int) -> bool {
+    if pk == 3 { return errCode == 10004 }
+    return errCode == 4
+}
+
+## Sends all `n` raw bytes at `buf` onto socket `fd` using write-coalesced syscalls with `EAGAIN`/`EINTR` handling.
+## @param fd Connected socket descriptor.
+## @param buf Pointer to contiguous raw bytes.
+## @param n Byte count to transmit.
+## @returns True if all `n` bytes were transmitted cleanly.
+func rawWriteAll(fd: int, buf: Ptr, n: int) -> bool {
+    if fd < 0 || n < 0 { return false }
+    if n == 0 { return true }
+    pk = rawPlatformKind()
+    flags = 0
+    if pk == 1 { flags = 16384 } # MSG_NOSIGNAL on Linux
+    off = 0
+    retries = 0
+    while off < n {
+        rem = n - off
+        w = -1
+        if pk == 3 {
+            w = int(rawWinSend(fd, buf.offset(off), rem, 0))
+        } else {
+            w = int(rawPosixSend(fd, buf.offset(off), rem, flags))
+        }
+        if w > 0 {
+            off += w
+            retries = 0
+            continue
+        }
+        if w == 0 { return false }
+        ec = rawLastErrno(pk)
+        if rawIsIntr(pk, ec) { continue }
+        if rawIsWouldBlock(pk, ec) {
+            retries += 1
+            if retries > 5000 { return false }
+            if retries > 4 { time.sleepMs(1) }
+            continue
+        }
+        return false
+    }
+    return true
+}
+
+## Performs a single non-blocking or blocking raw `recv` directly into `buf`.
+## @param fd Connected socket descriptor.
+## @param buf Destination raw memory pointer.
+## @param maxLen Maximum bytes to read.
+## @returns Positive byte count read, `0` on clean peer EOF, `-2` on `EAGAIN`/`EWOULDBLOCK`, or `-1` on fatal error.
+func rawRecvOnce(fd: int, buf: Ptr, maxLen: int) -> int {
+    if fd < 0 || maxLen <= 0 { return -1 }
+    pk = rawPlatformKind()
+    while true {
+        r = -1
+        if pk == 3 {
+            r = int(rawWinRecv(fd, buf, maxLen, 0))
+        } else {
+            r = int(rawPosixRecv(fd, buf, maxLen, 0))
+        }
+        if r >= 0 { return r }
+        ec = rawLastErrno(pk)
+        if rawIsIntr(pk, ec) { continue }
+        if rawIsWouldBlock(pk, ec) { return -2 }
+        return -1
+    }
+    return -1
+}
+
+## Reusable linear byte buffer eliminating per-frame string concatenations and heap churn.
+class RawByteBuf {
+    mem: CMem
+    cap: int
+    head: int
+    tail: int
+
+    ## Initializes a RawByteBuf with initial capacity `initCap` (minimum 256 bytes).
+    ## @param initCap Initial allocation capacity in bytes.
+    func init(initCap: int) {
+        c0 = initCap
+        if c0 < 256 { c0 = 256 }
+        this.mem = c.alloc(c0)
+        this.cap = c0
+        this.head = 0
+        this.tail = 0
+    }
+
+    ## Returns the number of unread bytes currently buffered.
+    ## @returns Buffered byte count.
+    func readable() -> int {
+        return this.tail - this.head
+    }
+
+    ## Returns a raw pointer to the start of unread bytes.
+    ## @returns Pointer to unread data.
+    func readPtr() -> Ptr {
+        return this.mem.ptr().offset(this.head)
+    }
+
+    ## Returns the unsigned byte value at unread offset `off` (0..255).
+    ## @param off Offset relative to current read head.
+    ## @returns Byte value 0..255.
+    func byteAt(off: int) -> int {
+        return int(this.mem.readU8(this.head + off)) & 255
+    }
+
+    ## Advances the read head by `n` bytes and resets offsets when empty.
+    ## @param n Number of bytes consumed.
+    func consume(n: int) -> nil {
+        if n <= 0 { return }
+        this.head += n
+        if this.head >= this.tail {
+            this.head = 0
+            this.tail = 0
+        }
+    }
+
+    ## Compacts unread bytes to offset 0 and grows capacity if needed so at least `need` writable tail bytes exist.
+    ## @param need Minimum writable bytes required at tail.
+    func ensureWritable(need: int) -> nil {
+        avail = this.cap - this.tail
+        if avail >= need { return }
+        unread = this.tail - this.head
+        if this.head > 0 {
+            if unread > 0 {
+                # Safe compaction via temporary copy only when overlapping, or direct shift when non-overlapping
+                if unread <= this.head {
+                    this.mem.ptr().copyFrom(this.mem.ptr().offset(this.head), unread)
+                } else {
+                    tmp = c.alloc(unread)
+                    tmp.ptr().copyFrom(this.mem.ptr().offset(this.head), unread)
+                    this.mem.ptr().copyFrom(tmp.ptr(), unread)
+                }
+            }
+            this.head = 0
+            this.tail = unread
+        }
+        if this.cap - this.tail >= need { return }
+        req = this.tail + need
+        newCap = this.cap * 2
+        if req > 16384 {
+            newCap = ((req + 4095) / 4096) * 4096
+        } else {
+            while newCap < req { newCap = newCap * 2 }
+        }
+        nm = c.alloc(newCap)
+        if unread > 0 {
+            nm.ptr().copyFrom(this.mem.ptr(), unread)
+        }
+        this.mem = nm
+        this.cap = newCap
+    }
+
+    ## Appends a UTF-8 string's bytes (e.g. trailing bytes coalesced after handshake) into the buffer.
+    ## @param s String bytes to append.
+    func appendStr(s: str) -> nil {
+        n = len(s)
+        if n <= 0 { return }
+        this.ensureWritable(n + 1)
+        _ = this.mem.ptr().writeStr(this.tail, s)
+        this.tail += n
+    }
+
+    ## Reads directly from socket `fd` into the writable tail of this buffer without intermediate string copies.
+    ## @param fd Connected socket descriptor.
+    ## @param maxRead Maximum bytes to attempt reading.
+    ## @returns Positive bytes read, `0` on EOF, `-2` on `EAGAIN`, or `-1` on error.
+    func recvFromFd(fd: int, maxRead: int) -> int {
+        mr = maxRead
+        if mr <= 0 { mr = 65536 }
+        this.ensureWritable(mr)
+        n = rawRecvOnce(fd, this.mem.ptr().offset(this.tail), mr)
+        if n > 0 {
+            this.tail += n
+        }
+        return n
+    }
+
+    ## Searches unread bytes for ASCII newline (`\n` = 10) and returns its relative offset, or -1 if absent.
+    ## @returns Offset of `\n` relative to `head`, or -1.
+    func indexOfNewline() -> int {
+        n = this.tail - this.head
+        p = this.mem.ptr()
+        i = 0
+        while i < n {
+            if (int(p.readU8(this.head + i)) & 255) == 10 {
+                return i
+            }
+            i += 1
+        }
+        return -1
+    }
+
+    ## Extracts and consumes a single newline-delimited ASCII line (trimmed) for v1 text-frame compatibility.
+    ## @returns Trimmed line string, or empty string if no complete line is buffered.
+    func popLine() -> str {
+        nl = this.indexOfNewline()
+        if nl < 0 { return "" }
+        s = this.mem.ptr().offset(this.head).readStrN(nl)
+        this.consume(nl + 1)
+        return s.trim()
+    }
+}
+
+## Reusable growable transmit byte buffer ensuring zero per-frame heap allocation on steady-state sends.
+class RawTxBuf {
+    mem: CMem
+    cap: int
+
+    ## Initializes a RawTxBuf with initial capacity `initCap`.
+    ## @param initCap Initial capacity in bytes.
+    func init(initCap: int) {
+        c0 = initCap
+        if c0 < 256 { c0 = 256 }
+        this.mem = c.alloc(c0)
+        this.cap = c0
+    }
+
+    ## Ensures the backing buffer holds at least `need` bytes.
+    ## @param need Minimum required capacity in bytes.
+    ## @returns Pointer to the backing buffer.
+    func ensure(need: int) -> Ptr {
+        if this.cap < need {
+            nc = this.cap * 2
+            if need > 16384 {
+                nc = ((need + 4095) / 4096) * 4096
+            } else {
+                while nc < need { nc = nc * 2 }
+            }
+            this.mem = c.alloc(nc)
+            this.cap = nc
+        }
+        return this.mem.ptr()
+    }
+}

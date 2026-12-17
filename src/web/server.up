@@ -76,9 +76,12 @@ class WebBridgeState {
         return removed
     }
 
-    ## Records an envelope into the visible message feed (bounded to last 100 items).
+    ## Records an envelope into the visible message feed (bounded to last 100 items, ignoring raw binary `file_chunk`/`file_meta` frames).
     ## @param env WireEnvelope to append.
     func recordMessage(env: WireEnvelope) -> nil {
+        if env.kind == "file_chunk" || env.kind == "file_meta" || env.kind == "file_resume" || env.kind == "file_commit" {
+            return
+        }
         this.messages.push(protoEnvelopeToJson(env))
         if len(this.messages) > 100 {
             this.messages.remove(0)

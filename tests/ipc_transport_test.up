@@ -201,6 +201,20 @@ test "hybrid hub seamlessly bridges same-machine fast IPC peers with remote E2EE
     assertTrue(len(localPeer.inbox) >= 1)
     assertEq(localPeer.inbox[len(localPeer.inbox) - 1].body, "hello-from-tcp")
 
+    # Hybrid v2 binary file chunk from TCP peer reaches fast IPC peer via hub bridge
+    hybFile = path.join(tmpDir, "hybrid.bin")
+    file.writeAll(hybFile, "hybrid-binary-bridge-ok")
+    assertTrue(remotePeer.sendFile("local-agent", hybFile) >= 2)
+    gotHybFile = false
+    for hi in range(40) {
+        localPeer.waitReactive(30)
+        for li in range(len(localPeer.inbox)) {
+            if localPeer.inbox[li].kind == "file" && localPeer.inbox[li].fileName == "hybrid.bin" { gotHybFile = true }
+        }
+        if gotHybFile { break }
+    }
+    assertTrue(gotHybFile)
+
     # Security: raw plaintext P| frame injected over TCP MUST be rejected (peer dropped)
     rawTcpFrame = "P|{\"kind\":\"msg\",\"from\":\"remote-agent\",\"to\":\"all\",\"body\":\"forged\"}\n"
     net.writeAllFd(remotePeer.channel.fd, rawTcpFrame)

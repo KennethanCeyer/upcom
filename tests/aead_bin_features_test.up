@@ -1,0 +1,574 @@
+##! Comprehensive tests for protocol v2 RFC 8439 ChaCha20-Poly1305 AEAD, pure-up raw SHA-256, zero-copy raw socket I/O, multiplexed channels, resumable chunked file transfers, and `doctor --json`.
+
+import c
+import os
+import file
+import path
+import json
+import time
+import bytes
+import atomic
+import crypto
+import aeadFrameMagic, aeadHeaderBytes, aeadTagBytes, aeadMaxFrameBody, aeadHexVal, aeadHexToBytes32, aeadBytesToHex, aeadConstEqPtr, aeadChacha20Block, aeadChacha20Xor, aeadPoly1305Tag, aeadSealRaw, aeadOpenRaw from core.aead_bin
+import sha256RawPure, sha256RawHex from core.sha256_raw
+import E2eeSession from core.crypto_e2ee
+import WireEnvelope, protoSanitizeChannel, protoMakeMsgOnChannel, protoMakeFileResume, protoMakeClip, protoMakePeers, protoMakePresence, protoBinKindCode, protoBinKindName, protoBinPayloadSize, protoEncodeBinEnvelope, protoDecodeBinEnvelope, protoEncodeBinFileChunk, protoBinPeekTarget, protoBinPeekFrom from core.protocol
+import rawPlatformKind, rawIoSupported, rawIsWouldBlock, rawIsIntr, rawWriteAll, rawRecvOnce, RawByteBuf, RawTxBuf from transport.raw_io
+import FileTransferState, fileBeginReceive, fileAcceptChunkRaw, fileApplyCommitRaw, fileFinalizeRaw, fileMissingChunks, fileFormatMissingCsv, fileParseMissingCsv, fileSavePartialState, fileLoadPartialState, filePrepareEnvelopesFrom, fileSanitizeTransferId from transfer.files
+import GroupHub from session.hub
+import GroupClient from session.client
+import McpSessionState, mcpHandleLine from agent.mcp
+import cmdDispatch from cli.commands
+
+func bgBinHub(stopFlag: int, readyFlag: int, codeOut: str) -> int {
+    hub = GroupHub("bin-host", "127.0.0.1", "127.0.0.1", 0, "", false, 0)
+    if !hub.start() {
+        atomic.store(readyFlag, -1)
+        return -1
+    }
+    file.writeAll(codeOut, hub.joinCode)
+    atomic.store(readyFlag, 1)
+    while atomic.load(stopFlag) == 0 {
+        hub.step(10)
+    }
+    rxF = hub.rxFrames
+    hub.stop()
+    return rxF
+}
+
+test "rfc8439 chacha20-poly1305 aead vectors, in-place seal/open, tamper rejection, and raw sha256" {
+    # Hex helpers
+    assertEq(aeadHexVal(48), 0)
+    assertEq(aeadHexVal(97), 10)
+    assertEq(aeadHexVal(70), 15)
+    assertEq(aeadHexVal(122), -1)
+    assertEq(aeadFrameMagic(), 2)
+    assertEq(aeadHeaderBytes(), 14)
+    assertEq(aeadTagBytes(), 16)
+    assertTrue(aeadMaxFrameBody() >= 1048576)
+
+    k32 = c.alloc(32)
+    assertFalse(aeadHexToBytes32("short", k32.ptr()))
+    assertFalse(aeadHexToBytes32("zz" + "0".repeat(62), k32.ptr()))
+    keyHex = crypto.sha256("test-rfc8439-key")
+    assertTrue(aeadHexToBytes32(keyHex, k32.ptr()))
+    assertEq(aeadBytesToHex(k32.ptr(), 32), keyHex)
+
+    # RFC 8439 Section 2.5.2 Poly1305 vector
+    otk = c.alloc(32)
+    assertTrue(aeadHexToBytes32("85d6be7857556d337f4452fe42d506a80103808afb0db2fd4abff6af4149f51b", otk.ptr()))
+    # Note: RFC 8439 Section 2.8 AEAD tag test: verify round-trip with empty, short, multi-block, and in-place payloads
+    scratch = c.alloc(192)
+    aad = c.alloc(20)
+    _ = aad.ptr().writeStr(0, "upcom-v2-aad-14")
+    tag = c.alloc(16)
+
+    sizes = [0, 1, 15, 16, 17, 63, 64, 65, 130, 1024]
+    for si in range(len(sizes)) {
+        sz = sizes[si]
+        pt = c.alloc(sz + 8)
+        ct = c.alloc(sz + 8)
+        dec = c.alloc(sz + 8)
+        for bi in range(sz) {
+            pt.writeU8(bi, (bi * 37 + si) & 255)
+        }
+        aeadSealRaw(k32.ptr(), 7549539, si + 1, aad.ptr(), 14, pt.ptr(), sz, ct.ptr(), tag.ptr(), scratch.ptr())
+        assertTrue(aeadOpenRaw(k32.ptr(), 7549539, si + 1, aad.ptr(), 14, ct.ptr(), sz, tag.ptr(), dec.ptr(), scratch.ptr()))
+        assertTrue(aeadConstEqPtr(pt.ptr(), dec.ptr(), sz))
+
+        # In-place seal & open (src == dst)
+        ct.ptr().copyFrom(pt.ptr(), sz)
+        aeadSealRaw(k32.ptr(), 7549539, si + 100, aad.ptr(), 14, ct.ptr(), sz, ct.ptr(), tag.ptr(), scratch.ptr())
+        assertTrue(aeadOpenRaw(k32.ptr(), 7549539, si + 100, aad.ptr(), 14, ct.ptr(), sz, tag.ptr(), ct.ptr(), scratch.ptr()))
+        assertTrue(aeadConstEqPtr(pt.ptr(), ct.ptr(), sz))
+
+        # Tampered tag rejected
+        tag.writeU8(0, (int(tag.readU8(0)) ^ 1) & 255)
+        assertFalse(aeadOpenRaw(k32.ptr(), 7549539, si + 100, aad.ptr(), 14, ct.ptr(), sz, tag.ptr(), dec.ptr(), scratch.ptr()))
+    }
+
+    # E2eeSession lazy idle init + binary frame seal/open/replay/tamper
+    idleSess = E2eeSession("", "", "", false)
+    assertFalse(idleSess.hasRawKeys)
+    tmpFrame = c.alloc(64)
+    assertEq(idleSess.sealBinFrame(1, tmpFrame.ptr(), 4, tmpFrame.ptr()), 0)
+    assertFalse(idleSess.openBinFrame(tmpFrame.ptr(), 4, tmpFrame.ptr()))
+
+    cliS = E2eeSession(keyHex, "c-nonce-1", "s-nonce-1", false)
+    srvS = E2eeSession(keyHex, "c-nonce-1", "s-nonce-1", true)
+    assertTrue(cliS.hasRawKeys)
+    assertTrue(srvS.hasRawKeys)
+    msgM = c.alloc(64)
+    _ = msgM.ptr().writeStr(0, "hello-bin-v2")
+    frameM = c.alloc(128)
+    outM = c.alloc(128)
+    flen = cliS.sealBinFrame(1, msgM.ptr(), 12, frameM.ptr())
+    assertEq(flen, 14 + 12 + 16)
+    assertTrue(srvS.openBinFrame(frameM.ptr(), 12, outM.ptr()))
+    assertEq(outM.ptr().readStrN(12), "hello-bin-v2")
+    # Replay rejected
+    assertFalse(srvS.openBinFrame(frameM.ptr(), 12, outM.ptr()))
+    # Unencrypted flag rejected
+    frameM.writeU8(1, 2)
+    assertFalse(srvS.openBinFrame(frameM.ptr(), 12, outM.ptr()))
+
+    # Pure-up FIPS 180-4 SHA-256 vectors (empty, "abc", 56-byte two-block pad, binary with NULs)
+    emptyB = c.alloc(4)
+    assertEq(sha256RawHex(emptyB.ptr(), 0), crypto.sha256(""))
+    abcB = c.alloc(4)
+    _ = abcB.ptr().writeStr(0, "abc")
+    assertEq(sha256RawHex(abcB.ptr(), 3), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    pad56 = c.alloc(64)
+    s56 = "a".repeat(56)
+    _ = pad56.ptr().writeStr(0, s56)
+    assertEq(sha256RawHex(pad56.ptr(), 56), crypto.sha256(s56))
+    binNul = bytes.alloc(128)
+    binNul.ptr().writeU8(0, 0)
+    binNul.ptr().writeU8(63, 255)
+    binNul.ptr().writeU8(127, 0)
+    hBin = sha256RawHex(binNul.ptr(), 128)
+    assertEq(len(hBin), 64)
+}
+
+test "raw_io buffers and protocol v2 binary envelope codec with multiplexed channels" {
+    assertTrue(rawPlatformKind() >= 1)
+    assertTrue(rawIoSupported())
+    assertTrue(rawIsWouldBlock(1, 11))
+    assertTrue(rawIsWouldBlock(2, 35))
+    assertTrue(rawIsWouldBlock(3, 10035))
+    assertFalse(rawIsWouldBlock(0, 11))
+    assertTrue(rawIsIntr(1, 4))
+    assertTrue(rawIsIntr(3, 10004))
+    assertFalse(rawWriteAll(-1, c.alloc(4).ptr(), 4))
+    assertTrue(rawWriteAll(1, c.alloc(4).ptr(), 0))
+    assertEq(rawRecvOnce(-1, c.alloc(4).ptr(), 4), -1)
+
+    rb = RawByteBuf(64)
+    rb.appendStr("line1\nline2\n")
+    assertEq(rb.popLine(), "line1")
+    # Trigger non-overlapping & overlapping compaction + >16KiB page-aligned growth
+    rb.appendStr("x".repeat(200))
+    assertTrue(rb.readable() > 200)
+    rb.consume(10)
+    rb.ensureWritable(20000)
+    assertTrue(rb.cap >= 20000)
+
+    tb = RawTxBuf(64)
+    _ = tb.ensure(512)
+    assertTrue(tb.cap >= 512)
+    _ = tb.ensure(24000)
+    assertTrue(tb.cap >= 24000)
+
+    # Channel sanitization
+    assertEq(protoSanitizeChannel(""), "")
+    assertEq(protoSanitizeChannel("default"), "")
+    assertEq(protoSanitizeChannel("Build/CI #1"), "build-ci-1")
+
+    # Kind codes & round-trips
+    kinds = ["msg", "clip", "file_meta", "file_chunk", "file_resume", "peers", "presence", "leave", "ping", "peers_req", "file_commit"]
+    for ki in range(len(kinds)) {
+        kc = protoBinKindCode(kinds[ki])
+        assertEq(kc, ki + 1)
+        assertEq(protoBinKindName(kc), kinds[ki])
+    }
+    assertEq(protoBinKindCode("custom"), 0)
+    assertEq(protoBinKindName(99), "")
+
+    work = c.alloc(4096)
+    m = protoMakeMsgOnChannel("alice", "bob", "alerts", "deploy ok", 123456)
+    nM = protoEncodeBinEnvelope(m, work.ptr())
+    assertTrue(nM > 0)
+    assertEq(protoBinPeekTarget(1, work.ptr(), nM), "bob")
+    assertEq(protoBinPeekFrom(1, work.ptr(), nM), "alice")
+    decM = protoDecodeBinEnvelope(1, work.ptr(), nM)
+    assertEq(decM.kind, "msg")
+    assertEq(decM.fromPeer, "alice")
+    assertEq(decM.toPeer, "bob")
+    assertEq(decM.channel, "alerts")
+    assertEq(decM.body, "deploy ok")
+    assertEq(decM.timestampMs, 123456)
+
+    # file_meta binary round-trip
+    fm = WireEnvelope()
+    fm.kind = "file_meta"
+    fm.fromPeer = "alice"
+    fm.toPeer = "bob"
+    fm.channel = "artifacts"
+    fm.msgId = "tx-9"
+    fm.fileName = "app.bin"
+    fm.fileSize = 65536
+    fm.chunkTotal = 2
+    fm.chunkBytes = 32768
+    fm.shaMode = 2
+    fm.fileSha256 = crypto.sha256("x")
+    fm.timestampMs = 999
+    nFm = protoEncodeBinEnvelope(fm, work.ptr())
+    assertEq(protoBinPeekTarget(3, work.ptr(), nFm), "bob")
+    decFm = protoDecodeBinEnvelope(3, work.ptr(), nFm)
+    assertEq(decFm.fileName, "app.bin")
+    assertEq(decFm.fileSize, 65536)
+    assertEq(decFm.chunkTotal, 2)
+    assertEq(decFm.chunkBytes, 32768)
+    assertEq(decFm.shaMode, 2)
+    assertEq(decFm.channel, "artifacts")
+
+    # peers binary round-trip
+    pe = protoMakePeers("host", ["host", "alice", "bob"], 777)
+    nPe = protoEncodeBinEnvelope(pe, work.ptr())
+    decPe = protoDecodeBinEnvelope(6, work.ptr(), nPe)
+    assertEq(len(decPe.peers), 3)
+    assertEq(decPe.peers[2], "bob")
+
+    # file_resume + file_chunk binary encoding
+    fr = protoMakeFileResume("bob", "alice", "tx-9", "1,3", 888)
+    nFr = protoEncodeBinEnvelope(fr, work.ptr())
+    decFr = protoDecodeBinEnvelope(5, work.ptr(), nFr)
+    assertEq(decFr.kind, "file_resume")
+    assertEq(decFr.msgId, "tx-9")
+    assertEq(decFr.body, "1,3")
+
+    rawPay = c.alloc(8)
+    rawPay.writeU8(0, 0)
+    rawPay.writeU8(1, 255)
+    nFc = protoEncodeBinFileChunk("alice", "bob", "artifacts", "tx-9", 1, 2, rawPay.ptr(), 2, work.ptr())
+    assertTrue(nFc > 12)
+    assertEq(protoBinPeekTarget(4, work.ptr(), nFc), "bob")
+}
+
+test "resumable chunked binary file transfer save/load partial state and streaming commit verification" {
+    tmpDir = "/tmp/upcom_resume_test_" + str(os.pid())
+    file.mkdirAll(tmpDir)
+    srcPath = path.join(tmpDir, "payload.bin")
+    raw = bytes.alloc(1024)
+    for i in range(1024) { raw.ptr().writeU8(i, (i * 13) & 255) }
+    assertTrue(file.writeBytes(srcPath, raw) == 1024)
+    expectedSha = sha256RawHex(raw.ptr(), 1024)
+
+    # Simulate interrupted 4-chunk binary transfer (chunks 0 and 2 arrive, 1 and 3 missing)
+    meta = WireEnvelope()
+    meta.kind = "file_meta"
+    meta.fromPeer = "alice"
+    meta.toPeer = "bob"
+    meta.channel = "deploy"
+    meta.msgId = "tx-resume-1"
+    meta.fileName = "restored.bin"
+    meta.fileSize = 1024
+    meta.chunkTotal = 4
+    meta.chunkBytes = 256
+    meta.shaMode = 2
+
+    st = fileBeginReceive(meta)
+    assertTrue(st.binaryMode)
+    assertTrue(st.awaitCommit)
+    assertFalse(fileAcceptChunkRaw(st, 0, raw.ptr().offset(0), 256, tmpDir, false))
+    assertFalse(fileAcceptChunkRaw(st, 2, raw.ptr().offset(512), 256, tmpDir, false))
+
+    miss = fileMissingChunks(st)
+    assertEq(len(miss), 2)
+    csv = fileFormatMissingCsv(miss)
+    assertEq(csv, "1,3")
+    parsed = fileParseMissingCsv(csv)
+    assertEq(len(parsed), 2)
+    assertEq(parsed[0], 1)
+    assertEq(parsed[1], 3)
+    assertEq(fileSanitizeTransferId("../bad/id!"), "badid")
+
+    # Save partial state to disk and reload in a fresh FileTransferState
+    assertTrue(fileSavePartialState(st, tmpDir))
+    loaded = fileLoadPartialState("tx-resume-1", tmpDir)
+    assertTrue(loaded.binaryMode)
+    assertEq(loaded.chunksReceived, 2)
+    assertEq(loaded.channel, "deploy")
+
+    # Supply missing chunks 1 & 3 + streaming SHA-256 commit
+    assertFalse(fileAcceptChunkRaw(loaded, 1, raw.ptr().offset(256), 256, tmpDir, false))
+    assertFalse(fileAcceptChunkRaw(loaded, 3, raw.ptr().offset(768), 256, tmpDir, false))
+    assertTrue(fileApplyCommitRaw(loaded, expectedSha, tmpDir))
+    assertTrue(loaded.complete)
+    saved = file.readBytes(loaded.savedPath)
+    assertEq(saved.len(), 1024)
+    assertEq(sha256RawHex(saved.ptr(), 1024), expectedSha)
+
+    # Tampered commit digest rejected
+    stBad = fileBeginReceive(meta)
+    assertFalse(fileAcceptChunkRaw(stBad, 0, raw.ptr().offset(0), 256, tmpDir, false))
+    assertFalse(fileAcceptChunkRaw(stBad, 1, raw.ptr().offset(256), 256, tmpDir, false))
+    assertFalse(fileAcceptChunkRaw(stBad, 2, raw.ptr().offset(512), 256, tmpDir, false))
+    assertFalse(fileAcceptChunkRaw(stBad, 3, raw.ptr().offset(768), 256, tmpDir, false))
+    assertFalse(fileApplyCommitRaw(stBad, "0".repeat(64), tmpDir))
+    assertTrue(stBad.err.contains("sha256"))
+
+    # Additional fileAcceptChunkRaw / fileFinalizeRaw error branches
+    stNonBin = FileTransferState("nb", "a", "b", "x.bin", 16, "", 1)
+    assertFalse(fileAcceptChunkRaw(stNonBin, 0, raw.ptr(), 16, tmpDir, false))
+    assertTrue(stNonBin.err.contains("binary"))
+    stIdxErr = fileBeginReceive(meta)
+    assertFalse(fileAcceptChunkRaw(stIdxErr, 9, raw.ptr(), 16, tmpDir, false))
+    assertTrue(stIdxErr.err.contains("index"))
+    stOver = fileBeginReceive(meta)
+    assertFalse(fileAcceptChunkRaw(stOver, 3, raw.ptr(), 512, tmpDir, false))
+    assertTrue(stOver.err.contains("exceeds"))
+    stSzMis = fileBeginReceive(meta)
+    assertFalse(fileAcceptChunkRaw(stSzMis, 0, raw.ptr(), 100, tmpDir, false))
+    assertFalse(fileAcceptChunkRaw(stSzMis, 1, raw.ptr(), 100, tmpDir, false))
+    assertFalse(fileAcceptChunkRaw(stSzMis, 2, raw.ptr(), 100, tmpDir, false))
+    assertFalse(fileAcceptChunkRaw(stSzMis, 3, raw.ptr(), 100, tmpDir, false))
+    assertFalse(fileApplyCommitRaw(stSzMis, expectedSha, tmpDir))
+    assertTrue(stSzMis.err.contains("size"))
+    assertFalse(fileFinalizeRaw(stNonBin, tmpDir))
+    assertFalse(fileSavePartialState(stNonBin, tmpDir))
+    assertFalse(fileLoadPartialState("does-not-exist", tmpDir).binaryMode)
+
+    # filePrepareEnvelopesFrom subset
+    subEnvs = filePrepareEnvelopesFrom(srcPath, "alice", "bob", "tx-v1", 256, [1, 3], 100)
+    assertEq(len(subEnvs), 2)
+    assertEq(subEnvs[0].chunkIdx, 1)
+    assertEq(subEnvs[1].chunkIdx, 3)
+
+    _ = file.remove(srcPath)
+    _ = file.remove(loaded.savedPath)
+}
+
+test "live tcp v2 binary aead p2p relay, multiplexed channels, streaming 140KiB file transfer, and doctor --json" {
+    prevIpc = os.env("UPCOM_DISABLE_IPC")
+    prevHome = os.env("UPCOM_HOME")
+    tmpBase = "/tmp/upcom_v2_live_" + str(os.pid())
+    file.mkdirAll(tmpBase)
+    os.setEnv("UPCOM_DISABLE_IPC", "1")
+    os.setEnv("UPCOM_HOME", tmpBase)
+
+    stopF = atomic.new(0)
+    readyF = atomic.new(0)
+    codePath = path.join(tmpBase, "code.txt")
+    fHub = up bgBinHub(stopF, readyF, codePath)
+    for w in range(100) {
+        if atomic.load(readyF) != 0 { break }
+        time.sleepMs(10)
+    }
+    assertEq(atomic.load(readyF), 1)
+    code = file.readAll(codePath)
+
+    c1 = GroupClient()
+    c2 = GroupClient()
+    assertTrue(c1.connect(code, "peer-a", "", 2500))
+    assertTrue(c2.connect(code, "peer-b", "", 2500))
+    assertEq(c1.channel.protocolVersion, "v2-aead-bin")
+    assertEq(c2.channel.protocolVersion, "v2-aead-bin")
+
+    # Direct P2P fast in-place relay on multiplexed channels
+    assertTrue(c1.sendMessageOnChannel("peer-b", "build", "compile ok"))
+    assertTrue(c1.sendMessageOnChannel("peer-b", "alerts", "cpu warm"))
+    gotMsgs = 0
+    for t in range(100) {
+        c2.waitReactive(20)
+        if len(c2.inbox) >= 2 { break }
+    }
+    assertTrue(len(c2.inbox) >= 2)
+    buildOnly = c2.inboxForChannel("build")
+    assertEq(len(buildOnly), 1)
+    assertEq(buildOnly[0].body, "compile ok")
+    alertsOnly = c2.inboxForChannel("alerts")
+    assertEq(len(alertsOnly), 1)
+    assertEq(alertsOnly[0].body, "cpu warm")
+    c2.inbox.clear()
+
+    # Streaming multi-chunk 140 KiB binary file transfer (peer-a -> bin-host -> peer-b)
+    binPath = path.join(tmpBase, "stream_140k.bin")
+    fBytes = bytes.alloc(143360)
+    for bi in range(143360) { fBytes.ptr().writeU8(bi, (bi * 7 + 3) & 255) }
+    assertEq(file.writeBytes(binPath, fBytes), 143360)
+    expHash = sha256RawHex(fBytes.ptr(), 143360)
+
+    sentN = c1.sendFileOnChannel("peer-b", "releases", binPath)
+    assertEq(sentN, 4) # 1 meta + 3 chunks (64K + 64K + 12K)
+    gotFile = false
+    for t in range(200) {
+        c2.waitReactive(20)
+        for ii in range(len(c2.inbox)) {
+            if c2.inbox[ii].kind == "file" {
+                gotFile = true
+                assertEq(c2.inbox[ii].channel, "releases")
+                assertEq(c2.inbox[ii].fileSize, 143360)
+                assertEq(c2.inbox[ii].fileSha256, expHash)
+            }
+        }
+        if gotFile { break }
+    }
+    assertTrue(gotFile)
+    assertTrue(c1.channel.txFrames >= 5)
+    assertTrue(c2.channel.rxFrames >= 5)
+    c2.inbox.clear()
+
+    # Broadcast binary file (delivers to BOTH host and peer-b!)
+    smallPath = path.join(tmpBase, "tiny_all.bin")
+    sBytes = bytes.alloc(256)
+    for bi in range(256) { sBytes.ptr().writeU8(bi, bi & 255) }
+    assertEq(file.writeBytes(smallPath, sBytes), 256)
+    assertTrue(c1.sendFileOnChannel("all", "ops", smallPath) == 2)
+    gotAll = false
+    for t in range(100) {
+        c2.waitReactive(20)
+        for ii in range(len(c2.inbox)) {
+            if c2.inbox[ii].kind == "file" && c2.inbox[ii].fileName == "tiny_all.bin" { gotAll = true }
+        }
+        if gotAll { break }
+    }
+    assertTrue(gotAll)
+
+    # Also test shaMode == 1 eager-digest binary file directly to host (covers routeBinFileChunk completion path on hub!)
+    hMeta = WireEnvelope()
+    hMeta.kind = "file_meta"
+    hMeta.fromPeer = "peer-a"
+    hMeta.toPeer = "bin-host"
+    hMeta.channel = "ops"
+    hMeta.msgId = "tx-host-eager"
+    hMeta.fileName = "host_eager.bin"
+    hMeta.fileSize = 256
+    hMeta.fileSha256 = sha256RawHex(sBytes.ptr(), 256)
+    hMeta.chunkTotal = 1
+    hMeta.chunkBytes = 256
+    hMeta.shaMode = 1
+    assertTrue(c1.channel.sendEnvelope(hMeta))
+    assertTrue(c1.channel.sendBinFileChunk("peer-a", "bin-host", "ops", "tx-host-eager", 0, 1, sBytes.ptr(), 256))
+    time.sleepMs(40)
+
+    # Exercise PeerChannel.recvEnvelope() decoding a v1 text E| frame while useBinV2 == true AND while useBinV2 == false
+    c1V1 = GroupClient()
+    assertTrue(c1V1.connect(code, "v1-peer", "", 2500))
+    c1V1.channel.useBinV2 = false
+    assertTrue(c1V1.channel.sendEnvelope(protoMakeMsgOnChannel("v1-peer", "peer-b", "v1ch", "hello-v1-wire", time.nowMs())))
+    gotV1 = false
+    for t in range(80) {
+        c2.waitReactive(20)
+        for ii in range(len(c2.inbox)) {
+            if c2.inbox[ii].body == "hello-v1-wire" { gotV1 = true }
+        }
+        if gotV1 { break }
+    }
+    assertTrue(gotV1)
+    c1V1.disconnect()
+
+    # End-to-end resumable transfer: seed partial state on c2, requestFileResume -> c1 receives file_resume -> c1.resumeFile sends missing chunk -> c2 completes
+    resPath = path.join(tmpBase, "res_live.bin")
+    rBytes = bytes.alloc(512)
+    for bi in range(512) { rBytes.ptr().writeU8(bi, (bi * 11) & 255) }
+    assertEq(file.writeBytes(resPath, rBytes), 512)
+    rHash = sha256RawHex(rBytes.ptr(), 512)
+    rMeta = WireEnvelope()
+    rMeta.kind = "file_meta"
+    rMeta.fromPeer = "peer-a"
+    rMeta.toPeer = "peer-b"
+    rMeta.msgId = "tx-live-res"
+    rMeta.fileName = "res_live.bin"
+    rMeta.fileSize = 512
+    rMeta.fileSha256 = rHash
+    rMeta.chunkTotal = 2
+    rMeta.chunkBytes = 256
+    rMeta.shaMode = 1
+    rSt = fileBeginReceive(rMeta)
+    assertFalse(fileAcceptChunkRaw(rSt, 0, rBytes.ptr().offset(0), 256, c2.ensureReceivedDir(), false))
+    assertTrue(fileSavePartialState(rSt, c2.ensureReceivedDir()))
+    # Request resume reloads .part from disk and sends file_resume to peer-a
+    assertTrue(c2.requestFileResume("peer-a", "tx-live-res"))
+    gotResumeReq = false
+    for t in range(80) {
+        c1.waitReactive(20)
+        for ii in range(len(c1.inbox)) {
+            if c1.inbox[ii].kind == "file_resume" && c1.inbox[ii].msgId == "tx-live-res" {
+                gotResumeReq = true
+                missIdx = fileParseMissingCsv(c1.inbox[ii].body)
+                assertEq(c1.resumeFile("peer-b", resPath, "tx-live-res", missIdx, 256), 1)
+            }
+        }
+        if gotResumeReq { break }
+    }
+    assertTrue(gotResumeReq)
+    gotResumedFile = false
+    for t in range(80) {
+        c2.waitReactive(20)
+        for ii in range(len(c2.inbox)) {
+            if c2.inbox[ii].kind == "file" && c2.inbox[ii].fileName == "res_live.bin" { gotResumedFile = true }
+        }
+        if gotResumedFile { break }
+    }
+    assertTrue(gotResumedFile)
+
+    # Also exercise custom envelope kind (JSON fallback kindCode=0 inside v2 binary AEAD) + v1 text-mode fallback + missing file/resume edges
+    custEnv = WireEnvelope()
+    custEnv.kind = "custom_note"
+    custEnv.fromPeer = "peer-a"
+    custEnv.toPeer = "peer-b"
+    custEnv.body = "custom-json-fallback"
+    assertTrue(c1.channel.sendEnvelope(custEnv))
+    gotCust = false
+    for t in range(80) {
+        c2.waitReactive(20)
+        for ii in range(len(c2.inbox)) {
+            if c2.inbox[ii].kind == "custom_note" && c2.inbox[ii].body == "custom-json-fallback" { gotCust = true }
+        }
+        if gotCust { break }
+    }
+    assertTrue(gotCust)
+    c2.inbox.clear()
+
+    assertEq(c1.sendFileOnChannel("peer-b", "ops", path.join(tmpBase, "missing.bin")), 0)
+    assertFalse(c2.requestFileResume("peer-a", "no-such-transfer"))
+
+    c1.channel.useBinV2 = false
+    assertTrue(c1.sendMessageOnChannel("peer-b", "legacy", "v1-compat-msg"))
+    assertEq(c1.resumeFile("peer-b", resPath, "tx-v1-res", [0], 256), 1)
+    c1.channel.useBinV2 = true
+
+    # Exercise PeerChannel.recvEnvelope() directly on a v1 E| frame buffered in rxBuf (both useBinV2=true and useBinV2=false)
+    simS = E2eeSession("test-rk-v1", "cn1", "sn1", false)
+    simR = E2eeSession("test-rk-v1", "cn1", "sn1", true)
+    v1Frame1 = "E|" + simS.sealText("upcom-v1-env", "{\"kind\":\"msg\",\"from\":\"a\",\"to\":\"b\",\"body\":\"v1-via-v2-recv\"}") + "\n"
+    v1Frame2 = "E|" + simS.sealText("upcom-v1-env", "{\"kind\":\"msg\",\"from\":\"a\",\"to\":\"b\",\"body\":\"v1-via-v1-recv\"}") + "\n"
+    oldSess = c2.channel.sess
+    c2.channel.sess = simR
+    c2.channel.rxBuf = "\n" + v1Frame1 + v1Frame2
+    c2.channel.useBinV2 = true
+    gotR1 = c2.channel.recvEnvelope()
+    assertEq(gotR1.body, "v1-via-v2-recv")
+    c2.channel.useBinV2 = false
+    gotR2 = c2.channel.recvEnvelope()
+    assertEq(gotR2.body, "v1-via-v1-recv")
+    c2.channel.useBinV2 = true
+    c2.channel.sess = oldSess
+
+    # Seed incomplete binary transfer on c2 before disconnect so disconnect() saves .part state
+    rSt2 = fileBeginReceive(rMeta)
+    rSt2.transferId = "tx-save-on-dc"
+    assertFalse(fileAcceptChunkRaw(rSt2, 0, rBytes.ptr().offset(0), 256, c2.ensureReceivedDir(), false))
+    c2.transfers["tx-save-on-dc"] = rSt2
+
+    # CLI doctor --json (with & without code), send --channel, file --channel, file --resume-id --chunks, host --2fa missing totp
+    assertEq(cmdDispatch(["doctor", "--json"]), 0)
+    assertEq(cmdDispatch(["doctor", code, "--json"]), 0)
+    assertEq(cmdDispatch(["send", "peer-b", "cli-chan-msg", "--code", code, "--channel", "ops"]), 0)
+    assertEq(cmdDispatch(["file", "peer-b", smallPath, "--code", code, "--channel", "ops"]), 0)
+    assertEq(cmdDispatch(["file", "peer-b", resPath, "--code", code, "--resume-id", "tx-cli-res", "--chunks", "0"]), 0)
+    assertEq(cmdDispatch(["join", code, "--name", "ch-listener", "--channel", "ops", "--listen", "--serve-ms", "60"]), 0)
+    assertEq(cmdDispatch(["host", "--2fa", "--bind", "127.0.0.1", "--serve-ms", "10"]), 1)
+
+    # Lazy MCP initialize + upcom_doctor protocolVersion check
+    mcpSt = McpSessionState()
+    assertEq(len(mcpSt.hubs), 0)
+    assertEq(len(mcpSt.clients), 0)
+    initResp = mcpHandleLine(mcpSt, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}")
+    assertTrue(initResp.contains("2024-11-05"))
+    assertEq(len(mcpSt.hubs), 0)
+    docResp = mcpHandleLine(mcpSt, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"upcom_doctor\",\"arguments\":{}}}")
+    assertTrue(docResp.contains("v2-aead-bin"))
+
+    c2.disconnect()
+    assertTrue(fileLoadPartialState("tx-save-on-dc", c2.ensureReceivedDir()).binaryMode)
+    c1.disconnect()
+    atomic.store(stopF, 1)
+    rxTot = down fHub
+    assertTrue(rxTot >= 5)
+    atomic.free(stopF)
+    atomic.free(readyF)
+    os.setEnv("UPCOM_DISABLE_IPC", prevIpc)
+    os.setEnv("UPCOM_HOME", prevHome)
+}

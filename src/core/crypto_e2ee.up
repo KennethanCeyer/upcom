@@ -1,6 +1,8 @@
-##! End-to-end encrypted channel cryptography: client-first zero-leak knock authentication, mutual challenge-response handshake, directional session key derivation, ChaCha20+HMAC-SHA256 AEAD framing, anti-replay sequence guard, and per-IP brute-force strike limiter.
+##! End-to-end encrypted channel cryptography: client-first zero-leak knock authentication, mutual challenge-response handshake, directional session key derivation, RFC 8439 ChaCha20-Poly1305 binary AEAD framing (v2) + v1 text AEAD compatibility, anti-replay sequence guard, and per-IP brute-force strike limiter.
 
+import c
 import crypto
+import aeadHexToBytes32, aeadSealRaw, aeadOpenRaw, aeadFrameMagic, aeadHeaderBytes, aeadTagBytes from core.aead_bin
 
 ## Derives the master pre-shared room key from the 80-bit code secret and optional passphrase.
 ## @param secretHex 20-char hex room secret from the join code.
@@ -54,21 +56,43 @@ func e2eeVerifyWelcome(roomKey: str, clientNonce: str, serverNonce: str, peerId:
     return crypto.constEq(expected, tagHex)
 }
 
-## Stateful directional E2EE session cipher with monotonic anti-replay sequence counters.
+## Stateful directional E2EE session cipher with monotonic anti-replay sequence counters and pre-decoded raw 32-byte ChaCha20-Poly1305 keys.
 class E2eeSession {
     sendKey: str
     recvKey: str
     sendDir: str
     recvDir: str
+    sendDirWord: int
+    recvDirWord: int
     sendSeq: int
     recvSeq: int
+    hasRawKeys: bool
+    sendKeyRaw: CMem
+    recvKeyRaw: CMem
+    scratch: CMem
 
     ## Initializes directional session keys derived from `roomKey`, `clientNonce`, and `serverNonce`.
-    ## @param roomKey Master room key.
+    ## Passing an empty `roomKey` creates a zero-cost idle placeholder without hashing or allocating crypto scratch buffers.
+    ## @param roomKey Master room key (empty for lazy/uninitialized channel).
     ## @param clientNonce 32-char client handshake nonce.
     ## @param serverNonce 32-char server handshake nonce.
     ## @param isServer True on the host side, false on the joining client side.
     func init(roomKey: str, clientNonce: str, serverNonce: str, isServer: bool) {
+        this.sendSeq = 0
+        this.recvSeq = 0
+        this.hasRawKeys = false
+        if roomKey == "" {
+            this.sendKey = ""
+            this.recvKey = ""
+            this.sendDir = ""
+            this.recvDir = ""
+            this.sendDirWord = 0
+            this.recvDirWord = 0
+            this.sendKeyRaw = c.alloc(1)
+            this.recvKeyRaw = c.alloc(1)
+            this.scratch = c.alloc(1)
+            return
+        }
         c2s = crypto.sha256("upcom-v1-c2s|" + roomKey + "|" + clientNonce + "|" + serverNonce)
         s2c = crypto.sha256("upcom-v1-s2c|" + roomKey + "|" + clientNonce + "|" + serverNonce)
         if isServer {
@@ -76,17 +100,84 @@ class E2eeSession {
             this.recvKey = c2s
             this.sendDir = "s2c"
             this.recvDir = "c2s"
+            this.sendDirWord = 6499955 # "s2c\0" LE
+            this.recvDirWord = 7549539 # "c2s\0" LE
         } else {
             this.sendKey = c2s
             this.recvKey = s2c
             this.sendDir = "c2s"
             this.recvDir = "s2c"
+            this.sendDirWord = 7549539 # "c2s\0" LE
+            this.recvDirWord = 6499955 # "s2c\0" LE
         }
-        this.sendSeq = 0
-        this.recvSeq = 0
+        this.sendKeyRaw = c.alloc(32)
+        this.recvKeyRaw = c.alloc(32)
+        this.scratch = c.alloc(192)
+        okS = aeadHexToBytes32(this.sendKey, this.sendKeyRaw.ptr())
+        okR = aeadHexToBytes32(this.recvKey, this.recvKeyRaw.ptr())
+        this.hasRawKeys = okS && okR
     }
 
-    ## Encrypts and authenticates a UTF-8 plaintext payload using monotonic sequence number and AAD.
+    ## Encrypts and authenticates a raw binary payload into a complete v2 binary AEAD frame (`14B header + ciphertext + 16B Poly1305 tag`) at `outFrame` with zero heap allocations.
+    ## @param kindCode Frame kind code (0..127), placed in header `flags = (kindCode << 1) | 1`.
+    ## @param pt Plaintext payload pointer.
+    ## @param ptLen Plaintext payload byte length.
+    ## @param outFrame Output buffer pointer with capacity >= `ptLen + 30`.
+    ## @returns Total wire frame byte length (`ptLen + 30`), or 0 if session keys are uninitialized.
+    func sealBinFrame(kindCode: int, pt: Ptr, ptLen: int, outFrame: Ptr) -> int {
+        if !this.hasRawKeys || ptLen < 0 { return 0 }
+        this.sendSeq += 1
+        seq = this.sendSeq
+        outFrame.writeU8(0, aeadFrameMagic())
+        outFrame.writeU8(1, ((kindCode & 127) << 1) | 1)
+        outFrame.writeU32(2, ptLen & 4294967295)
+        outFrame.writeI64(6, seq)
+        hdrLen = aeadHeaderBytes()
+        aeadSealRaw(
+            this.sendKeyRaw.ptr(),
+            this.sendDirWord,
+            seq,
+            outFrame,
+            hdrLen,
+            pt,
+            ptLen,
+            outFrame.offset(hdrLen),
+            outFrame.offset(hdrLen + ptLen),
+            this.scratch.ptr()
+        )
+        return hdrLen + ptLen + aeadTagBytes()
+    }
+
+    ## Authenticates (Poly1305 + monotonic anti-replay sequence) and decrypts a complete v2 binary AEAD frame into `ptOut` with zero heap allocations.
+    ## @param frame Pointer to the start of the v2 wire frame (magic byte `0x02`).
+    ## @param bodyLen Ciphertext payload byte length read from header bytes 2..5.
+    ## @param ptOut Output plaintext buffer pointer with capacity >= `bodyLen`.
+    ## @returns True if and only if the frame is encrypted, non-replayed, and Poly1305-authentic.
+    func openBinFrame(frame: Ptr, bodyLen: int, ptOut: Ptr) -> bool {
+        if !this.hasRawKeys || bodyLen < 0 { return false }
+        flags = int(frame.readU8(1)) & 255
+        if (flags & 1) == 0 { return false }
+        seq = int(frame.readI64(6))
+        if seq <= this.recvSeq { return false }
+        hdrLen = aeadHeaderBytes()
+        ok = aeadOpenRaw(
+            this.recvKeyRaw.ptr(),
+            this.recvDirWord,
+            seq,
+            frame,
+            hdrLen,
+            frame.offset(hdrLen),
+            bodyLen,
+            frame.offset(hdrLen + bodyLen),
+            ptOut,
+            this.scratch.ptr()
+        )
+        if !ok { return false }
+        this.recvSeq = seq
+        return true
+    }
+
+    ## Encrypts and authenticates a UTF-8 plaintext payload using monotonic sequence number and AAD (v1 text framing).
     ## @param aad Associated authenticated data such as envelope header metadata.
     ## @param plaintext UTF-8 payload string.
     ## @returns Wire token formatted as `<seq>:<sealedHex>`.
@@ -99,7 +190,7 @@ class E2eeSession {
         return str(seq) + ":" + sealed
     }
 
-    ## Decrypts and authenticates a `<seq>:<sealedHex>` token while rejecting replays and out-of-order sequences.
+    ## Decrypts and authenticates a `<seq>:<sealedHex>` token while rejecting replays and out-of-order sequences (v1 text framing).
     ## @param aad Associated authenticated data matching the sender.
     ## @param token Wire token produced by `sealText`.
     ## @returns Decrypted UTF-8 plaintext, or empty string on tamper/replay/auth failure.
@@ -110,7 +201,7 @@ class E2eeSession {
         return crypto.hexDec(res)
     }
 
-    ## Encrypts and authenticates arbitrary binary bytes represented as lowercase hex.
+    ## Encrypts and authenticates arbitrary binary bytes represented as lowercase hex (v1 text framing).
     ## @param aad Associated authenticated data.
     ## @param dataHex Lowercase hex string representing raw bytes.
     ## @returns Wire token formatted as `<seq>:<sealedHex>`.
@@ -122,7 +213,8 @@ class E2eeSession {
         return str(seq) + ":" + sealed
     }
 
-    ## Decrypts and verifies a `<seq>:<sealedHex>` token into raw hex bytes; returns `"ERR"` on failure.
+    ## Decrypts and verifies a `<seq>:<sealedHex>` token into raw hex bytes; returns `"ERR"` on failure (v1 text framing).
+    ## Avoids redundant double HMAC verification on non-empty payloads.
     ## @param aad Associated authenticated data.
     ## @param token Wire token produced by `sealHex` or `sealText`.
     ## @returns Plaintext lowercase hex string (may be `""` for empty payload), or `"ERR"` on auth/replay failure.
@@ -133,14 +225,22 @@ class E2eeSession {
         seq = seqStr.toInt()
         if seq <= this.recvSeq { return "ERR" }
         sealed = token.slice(col + 1, len(token))
+        if len(sealed) < 64 { return "ERR" }
         nonce = this.recvDir + ":" + str(seq)
         fullAad = aad + "|" + str(seq)
-        if !crypto.aeadVerify(this.recvKey, nonce, fullAad, sealed) {
+        if len(sealed) == 64 {
+            if !crypto.aeadVerify(this.recvKey, nonce, fullAad, sealed) {
+                return "ERR"
+            }
+            this.recvSeq = seq
+            return ""
+        }
+        ptHex = crypto.aeadOpen(this.recvKey, nonce, fullAad, sealed)
+        if ptHex == "" {
             return "ERR"
         }
         this.recvSeq = seq
-        if len(sealed) == 64 { return "" }
-        return crypto.aeadOpen(this.recvKey, nonce, fullAad, sealed)
+        return ptHex
     }
 }
 

@@ -1,5 +1,6 @@
-##! Wire protocol envelopes, line-delimited encrypted frame codec, and deterministic peer handle disambiguation.
+##! Wire protocol envelopes, v2 compact binary frame codec, v1 line-delimited encrypted frame codec, multiplexed channels, and deterministic peer handle disambiguation.
 
+import c
 import json
 import E2eeSession from core.crypto_e2ee
 
@@ -8,6 +9,7 @@ class WireEnvelope {
     kind: str
     fromPeer: str
     toPeer: str
+    channel: str
     msgId: str
     timestampMs: int
     body: str
@@ -16,6 +18,8 @@ class WireEnvelope {
     fileSha256: str
     chunkIdx: int
     chunkTotal: int
+    chunkBytes: int
+    shaMode: int
     dataHex: str
     peers: List<str>
 
@@ -24,6 +28,7 @@ class WireEnvelope {
         this.kind = ""
         this.fromPeer = ""
         this.toPeer = "all"
+        this.channel = ""
         this.msgId = ""
         this.timestampMs = 0
         this.body = ""
@@ -32,6 +37,8 @@ class WireEnvelope {
         this.fileSha256 = ""
         this.chunkIdx = 0
         this.chunkTotal = 0
+        this.chunkBytes = 0
+        this.shaMode = 0
         this.dataHex = ""
         this.peers = List<str>()
     }
@@ -61,6 +68,29 @@ func protoSanitizePeerName(raw: str) -> str {
         return "peer"
     }
     return res
+}
+
+## Sanitizes an optional logical channel name (empty for default room channel, or 1..32 lowercase `[a-z0-9_-]`).
+## @param raw User-provided channel name.
+## @returns Sanitized channel name, or empty string if unspecified.
+func protoSanitizeChannel(raw: str) -> str {
+    s = raw.trim().toLower()
+    if s == "" || s == "default" || s == "main" { return "" }
+    sb = StrBuf()
+    for i in range(len(s)) {
+        if i >= 48 { break }
+        b = s.byteAt(i)
+        isAlpha = b >= 97 && b <= 122
+        isNum = b >= 48 && b <= 57
+        isSep = b == 45 || b == 95
+        if isAlpha || isNum || isSep {
+            sb.appendByte(byte(b))
+        } else if b == 32 || b == 46 || b == 47 {
+            sb.appendByte(byte(45))
+        }
+        if len(sb.str()) >= 32 { break }
+    }
+    return sb.str()
 }
 
 ## Picks a default peer handle from `hostname`, falling back to `ip` when `hostname` is empty or generic (`localhost`, `unknown`).
@@ -108,6 +138,7 @@ func protoEnvelopeToJson(env: WireEnvelope) -> str {
     o.setStr("kind", env.kind)
     o.setStr("from", env.fromPeer)
     o.setStr("to", env.toPeer)
+    if env.channel != "" { o.setStr("channel", env.channel) }
     if env.msgId != "" { o.setStr("id", env.msgId) }
     if env.timestampMs > 0 { o.setInt("ts", env.timestampMs) }
     if env.body != "" { o.setStr("body", env.body) }
@@ -118,6 +149,8 @@ func protoEnvelopeToJson(env: WireEnvelope) -> str {
         o.setInt("chunkIdx", env.chunkIdx)
         o.setInt("chunkTotal", env.chunkTotal)
     }
+    if env.chunkBytes > 0 { o.setInt("chunkBytes", env.chunkBytes) }
+    if env.shaMode > 0 { o.setInt("shaMode", env.shaMode) }
     if env.dataHex != "" { o.setStr("dataHex", env.dataHex) }
     if len(env.peers) > 0 {
         arr = json.array()
@@ -139,6 +172,7 @@ func protoEnvelopeFromJson(raw: str) -> WireEnvelope {
     if doc.has("kind") { env.kind = doc.get("kind").asStr() }
     if doc.has("from") { env.fromPeer = doc.get("from").asStr() }
     if doc.has("to") { env.toPeer = doc.get("to").asStr() }
+    if doc.has("channel") { env.channel = doc.get("channel").asStr() }
     if doc.has("id") { env.msgId = doc.get("id").asStr() }
     if doc.has("ts") { env.timestampMs = doc.get("ts").asInt() }
     if doc.has("body") { env.body = doc.get("body").asStr() }
@@ -147,6 +181,8 @@ func protoEnvelopeFromJson(raw: str) -> WireEnvelope {
     if doc.has("fileSha256") { env.fileSha256 = doc.get("fileSha256").asStr() }
     if doc.has("chunkIdx") { env.chunkIdx = doc.get("chunkIdx").asInt() }
     if doc.has("chunkTotal") { env.chunkTotal = doc.get("chunkTotal").asInt() }
+    if doc.has("chunkBytes") { env.chunkBytes = doc.get("chunkBytes").asInt() }
+    if doc.has("shaMode") { env.shaMode = doc.get("shaMode").asInt() }
     if doc.has("dataHex") { env.dataHex = doc.get("dataHex").asStr() }
     if doc.has("peers") && doc.get("peers").kind() == "array" {
         arr = doc.get("peers")
@@ -154,6 +190,311 @@ func protoEnvelopeFromJson(raw: str) -> WireEnvelope {
             env.peers.push(arr.at(i).asStr())
         }
     }
+    return env
+}
+
+## Maps a WireEnvelope `kind` string to its compact 7-bit v2 binary kind code.
+## @param kind Envelope kind string.
+## @returns Integer kind code (`1..10`, or `0` for JSON fallback).
+func protoBinKindCode(kind: str) -> int {
+    if kind == "msg" { return 1 }
+    if kind == "clip" { return 2 }
+    if kind == "file_meta" { return 3 }
+    if kind == "file_chunk" { return 4 }
+    if kind == "file_resume" { return 5 }
+    if kind == "peers" { return 6 }
+    if kind == "presence" { return 7 }
+    if kind == "leave" { return 8 }
+    if kind == "ping" { return 9 }
+    if kind == "peers_req" { return 10 }
+    if kind == "file_commit" { return 11 }
+    return 0
+}
+
+## Maps a v2 binary kind code back to its canonical `WireEnvelope.kind` string.
+## @param code Integer kind code (`1..11`).
+## @returns Kind string, or empty string for fallback code `0`.
+func protoBinKindName(code: int) -> str {
+    if code == 1 { return "msg" }
+    if code == 2 { return "clip" }
+    if code == 3 { return "file_meta" }
+    if code == 4 { return "file_chunk" }
+    if code == 5 { return "file_resume" }
+    if code == 6 { return "peers" }
+    if code == 7 { return "presence" }
+    if code == 8 { return "leave" }
+    if code == 9 { return "ping" }
+    if code == 10 { return "peers_req" }
+    if code == 11 { return "file_commit" }
+    return ""
+}
+
+## Computes the exact encoded byte length needed to serialize `env` into a v2 binary payload buffer (excluding the 14-byte header and 16-byte tag).
+## @param env WireEnvelope to measure.
+## @returns Byte length required for binary payload encoding (0 signals JSON fallback).
+func protoBinPayloadSize(env: WireEnvelope) -> int {
+    kc = protoBinKindCode(env.kind)
+    fl = len(env.fromPeer)
+    tl = len(env.toPeer)
+    cl = len(env.channel)
+    if fl > 255 || tl > 255 || cl > 255 { return 0 }
+    if kc == 1 || kc == 2 || kc == 5 || kc == 7 || kc == 8 || kc == 9 || kc == 10 || kc == 11 {
+        il = len(env.msgId)
+        if il > 255 { return 0 }
+        return 12 + fl + tl + cl + il + len(env.body)
+    }
+    if kc == 3 {
+        il = len(env.msgId)
+        nl = len(env.fileName)
+        sl = len(env.fileSha256)
+        if il > 255 || nl > 65535 || sl > 255 { return 0 }
+        return 32 + fl + tl + cl + il + nl + sl
+    }
+    if kc == 6 {
+        tot = 12 + fl + tl + 2
+        for i in range(len(env.peers)) {
+            if len(env.peers[i]) > 255 { return 0 }
+            tot += 1 + len(env.peers[i])
+        }
+        return tot
+    }
+    return 0
+}
+
+## Encodes a WireEnvelope into compact v2 binary form at `dst` (caller must provide at least `protoBinPayloadSize(env) + 1` bytes).
+## @param env WireEnvelope to encode.
+## @param dst Destination raw byte pointer.
+## @returns Encoded byte length, or -1 if envelope requires JSON fallback (`kindCode == 0`).
+func protoEncodeBinEnvelope(env: WireEnvelope, dst: Ptr) -> int {
+    kc = protoBinKindCode(env.kind)
+    fl = len(env.fromPeer)
+    tl = len(env.toPeer)
+    cl = len(env.channel)
+    if fl > 255 || tl > 255 || cl > 255 { return -1 }
+
+    if kc == 1 || kc == 2 || kc == 5 || kc == 7 || kc == 8 || kc == 9 || kc == 10 || kc == 11 {
+        il = len(env.msgId)
+        if il > 255 { return -1 }
+        dst.writeU8(0, fl)
+        dst.writeU8(1, tl)
+        dst.writeU8(2, cl)
+        dst.writeU8(3, il)
+        dst.writeI64(4, env.timestampMs)
+        off = 12
+        if fl > 0 { _ = dst.writeStr(off, env.fromPeer); off += fl }
+        if tl > 0 { _ = dst.writeStr(off, env.toPeer); off += tl }
+        if cl > 0 { _ = dst.writeStr(off, env.channel); off += cl }
+        if il > 0 { _ = dst.writeStr(off, env.msgId); off += il }
+        bl = len(env.body)
+        if bl > 0 { _ = dst.writeStr(off, env.body); off += bl }
+        return off
+    }
+
+    if kc == 3 {
+        il = len(env.msgId)
+        nl = len(env.fileName)
+        sl = len(env.fileSha256)
+        if il > 255 || nl > 65535 || sl > 255 { return -1 }
+        dst.writeU8(0, fl)
+        dst.writeU8(1, tl)
+        dst.writeU8(2, cl)
+        dst.writeU8(3, il)
+        dst.writeU16(4, nl)
+        dst.writeU8(6, sl)
+        dst.writeU8(7, env.shaMode & 255)
+        dst.writeI64(8, env.fileSize)
+        dst.writeU32(16, env.chunkTotal & 4294967295)
+        dst.writeU32(20, env.chunkBytes & 4294967295)
+        dst.writeI64(24, env.timestampMs)
+        off = 32
+        if fl > 0 { _ = dst.writeStr(off, env.fromPeer); off += fl }
+        if tl > 0 { _ = dst.writeStr(off, env.toPeer); off += tl }
+        if cl > 0 { _ = dst.writeStr(off, env.channel); off += cl }
+        if il > 0 { _ = dst.writeStr(off, env.msgId); off += il }
+        if nl > 0 { _ = dst.writeStr(off, env.fileName); off += nl }
+        if sl > 0 { _ = dst.writeStr(off, env.fileSha256); off += sl }
+        return off
+    }
+
+    if kc == 6 {
+        dst.writeU8(0, fl)
+        dst.writeU8(1, tl)
+        dst.writeU8(2, 0)
+        dst.writeU8(3, 0)
+        dst.writeI64(4, env.timestampMs)
+        off = 12
+        if fl > 0 { _ = dst.writeStr(off, env.fromPeer); off += fl }
+        if tl > 0 { _ = dst.writeStr(off, env.toPeer); off += tl }
+        dst.writeU16(off, len(env.peers) & 65535)
+        off += 2
+        for i in range(len(env.peers)) {
+            pn = env.peers[i]
+            pl = len(pn)
+            if pl > 255 { return -1 }
+            dst.writeU8(off, pl)
+            off += 1
+            if pl > 0 { _ = dst.writeStr(off, pn); off += pl }
+        }
+        return off
+    }
+
+    return -1
+}
+
+## Encodes a raw binary file chunk (zero hex bloat!) directly into `dst` (caller needs `12 + len(from) + len(to) + len(chan) + len(id) + dataLen + 1` bytes).
+## @param fromPeer Sender handle.
+## @param toPeer Target handle or `"all"`.
+## @param channel Optional multiplexed channel name.
+## @param transferId Transfer identifier.
+## @param chunkIdx Zero-based chunk index.
+## @param chunkTotal Total chunk count.
+## @param rawData Pointer to raw binary chunk bytes.
+## @param rawLen Number of raw binary bytes in this chunk.
+## @param dst Destination raw byte pointer.
+## @returns Encoded payload byte length, or -1 on invalid header lengths.
+func protoEncodeBinFileChunk(fromPeer: str, toPeer: str, channel: str, transferId: str, chunkIdx: int, chunkTotal: int, rawData: Ptr, rawLen: int, dst: Ptr) -> int {
+    fl = len(fromPeer)
+    tl = len(toPeer)
+    cl = len(channel)
+    il = len(transferId)
+    if fl > 255 || tl > 255 || cl > 255 || il > 255 || rawLen < 0 { return -1 }
+    dst.writeU8(0, fl)
+    dst.writeU8(1, tl)
+    dst.writeU8(2, cl)
+    dst.writeU8(3, il)
+    dst.writeU32(4, chunkIdx & 4294967295)
+    dst.writeU32(8, chunkTotal & 4294967295)
+    off = 12
+    if fl > 0 { _ = dst.writeStr(off, fromPeer); off += fl }
+    if tl > 0 { _ = dst.writeStr(off, toPeer); off += tl }
+    if cl > 0 { _ = dst.writeStr(off, channel); off += cl }
+    if il > 0 { _ = dst.writeStr(off, transferId); off += il }
+    if rawLen > 0 {
+        dst.offset(off).copyFrom(rawData, rawLen)
+        off += rawLen
+    }
+    return off
+}
+
+## Extracts the target peer handle (`toPeer`) directly from a decrypted v2 binary payload without allocating a full `WireEnvelope`.
+## Valid for all standard v2 kind codes (`1..7`) whose header begins with `[fromLen:u8, toLen:u8, ...]`.
+## @param kindCode Frame kind code (`1..10`).
+## @param src Decrypted payload pointer.
+## @param n Decrypted payload byte length.
+## @returns Target peer handle string, or empty string if malformed.
+func protoBinPeekTarget(kindCode: int, src: Ptr, n: int) -> str {
+    hdrOff = 12
+    if kindCode == 3 { hdrOff = 32 }
+    if n < hdrOff { return "" }
+    fl = int(src.readU8(0)) & 255
+    tl = int(src.readU8(1)) & 255
+    if hdrOff + fl + tl > n { return "" }
+    if tl == 0 { return "" }
+    return src.offset(hdrOff + fl).readStrN(tl)
+}
+
+## Extracts the sender peer handle (`fromPeer`) directly from a decrypted v2 binary payload without allocating a full `WireEnvelope`.
+## @param kindCode Frame kind code (`1..10`).
+## @param src Decrypted payload pointer.
+## @param n Decrypted payload byte length.
+## @returns Sender peer handle string, or empty string if malformed.
+func protoBinPeekFrom(kindCode: int, src: Ptr, n: int) -> str {
+    hdrOff = 12
+    if kindCode == 3 { hdrOff = 32 }
+    if n < hdrOff { return "" }
+    fl = int(src.readU8(0)) & 255
+    if hdrOff + fl > n { return "" }
+    if fl == 0 { return "" }
+    return src.offset(hdrOff).readStrN(fl)
+}
+
+## Decodes a v2 binary payload (excluding `file_chunk` raw streaming handled zero-copy) into a `WireEnvelope`.
+## @param kindCode Frame kind code (`0..10`).
+## @param src Decrypted payload pointer.
+## @param n Decrypted payload byte length.
+## @returns Decoded WireEnvelope (empty `kind` on malformed payload).
+func protoDecodeBinEnvelope(kindCode: int, src: Ptr, n: int) -> WireEnvelope {
+    env = WireEnvelope()
+    if kindCode == 0 {
+        if n <= 0 { return env }
+        return protoEnvelopeFromJson(src.readStrN(n))
+    }
+    kName = protoBinKindName(kindCode)
+    if kName == "" { return env }
+
+    if kindCode == 1 || kindCode == 2 || kindCode == 5 || kindCode == 7 || kindCode == 8 || kindCode == 9 || kindCode == 10 || kindCode == 11 {
+        if n < 12 { return env }
+        fl = int(src.readU8(0)) & 255
+        tl = int(src.readU8(1)) & 255
+        cl = int(src.readU8(2)) & 255
+        il = int(src.readU8(3)) & 255
+        ts = int(src.readI64(4))
+        off = 12
+        if off + fl + tl + cl + il > n { return env }
+        env.kind = kName
+        env.timestampMs = ts
+        if fl > 0 { env.fromPeer = src.offset(off).readStrN(fl); off += fl }
+        if tl > 0 { env.toPeer = src.offset(off).readStrN(tl); off += tl }
+        if cl > 0 { env.channel = src.offset(off).readStrN(cl); off += cl }
+        if il > 0 { env.msgId = src.offset(off).readStrN(il); off += il }
+        if off < n { env.body = src.offset(off).readStrN(n - off) }
+        return env
+    }
+
+    if kindCode == 3 {
+        if n < 32 { return env }
+        fl = int(src.readU8(0)) & 255
+        tl = int(src.readU8(1)) & 255
+        cl = int(src.readU8(2)) & 255
+        il = int(src.readU8(3)) & 255
+        nl = int(src.readU16(4)) & 65535
+        sl = int(src.readU8(6)) & 255
+        sm = int(src.readU8(7)) & 255
+        fSz = int(src.readI64(8))
+        cTot = int(src.readU32(16)) & 4294967295
+        cByt = int(src.readU32(20)) & 4294967295
+        ts = int(src.readI64(24))
+        off = 32
+        if off + fl + tl + cl + il + nl + sl > n { return env }
+        env.kind = "file_meta"
+        env.shaMode = sm
+        env.fileSize = fSz
+        env.chunkTotal = cTot
+        env.chunkBytes = cByt
+        env.timestampMs = ts
+        if fl > 0 { env.fromPeer = src.offset(off).readStrN(fl); off += fl }
+        if tl > 0 { env.toPeer = src.offset(off).readStrN(tl); off += tl }
+        if cl > 0 { env.channel = src.offset(off).readStrN(cl); off += cl }
+        if il > 0 { env.msgId = src.offset(off).readStrN(il); off += il }
+        if nl > 0 { env.fileName = src.offset(off).readStrN(nl); off += nl }
+        if sl > 0 { env.fileSha256 = src.offset(off).readStrN(sl); off += sl }
+        return env
+    }
+
+    if kindCode == 6 {
+        if n < 14 { return env }
+        fl = int(src.readU8(0)) & 255
+        tl = int(src.readU8(1)) & 255
+        ts = int(src.readI64(4))
+        off = 12
+        if off + fl + tl + 2 > n { return env }
+        env.kind = "peers"
+        env.timestampMs = ts
+        if fl > 0 { env.fromPeer = src.offset(off).readStrN(fl); off += fl }
+        if tl > 0 { env.toPeer = src.offset(off).readStrN(tl); off += tl }
+        cnt = int(src.readU16(off)) & 65535
+        off += 2
+        for i in range(cnt) {
+            if off >= n { break }
+            pl = int(src.readU8(off)) & 255
+            off += 1
+            if off + pl > n { break }
+            env.peers.push(src.offset(off).readStrN(pl))
+            off += pl
+        }
+        return env
+    }
+
     return env
 }
 
@@ -233,6 +574,37 @@ func protoMakeMsg(fromPeer: str, toPeer: str, body: str, tsMs: int) -> WireEnvel
     return e
 }
 
+## Convenience helper creating a multiplexed channel message envelope.
+## @param fromPeer Sender handle.
+## @param toPeer Target peer handle or `"all"`.
+## @param channel Logical channel name (sanitized; empty for default).
+## @param body Message content.
+## @param tsMs Timestamp in milliseconds.
+## @returns Populated WireEnvelope of kind `"msg"` tagged with `channel`.
+func protoMakeMsgOnChannel(fromPeer: str, toPeer: str, channel: str, body: str, tsMs: int) -> WireEnvelope {
+    e = protoMakeMsg(fromPeer, toPeer, body, tsMs)
+    e.channel = protoSanitizeChannel(channel)
+    return e
+}
+
+## Convenience helper creating a resumable file transfer missing-chunk request envelope.
+## @param fromPeer Receiver handle requesting missing chunks.
+## @param toPeer Original sender handle.
+## @param transferId Transfer identifier to resume.
+## @param missingCsv Comma-separated missing chunk indices (e.g. `"2,3"`).
+## @param tsMs Timestamp in milliseconds.
+## @returns Populated WireEnvelope of kind `"file_resume"`.
+func protoMakeFileResume(fromPeer: str, toPeer: str, transferId: str, missingCsv: str, tsMs: int) -> WireEnvelope {
+    e = WireEnvelope()
+    e.kind = "file_resume"
+    e.fromPeer = fromPeer
+    e.toPeer = toPeer
+    e.msgId = transferId
+    e.body = missingCsv
+    e.timestampMs = tsMs
+    return e
+}
+
 ## Convenience helper creating a clipboard transfer envelope.
 ## @param fromPeer Sender handle.
 ## @param toPeer Target peer handle or `"all"`.
@@ -283,6 +655,16 @@ func protoMakePresence(fromPeer: str, statusJson: str, tsMs: int) -> WireEnvelop
 }
 
 ## Builds a compact structured JSON presence payload for an active agent session (zero transcript bloat).
+## @param peer Peer handle.
+## @param state Session state (`working`, `idle`, `blocked`, `done`).
+## @param worktree Worktree or repository path.
+## @param branch Git branch name.
+## @param task Concise 1-line active task summary.
+## @param plan Concise 1-line execution plan.
+## @param filesCsv Comma-separated touched/claimed file paths.
+## @param transport Active transport (`tcp`, `ipc`, `tcp+ipc`).
+## @param tsMs Timestamp in milliseconds.
+## @returns Compact JSON string.
 func protoBuildPresenceJson(peer: str, state: str, worktree: str, branch: str, task: str, plan: str, filesCsv: str, transport: str, tsMs: int) -> str {
     o = json.object()
     o.setStr("peer", peer)
@@ -308,6 +690,10 @@ func protoBuildPresenceJson(peer: str, state: str, worktree: str, branch: str, t
 }
 
 ## Formats a compact peer-presence table and optional file/worktree conflict check against other active sessions.
+## @param selfPeer Local peer handle excluded from self-conflict reports.
+## @param statusMap Map of peer handle to JSON presence string.
+## @param checkPath Optional file or worktree path to test for active collisions.
+## @returns Compact JSON snapshot string.
 func protoFormatPresenceSnapshot(selfPeer: str, statusMap: Map<str, str>, checkPath: str) -> str {
     out = json.object()
     pArr = json.array()

@@ -2,7 +2,7 @@
 
 Source: `src/session/hub.up`
 
-Event-driven (`asyncio` epoll) group host multiplexing E2EE TCP peers, authenticated UDP reachability probes, and optional uplift Web bridge.
+Event-driven (`asyncio` epoll) group host multiplexing E2EE TCP v2 binary AEAD peers, local Unix IPC peers, authenticated UDP reachability probes, and lazy-initialized uplift Web bridge.
 
 ## Classes
 
@@ -12,7 +12,7 @@ Event-driven (`asyncio` epoll) group host multiplexing E2EE TCP peers, authentic
 class HubPeer
 ```
 
-Active authenticated peer slot tracked by the GroupHub event loop (TCP or local Unix IPC).
+Active authenticated peer slot tracked by the GroupHub event loop (E2EE TCP v2/v1 or local Unix IPC).
 
 #### Fields
 
@@ -23,9 +23,12 @@ Active authenticated peer slot tracked by the GroupHub event loop (TCP or local 
 | `remoteHost` | `remoteHost: str` |
 | `remotePort` | `remotePort: int` |
 | `transport` | `transport: str` |
+| `protocolVersion` | `protocolVersion: str` |
 | `fastPlain` | `fastPlain: bool` |
+| `useBinV2` | `useBinV2: bool` |
 | `sess` | `sess: E2eeSession` |
 | `rxBuf` | `rxBuf: str` |
+| `rxRaw` | `rxRaw: RawByteBuf` |
 
 #### `init`
 
@@ -33,7 +36,7 @@ Active authenticated peer slot tracked by the GroupHub event loop (TCP or local 
 func init(ch: PeerChannel)
 ```
 
-Initializes a HubPeer from an authenticated PeerChannel.
+Initializes a HubPeer from an authenticated PeerChannel, preserving any coalesced handshake bytes.
 
 | Parameter | Description |
 | --- | --- |
@@ -45,7 +48,7 @@ Initializes a HubPeer from an authenticated PeerChannel.
 class GroupHub
 ```
 
-Multi-peer encrypted group host driven by a single non-blocking `asyncio` event loop (bridging local zero-cost IPC, E2EE TCP/UDP, and optional Web UI).
+Multi-peer encrypted group host driven by a single non-blocking `asyncio` event loop (bridging local zero-cost IPC, E2EE TCP v2 binary AEAD, UDP probes, and lazy Web UI).
 
 #### Fields
 
@@ -62,6 +65,7 @@ Multi-peer encrypted group host driven by a single non-blocking `asyncio` event 
 | `roomKey` | `roomKey: str` |
 | `joinCode` | `joinCode: str` |
 | `webEnabled` | `webEnabled: bool` |
+| `webRouterReady` | `webRouterReady: bool` |
 | `localOnly` | `localOnly: bool` |
 | `ipcPath` | `ipcPath: str` |
 | `tcpListenFd` | `tcpListenFd: int` |
@@ -79,12 +83,19 @@ Multi-peer encrypted group host driven by a single non-blocking `asyncio` event 
 | `receivedDir` | `receivedDir: str` |
 | `webRouter` | `webRouter: Router` |
 | `webState` | `webState: WebBridgeState` |
+| `workBuf` | `workBuf: RawTxBuf` |
+| `txBuf` | `txBuf: RawTxBuf` |
 | `running` | `running: bool` |
 | `autoClip` | `autoClip: bool` |
 | `paused` | `paused: bool` |
 | `bannedPeers` | `bannedPeers: Map<str,int>` |
 | `bannedIps` | `bannedIps: Map<str,int>` |
 | `lastHeartbeatMs` | `lastHeartbeatMs: int` |
+| `stepCount` | `stepCount: int` |
+| `txFrames` | `txFrames: int` |
+| `rxFrames` | `rxFrames: int` |
+| `txBytes` | `txBytes: int` |
+| `rxBytes` | `rxBytes: int` |
 
 #### `init`
 
@@ -92,7 +103,7 @@ Multi-peer encrypted group host driven by a single non-blocking `asyncio` event 
 func init(hostName: str, bindHost: str, advertisedHost: str, port: int, passphrase: str, webEnabled: bool, webPort: int)
 ```
 
-Constructs a GroupHub before binding sockets.
+Constructs a GroupHub with lazy web router and directory initialization for minimal startup latency and RSS.
 
 | Parameter | Description |
 | --- | --- |
@@ -103,6 +114,24 @@ Constructs a GroupHub before binding sockets.
 | `passphrase` | Optional extra passphrase. |
 | `webEnabled` | True to start the uplift Mobile Web Bridge. |
 | `webPort` | Requested Web Bridge HTTP port (0 picks a free port). |
+
+#### `ensureReceivedDir`
+
+```up
+func ensureReceivedDir() -> str
+```
+
+Lazily resolves and caches the received files directory on first file transfer or web download.
+
+**Returns:** Path to `~/.upcom/received`.
+
+#### `ensureWebRouter`
+
+```up
+func ensureWebRouter()
+```
+
+Lazily builds the uplift HTTP router only when the first browser request arrives.
 
 #### `configure`
 
@@ -173,7 +202,29 @@ Returns the current ordered list of active peer handles (host + TCP peers + web 
 func encodeForPeer(p: HubPeer, env: WireEnvelope) -> str
 ```
 
-Formats a wire frame using the zero-crypto fast path for local IPC peers and E2EE AEAD for TCP peers.
+Formats a v1 wire frame using the zero-crypto fast path for local IPC peers and v1 text AEAD fallback.
+
+| Parameter | Description |
+| --- | --- |
+| `p` | Target HubPeer. |
+| `env` | WireEnvelope to serialize. |
+
+**Returns:** Encoded newline-terminated wire frame.
+
+#### `sendEnvelopeToPeer`
+
+```up
+func sendEnvelopeToPeer(p: HubPeer, env: WireEnvelope) -> bool
+```
+
+Sends a WireEnvelope to a single HubPeer using v2 binary AEAD on TCP (zero-copy) or fast local IPC.
+
+| Parameter | Description |
+| --- | --- |
+| `p` | Target HubPeer. |
+| `env` | WireEnvelope to transmit. |
+
+**Returns:** True if all bytes were written cleanly.
 
 #### `removeDeadFds`
 
@@ -183,6 +234,12 @@ func removeDeadFds(deadFds: List<int>) -> bool
 
 Closes and removes dead peer descriptors from the roster without rebroadcasting.
 
+| Parameter | Description |
+| --- | --- |
+| `deadFds` | List of dead socket descriptors. |
+
+**Returns:** True if at least one peer was removed.
+
 #### `pruneDeadFds`
 
 ```up
@@ -190,6 +247,10 @@ func pruneDeadFds(deadFds: List<int>)
 ```
 
 Removes dead peer descriptors that failed socket writes, broadcasting updated roster once.
+
+| Parameter | Description |
+| --- | --- |
+| `deadFds` | List of dead socket descriptors. |
 
 #### `pruneStalePeers`
 
@@ -199,6 +260,8 @@ func pruneStalePeers() -> bool
 
 Probes connected peer sockets for EOF/closed state and evicts dead peers before accepting reconnects.
 
+**Returns:** True if any stale peer was evicted.
+
 #### `setHostStatus`
 
 ```up
@@ -206,6 +269,10 @@ func setHostStatus(statusJson: str)
 ```
 
 Updates the host's structured presence snapshot and broadcasts it out-of-band without polluting chat inboxes.
+
+| Parameter | Description |
+| --- | --- |
+| `statusJson` | Compact presence JSON string. |
 
 #### `syncPresenceToPeer`
 
@@ -215,6 +282,10 @@ func syncPresenceToPeer(p: HubPeer)
 
 Sends all currently cached peer presence snapshots to a newly connected peer.
 
+| Parameter | Description |
+| --- | --- |
+| `p` | Newly authenticated HubPeer. |
+
 #### `statusSnapshotJson`
 
 ```up
@@ -222,6 +293,12 @@ func statusSnapshotJson(checkPath: str) -> str
 ```
 
 Returns a compact JSON presence snapshot and optional file/worktree conflict check across active sessions.
+
+| Parameter | Description |
+| --- | --- |
+| `checkPath` | Optional file or worktree path to test for conflicts. |
+
+**Returns:** JSON snapshot string.
 
 #### `broadcastPeers`
 
@@ -322,7 +399,7 @@ func deniedList() -> List<str>
 
 Returns the list of currently denied peer handles and IPv4 addresses.
 
-**Returns:** Sorted list of denied targets.
+**Returns:** List of denied targets.
 
 #### `routeEnvelope`
 
@@ -336,6 +413,20 @@ Routes an incoming authenticated envelope from `senderName` to target peer(s) an
 | --- | --- |
 | `senderName` | Verified peer handle of the sender. |
 | `env` | Decrypted WireEnvelope. |
+
+#### `routeBinFileChunk`
+
+```up
+func routeBinFileChunk(senderName: str, ptPtr: Ptr, ptLen: int)
+```
+
+Processes a raw binary v2 `file_chunk` payload (kindCode == 4) for host delivery and/or broadcast relay without hex bloat.
+
+| Parameter | Description |
+| --- | --- |
+| `senderName` | Verified sender handle. |
+| `ptPtr` | Decrypted v2 `file_chunk` payload pointer. |
+| `ptLen` | Decrypted payload byte length. |
 
 #### `dropPeerFd`
 
@@ -379,7 +470,7 @@ Handles one incoming UDP reachability probe packet with silent drop on invalid a
 func handleWebAccept()
 ```
 
-Accepts and serves one HTTP request on the uplift-powered Mobile Web Bridge socket.
+Accepts and serves one HTTP request on the lazily-initialized uplift Mobile Web Bridge socket.
 
 #### `handlePeerReadable`
 
@@ -387,7 +478,8 @@ Accepts and serves one HTTP request on the uplift-powered Mobile Web Bridge sock
 func handlePeerReadable(fd: int)
 ```
 
-Reads and processes all complete encrypted frames ready on a connected peer socket.
+Reads and processes all complete v2 binary AEAD or v1 text frames ready on a connected peer socket.
+Uses a zero-allocation direct relay path for peer-to-peer v2 frames (verifying c2s Poly1305 tag & seq, re-sealing s2c with target peer's key & seq).
 
 | Parameter | Description |
 | --- | --- |

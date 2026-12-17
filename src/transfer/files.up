@@ -1,21 +1,34 @@
-##! Binary-safe chunked file byte transfer with SHA-256 end-to-end integrity verification and path traversal defense.
+##! Binary-safe chunked and resumable file byte transfer with SHA-256 end-to-end integrity verification, zero-copy contiguous binary reassembly (v2), and path traversal defense.
 
 import file
 import path
+import json
+import bytes
 import crypto
+import aeadHexVal from core.aead_bin
+import sha256RawHex from core.sha256_raw
 import WireEnvelope from core.protocol
 
-## Represents an in-flight chunked binary file reassembly buffer.
+## Default streaming binary chunk size for protocol v2 (64 KiB).
+func fileDefaultBinChunkBytes() -> int { return 65536 }
+
+## Represents an in-flight chunked binary file reassembly buffer (supporting both v1 hex chunks and v2 zero-copy raw binary chunks with chunk-level resume).
 class FileTransferState {
     transferId: str
     fromPeer: str
     toPeer: str
+    channel: str
     fileName: str
     expectedSize: int
     expectedSha256: str
     chunkTotal: int
+    chunkBytes: int
     chunksReceived: int
     chunks: Map<int, str>
+    receivedChunks: Map<int, int>
+    binaryMode: bool
+    awaitCommit: bool
+    rawBuf: Bytes
     complete: bool
     savedPath: str
     err: str
@@ -26,18 +39,24 @@ class FileTransferState {
     ## @param toPeer Target peer handle.
     ## @param fileName Sanitized output basename.
     ## @param expectedSize Expected decoded byte length.
-    ## @param expectedSha256 Expected SHA-256 digest of the lowercase hex representation.
+    ## @param expectedSha256 Expected SHA-256 digest (hex-digest in v1, raw-bytes digest in v2).
     ## @param chunkTotal Total number of chunks expected.
     func init(transferId: str, fromPeer: str, toPeer: str, fileName: str, expectedSize: int, expectedSha256: str, chunkTotal: int) {
         this.transferId = transferId
         this.fromPeer = fromPeer
         this.toPeer = toPeer
+        this.channel = ""
         this.fileName = fileName
         this.expectedSize = expectedSize
         this.expectedSha256 = expectedSha256
         this.chunkTotal = chunkTotal
+        this.chunkBytes = 16384
         this.chunksReceived = 0
         this.chunks = Map<int, str>()
+        this.receivedChunks = Map<int, int>()
+        this.binaryMode = false
+        this.awaitCommit = false
+        this.rawBuf = bytes.alloc(0)
         this.complete = false
         this.savedPath = ""
         this.err = ""
@@ -63,6 +82,22 @@ func fileSanitizeName(raw: str) -> str {
     return clean
 }
 
+## Sanitizes a transfer identifier for safe partial-resume sidecar file names.
+## @param raw Raw transfer identifier.
+## @returns Safe alphanumeric/hyphen/underscore transfer ID.
+func fileSanitizeTransferId(raw: str) -> str {
+    sb = StrBuf()
+    for i in range(len(raw)) {
+        if i >= 48 { break }
+        b = raw.byteAt(i)
+        ok = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 45 || b == 95
+        if ok { sb.appendByte(byte(b)) }
+    }
+    res = sb.str()
+    if res == "" { return "tx" }
+    return res
+}
+
 ## Splits a local file into binary-safe hex-encoded WireEnvelope frames (`file_meta` + `file_chunk`...).
 ## @param localPath Path to the local file to read.
 ## @param fromPeer Sender handle.
@@ -72,6 +107,20 @@ func fileSanitizeName(raw: str) -> str {
 ## @param tsMs Timestamp in milliseconds.
 ## @returns Ordered list of WireEnvelopes ready for E2EE transmission (empty if file missing).
 func filePrepareEnvelopes(localPath: str, fromPeer: str, toPeer: str, transferId: str, chunkBytes: int, tsMs: int) -> List<WireEnvelope> {
+    return filePrepareEnvelopesFrom(localPath, fromPeer, toPeer, transferId, chunkBytes, List<int>(), tsMs)
+}
+
+## Splits a local file into WireEnvelopes, optionally emitting only the specific missing chunk indices in `onlyIndices` for resumable transfers.
+## When `onlyIndices` is empty, emits `file_meta` followed by all chunks `0..totalChunks-1`.
+## @param localPath Path to the local file to read.
+## @param fromPeer Sender handle.
+## @param toPeer Target handle or `"all"`.
+## @param transferId Unique transfer identifier.
+## @param chunkBytes Raw bytes per chunk (default 16384 if <= 0).
+## @param onlyIndices Optional subset of chunk indices to transmit for resume.
+## @param tsMs Timestamp in milliseconds.
+## @returns Ordered list of WireEnvelopes ready for transmission (empty if file missing).
+func filePrepareEnvelopesFrom(localPath: str, fromPeer: str, toPeer: str, transferId: str, chunkBytes: int, onlyIndices: List<int>, tsMs: int) -> List<WireEnvelope> {
     out = List<WireEnvelope>()
     if !file.exists(localPath) || file.isDir(localPath) {
         return out
@@ -90,19 +139,47 @@ func filePrepareEnvelopes(localPath: str, fromPeer: str, toPeer: str, transferId
         totalChunks = (len(rawHex) + hexChunkLen - 1) / hexChunkLen
     }
 
-    meta = WireEnvelope()
-    meta.kind = "file_meta"
-    meta.fromPeer = fromPeer
-    meta.toPeer = toPeer
-    meta.msgId = transferId
-    meta.timestampMs = tsMs
-    meta.fileName = safeName
-    meta.fileSize = byteSize
-    meta.fileSha256 = digest
-    meta.chunkTotal = totalChunks
-    out.push(meta)
+    if len(onlyIndices) == 0 {
+        meta = WireEnvelope()
+        meta.kind = "file_meta"
+        meta.fromPeer = fromPeer
+        meta.toPeer = toPeer
+        meta.msgId = transferId
+        meta.timestampMs = tsMs
+        meta.fileName = safeName
+        meta.fileSize = byteSize
+        meta.fileSha256 = digest
+        meta.chunkTotal = totalChunks
+        meta.chunkBytes = cb
+        meta.shaMode = 0
+        out.push(meta)
 
-    for idx in range(totalChunks) {
+        for idx in range(totalChunks) {
+            st = idx * hexChunkLen
+            en = st + hexChunkLen
+            if en > len(rawHex) { en = len(rawHex) }
+            part = ""
+            if st < len(rawHex) {
+                part = rawHex.readN(st, en - st).toStr()
+            }
+            ch = WireEnvelope()
+            ch.kind = "file_chunk"
+            ch.fromPeer = fromPeer
+            ch.toPeer = toPeer
+            ch.msgId = transferId
+            ch.timestampMs = tsMs
+            ch.fileName = safeName
+            ch.chunkIdx = idx
+            ch.chunkTotal = totalChunks
+            ch.dataHex = part
+            out.push(ch)
+        }
+        return out
+    }
+
+    for oi in range(len(onlyIndices)) {
+        idx = onlyIndices[oi]
+        if idx < 0 || idx >= totalChunks { continue }
         st = idx * hexChunkLen
         en = st + hexChunkLen
         if en > len(rawHex) { en = len(rawHex) }
@@ -125,7 +202,7 @@ func filePrepareEnvelopes(localPath: str, fromPeer: str, toPeer: str, transferId
     return out
 }
 
-## Starts a new FileTransferState from a received `file_meta` envelope.
+## Starts a new FileTransferState from a received `file_meta` envelope (automatically enabling zero-copy contiguous `Bytes` mode when `env.shaMode == 1`).
 ## @param env Received `file_meta` WireEnvelope.
 ## @returns Initialized FileTransferState.
 func fileBeginReceive(env: WireEnvelope) -> FileTransferState {
@@ -134,16 +211,139 @@ func fileBeginReceive(env: WireEnvelope) -> FileTransferState {
     safeName = fileSanitizeName(env.fileName)
     total = env.chunkTotal
     if total <= 0 { total = 1 }
-    return FileTransferState(tid, env.fromPeer, env.toPeer, safeName, env.fileSize, env.fileSha256, total)
+    st = FileTransferState(tid, env.fromPeer, env.toPeer, safeName, env.fileSize, env.fileSha256, total)
+    st.channel = env.channel
+    if env.chunkBytes > 0 { st.chunkBytes = env.chunkBytes }
+    if (env.shaMode == 1 || env.shaMode == 2) && env.fileSize >= 0 {
+        st.binaryMode = true
+        st.awaitCommit = (env.shaMode == 2)
+        if st.chunkBytes <= 0 { st.chunkBytes = fileDefaultBinChunkBytes() }
+        st.rawBuf = bytes.alloc(env.fileSize)
+    }
+    return st
 }
 
-## Records an incoming `file_chunk` into `state` and writes verified bytes to `destDir` once all chunks arrive.
+## Finalizes a binary-mode FileTransferState once all chunks and its expected SHA-256 digest are present, verifying integrity in constant time and writing directly to `destDir`.
+## @param state Binary-mode FileTransferState with all chunks received.
+## @param destDir Destination directory for the verified output file.
+## @returns True if SHA-256 verification and disk write succeeded.
+func fileFinalizeRaw(state: FileTransferState, destDir: str) -> bool {
+    if state.complete || state.err != "" { return state.complete }
+    if !state.binaryMode || state.chunksReceived < state.chunkTotal { return false }
+    if state.awaitCommit && state.expectedSha256 == "" { return false }
+
+    actualBytes = 0
+    for i in range(state.chunkTotal) {
+        if !state.receivedChunks.has(i) {
+            state.err = "missing chunk during reassembly"
+            return false
+        }
+        actualBytes += state.receivedChunks[i]
+    }
+    if actualBytes != state.expectedSize {
+        state.err = "file size mismatch"
+        return false
+    }
+
+    actualDigest = sha256RawHex(state.rawBuf.ptr(), state.expectedSize)
+    if state.expectedSha256 != "" && !crypto.constEq(actualDigest, state.expectedSha256) {
+        state.err = "file sha256 verification failed"
+        return false
+    }
+
+    file.mkdirAll(destDir)
+    outPath = path.join(destDir, state.fileName)
+    written = file.writeBytes(outPath, state.rawBuf)
+    if written < 0 {
+        state.err = "failed to write received file"
+        return false
+    }
+    safeTid = fileSanitizeTransferId(state.transferId)
+    partData = path.join(destDir, "." + safeTid + ".part")
+    partMeta = path.join(destDir, "." + safeTid + ".part.json")
+    if file.exists(partData) { _ = file.remove(partData) }
+    if file.exists(partMeta) { _ = file.remove(partMeta) }
+
+    state.savedPath = outPath
+    state.complete = true
+    return true
+}
+
+## Supplies the trailing SHA-256 commit digest for a streaming `shaMode == 2` binary transfer and finalizes the file if all chunks have arrived.
+## @param state Active binary-mode FileTransferState.
+## @param sha256Hex 64-character lowercase hex SHA-256 digest from `file_commit`.
+## @param destDir Destination directory for the verified output file.
+## @returns True once verified and written to disk.
+func fileApplyCommitRaw(state: FileTransferState, sha256Hex: str, destDir: str) -> bool {
+    if state.complete || state.err != "" { return state.complete }
+    state.expectedSha256 = sha256Hex
+    state.awaitCommit = false
+    if state.chunksReceived < state.chunkTotal { return false }
+    return fileFinalizeRaw(state, destDir)
+}
+
+## Records an incoming raw binary v2 chunk directly into `state.rawBuf` with zero hex conversion, verifies raw SHA-256 on completion, and writes directly to `destDir`.
+## @param state Active binary-mode FileTransferState.
+## @param chunkIdx Zero-based chunk index.
+## @param dataPtr Pointer to raw binary chunk bytes.
+## @param dataLen Number of raw binary bytes in this chunk.
+## @param destDir Destination directory for the verified output file.
+## @param allowAccel Reserved flag for API compatibility.
+## @returns True once all chunks have arrived, SHA-256 verified, and the file was written cleanly.
+func fileAcceptChunkRaw(state: FileTransferState, chunkIdx: int, dataPtr: Ptr, dataLen: int, destDir: str, allowAccel: bool) -> bool {
+    _ = allowAccel
+    if state.complete || state.err != "" { return state.complete }
+    if !state.binaryMode {
+        state.err = "transfer state not in binary mode"
+        return false
+    }
+    if chunkIdx < 0 || chunkIdx >= state.chunkTotal || dataLen < 0 {
+        state.err = "invalid chunk index"
+        return false
+    }
+    off = chunkIdx * state.chunkBytes
+    if off < 0 || off + dataLen > state.expectedSize {
+        state.err = "chunk exceeds expected file size"
+        return false
+    }
+    if !state.receivedChunks.has(chunkIdx) {
+        if dataLen > 0 {
+            state.rawBuf.ptr().offset(off).copyFrom(dataPtr, dataLen)
+        }
+        state.receivedChunks[chunkIdx] = dataLen
+        state.chunksReceived += 1
+    }
+    if state.chunksReceived < state.chunkTotal || state.awaitCommit {
+        return false
+    }
+    return fileFinalizeRaw(state, destDir)
+}
+
+## Records an incoming v1 hex `file_chunk` into `state` and writes verified bytes to `destDir` once all chunks arrive.
 ## @param state Active FileTransferState.
 ## @param env Received `file_chunk` WireEnvelope.
 ## @param destDir Destination directory where verified file will be saved.
 ## @returns True once the file is completely received, verified, and written to disk.
 func fileAcceptChunk(state: FileTransferState, env: WireEnvelope, destDir: str) -> bool {
     if state.complete || state.err != "" { return state.complete }
+    if state.binaryMode {
+        hexLen = len(env.dataHex)
+        rawLen = hexLen / 2
+        tmp = bytes.alloc(rawLen)
+        tp = tmp.ptr()
+        i = 0
+        while i < rawLen {
+            hi = aeadHexVal(env.dataHex.byteAt(i * 2))
+            lo = aeadHexVal(env.dataHex.byteAt(i * 2 + 1))
+            if hi < 0 || lo < 0 {
+                state.err = "invalid hex chunk"
+                return false
+            }
+            tp.writeU8(i, (hi << 4) | lo)
+            i += 1
+        }
+        return fileAcceptChunkRaw(state, env.chunkIdx, tp, rawLen, destDir, false)
+    }
     idx = env.chunkIdx
     if idx < 0 || idx >= state.chunkTotal {
         state.err = "invalid chunk index"
@@ -151,6 +351,7 @@ func fileAcceptChunk(state: FileTransferState, env: WireEnvelope, destDir: str) 
     }
     if !state.chunks.has(idx) {
         state.chunks[idx] = env.dataHex
+        state.receivedChunks[idx] = len(env.dataHex) / 2
         state.chunksReceived += 1
     }
     if state.chunksReceived < state.chunkTotal {
@@ -187,4 +388,125 @@ func fileAcceptChunk(state: FileTransferState, env: WireEnvelope, destDir: str) 
     state.savedPath = outPath
     state.complete = true
     return true
+}
+
+## Returns the sorted list of chunk indices (`0..chunkTotal-1`) not yet received for `state`.
+## @param state In-flight FileTransferState.
+## @returns Ordered list of missing chunk indices.
+func fileMissingChunks(state: FileTransferState) -> List<int> {
+    missing = List<int>()
+    for i in range(state.chunkTotal) {
+        hasIt = state.receivedChunks.has(i) || state.chunks.has(i)
+        if !hasIt {
+            missing.push(i)
+        }
+    }
+    return missing
+}
+
+## Formats a list of chunk indices into a compact comma-separated string (`"1,3,4"`).
+## @param indices List of chunk indices.
+## @returns Comma-separated string.
+func fileFormatMissingCsv(indices: List<int>) -> str {
+    parts = List<str>()
+    for i in range(len(indices)) {
+        parts.push(str(indices[i]))
+    }
+    return parts.join(",")
+}
+
+## Parses a comma-separated list of non-negative chunk indices (`"1,3,4"`).
+## @param csv Comma-separated chunk index string.
+## @returns List of parsed integer indices.
+func fileParseMissingCsv(csv: str) -> List<int> {
+    out = List<int>()
+    if csv.trim() == "" { return out }
+    parts = csv.split(",")
+    for i in range(len(parts)) {
+        t = parts[i].trim()
+        if t == "" { continue }
+        v = t.toInt()
+        if v >= 0 { out.push(v) }
+    }
+    return out
+}
+
+## Persists partial binary transfer progress to `<destDir>/.<transferId>.part` and `.part.json` so interrupted transfers can resume without re-sending received chunks.
+## @param state Incomplete binary-mode FileTransferState.
+## @param destDir Directory where partial sidecar files are stored.
+## @returns True on successful save.
+func fileSavePartialState(state: FileTransferState, destDir: str) -> bool {
+    if !state.binaryMode || state.complete || state.transferId == "" { return false }
+    file.mkdirAll(destDir)
+    safeTid = fileSanitizeTransferId(state.transferId)
+    partData = path.join(destDir, "." + safeTid + ".part")
+    partMeta = path.join(destDir, "." + safeTid + ".part.json")
+    if file.writeBytes(partData, state.rawBuf) < 0 { return false }
+    o = json.object()
+    o.setStr("transferId", state.transferId)
+    o.setStr("fromPeer", state.fromPeer)
+    o.setStr("toPeer", state.toPeer)
+    o.setStr("channel", state.channel)
+    o.setStr("fileName", state.fileName)
+    o.setInt("expectedSize", state.expectedSize)
+    o.setStr("expectedSha256", state.expectedSha256)
+    o.setInt("chunkTotal", state.chunkTotal)
+    o.setInt("chunkBytes", state.chunkBytes)
+    o.setBool("awaitCommit", state.awaitCommit)
+    recArr = json.array()
+    ks = state.receivedChunks.keys()
+    for i in range(len(ks)) {
+        entry = json.object()
+        entry.setInt("idx", ks[i])
+        entry.setInt("len", state.receivedChunks[ks[i]])
+        recArr.push(entry)
+    }
+    o.set("received", recArr)
+    file.writeAll(partMeta, o.stringify() + "\n")
+    return true
+}
+
+## Reloads a previously saved partial binary transfer state from `destDir` for chunk-level resume.
+## @param transferId Transfer identifier.
+## @param destDir Directory containing the `.part` and `.part.json` sidecar files.
+## @returns Restored FileTransferState (`binaryMode = true` on success, `binaryMode = false` if not found).
+func fileLoadPartialState(transferId: str, destDir: str) -> FileTransferState {
+    empty = FileTransferState("", "", "", "", 0, "", 0)
+    safeTid = fileSanitizeTransferId(transferId)
+    partData = path.join(destDir, "." + safeTid + ".part")
+    partMeta = path.join(destDir, "." + safeTid + ".part.json")
+    if !file.exists(partData) || !file.exists(partMeta) { return empty }
+    doc = json.parse(file.readAll(partMeta))
+    if !doc.isValid() || doc.kind() != "object" { return empty }
+    st = FileTransferState(
+        doc.get("transferId").asStr(),
+        doc.get("fromPeer").asStr(),
+        doc.get("toPeer").asStr(),
+        fileSanitizeName(doc.get("fileName").asStr()),
+        doc.get("expectedSize").asInt(),
+        doc.get("expectedSha256").asStr(),
+        doc.get("chunkTotal").asInt()
+    )
+    if doc.has("channel") { st.channel = doc.get("channel").asStr() }
+    if doc.has("awaitCommit") { st.awaitCommit = doc.get("awaitCommit").asBool() }
+    else if st.expectedSha256 == "" { st.awaitCommit = true }
+    st.chunkBytes = doc.get("chunkBytes").asInt()
+    if st.chunkBytes <= 0 { st.chunkBytes = fileDefaultBinChunkBytes() }
+    raw = file.readBytes(partData)
+    if raw.len() != st.expectedSize { return empty }
+    st.rawBuf = raw
+    st.binaryMode = true
+    if doc.has("received") && doc.get("received").kind() == "array" {
+        arr = doc.get("received")
+        for i in range(arr.len()) {
+            it = arr.at(i)
+            idx = it.get("idx").asInt()
+            ln = it.get("len").asInt()
+            if idx >= 0 && idx < st.chunkTotal {
+                st.receivedChunks[idx] = ln
+                st.chunksReceived += 1
+            }
+        }
+    }
+    return st
 }

@@ -2,7 +2,7 @@
 
 Source: `src/session/client.up`
 
-Reactive event-driven peer client built on `asyncio` and E2EE TCP channels for CLI, interactive chat, and MCP agents.
+Reactive event-driven peer client built on `asyncio`, RFC 8439 ChaCha20-Poly1305 v2 binary framing, zero-copy streaming 64 KiB file transfers, multiplexed channels, and resumable chunk recovery.
 
 ## Classes
 
@@ -12,7 +12,7 @@ Reactive event-driven peer client built on `asyncio` and E2EE TCP channels for C
 class GroupClient
 ```
 
-Connected peer client supporting reactive event-driven waits, messaging, file byte transfers, and clipboard sync.
+Connected peer client supporting reactive event-driven waits, multiplexed channels, streaming 64 KiB binary file transfers with chunk resume, and clipboard sync.
 
 #### Fields
 
@@ -23,6 +23,7 @@ Connected peer client supporting reactive event-driven waits, messaging, file by
 | `peers` | `peers: List<str>` |
 | `peerStatus` | `peerStatus: Map<str,str>` |
 | `inbox` | `inbox: List<WireEnvelope>` |
+| `pendingInbox` | `pendingInbox: List<WireEnvelope>` |
 | `transfers` | `transfers: Map<str,FileTransferState>` |
 | `receivedDir` | `receivedDir: str` |
 | `autoClip` | `autoClip: bool` |
@@ -35,7 +36,25 @@ Connected peer client supporting reactive event-driven waits, messaging, file by
 func init()
 ```
 
-Initializes a disconnected GroupClient.
+Initializes a disconnected GroupClient with lazy directory resolution.
+
+#### `ensureReceivedDir`
+
+```up
+func ensureReceivedDir() -> str
+```
+
+Lazily resolves and caches the received files directory (`~/.upcom/received`).
+
+**Returns:** Directory path string.
+
+#### `flushInbox`
+
+```up
+func flushInbox()
+```
+
+Flushes any buffered incoming envelopes to persistent `~/.upcom/inbox.jsonl`.
 
 #### `connect`
 
@@ -72,6 +91,12 @@ func publishStatus(statusJson: str) -> bool
 
 Publishes this session's compact structured status out-of-band without polluting any peer's chat inbox.
 
+| Parameter | Description |
+| --- | --- |
+| `statusJson` | Compact presence JSON string. |
+
+**Returns:** True if sent cleanly.
+
 #### `statusSnapshotJson`
 
 ```up
@@ -79,6 +104,12 @@ func statusSnapshotJson(checkPath: str) -> str
 ```
 
 Returns a compact JSON presence snapshot and optional file/worktree conflict check across active sessions.
+
+| Parameter | Description |
+| --- | --- |
+| `checkPath` | Optional file or worktree path to test for conflicts. |
+
+**Returns:** JSON snapshot string.
 
 #### `sendMessage`
 
@@ -94,6 +125,36 @@ Sends an encrypted text message to `toPeer` (or `"all"`).
 | `body` | UTF-8 message body. |
 
 **Returns:** True if sent cleanly.
+
+#### `sendMessageOnChannel`
+
+```up
+func sendMessageOnChannel(toPeer: str, channel: str, body: str) -> bool
+```
+
+Sends an encrypted text message tagged with logical multiplexed `channel` to `toPeer` (or `"all"`).
+
+| Parameter | Description |
+| --- | --- |
+| `toPeer` | Target peer handle or `"all"`. |
+| `channel` | Logical channel name (empty for default channel). |
+| `body` | UTF-8 message body. |
+
+**Returns:** True if sent cleanly.
+
+#### `inboxForChannel`
+
+```up
+func inboxForChannel(channel: str) -> List<WireEnvelope>
+```
+
+Returns buffered inbox envelopes filtered to `channel` (empty string returns all envelopes).
+
+| Parameter | Description |
+| --- | --- |
+| `channel` | Logical channel name filter. |
+
+**Returns:** Filtered list of WireEnvelopes.
 
 #### `sendClipboard`
 
@@ -116,14 +177,88 @@ Pushes UTF-8 text to a remote peer's clipboard (or all peers).
 func sendFile(toPeer: str, localPath: str) -> int
 ```
 
-Sends a local file in binary-safe encrypted chunks with SHA-256 verification.
+Sends a local file in binary-safe encrypted chunks with SHA-256 verification (64 KiB zero-copy v2 binary streaming on TCP).
 
 | Parameter | Description |
 | --- | --- |
 | `toPeer` | Target peer handle or `"all"`. |
 | `localPath` | Path to the local file. |
 
-**Returns:** Number of envelopes transmitted (0 on error).
+**Returns:** Number of frames transmitted (0 on error).
+
+#### `sendFileOnChannel`
+
+```up
+func sendFileOnChannel(toPeer: str, channel: str, localPath: str) -> int
+```
+
+Sends a local file tagged with logical multiplexed `channel` using 64 KiB zero-copy binary AEAD chunks on TCP v2.
+
+| Parameter | Description |
+| --- | --- |
+| `toPeer` | Target peer handle or `"all"`. |
+| `channel` | Optional logical channel name. |
+| `localPath` | Path to the local file. |
+
+**Returns:** Number of frames transmitted (`1 meta + N chunks`), or 0 on error.
+
+#### `resumeFile`
+
+```up
+func resumeFile(toPeer: str, localPath: str, transferId: str, missingIndices: List<int>, chunkBytes: int) -> int
+```
+
+Resumes an interrupted file transfer by retransmitting only the missing chunk indices in `missingIndices`.
+
+| Parameter | Description |
+| --- | --- |
+| `toPeer` | Target peer handle or `"all"`. |
+| `localPath` | Path to the local source file. |
+| `transferId` | Existing transfer identifier to resume. |
+| `missingIndices` | Missing zero-based chunk indices to retransmit. |
+| `chunkBytes` | Chunk byte size matching the original transfer (0 defaults to 64 KiB on v2 / 16 KiB on v1). |
+
+**Returns:** Number of chunks retransmitted (0 on error).
+
+#### `requestFileResume`
+
+```up
+func requestFileResume(toPeer: str, transferId: str) -> bool
+```
+
+Sends a `file_resume` control envelope asking `toPeer` to retransmit missing chunks for an incomplete transfer.
+
+| Parameter | Description |
+| --- | --- |
+| `toPeer` | Original sender handle. |
+| `transferId` | Incomplete transfer identifier. |
+
+**Returns:** True if the resume request was sent.
+
+#### `applyEnvelope`
+
+```up
+func applyEnvelope(env: WireEnvelope)
+```
+
+Processes a received decoded `WireEnvelope` and updates peers, presence, transfers, or inbox.
+
+| Parameter | Description |
+| --- | --- |
+| `env` | Decoded WireEnvelope. |
+
+#### `applyBinFileChunk`
+
+```up
+func applyBinFileChunk(ptPtr: Ptr, ptLen: int)
+```
+
+Processes a raw binary v2 `file_chunk` (kindCode == 4) directly into the contiguous `Bytes` reassembly buffer.
+
+| Parameter | Description |
+| --- | --- |
+| `ptPtr` | Decrypted binary chunk payload pointer. |
+| `ptLen` | Decrypted payload byte length. |
 
 #### `drainReadable`
 
@@ -131,7 +266,7 @@ Sends a local file in binary-safe encrypted chunks with SHA-256 verification.
 func drainReadable() -> int
 ```
 
-Drains available encrypted frames from the socket without busy-waiting.
+Drains available v2 binary AEAD and v1 text frames from the socket without busy-waiting.
 
 **Returns:** Number of application envelopes processed.
 
@@ -155,5 +290,5 @@ Reactively blocks on `asyncio.loopWait` (zero CPU busy-wait) until an incoming m
 func disconnect()
 ```
 
-Sends a graceful leave notice and closes the socket and `asyncio` loop.
+Saves any incomplete binary transfers as `.part` files, flushes buffered inbox entries, sends a graceful leave notice, and closes the socket and `asyncio` loop.
 

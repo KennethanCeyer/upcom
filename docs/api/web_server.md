@@ -66,7 +66,7 @@ Removes a web peer handle from `webPeers` and `peers` when kicked or banned.
 func recordMessage(env: WireEnvelope)
 ```
 
-Records an envelope into the visible message feed (bounded to last 100 items).
+Records an envelope into the visible message feed (bounded to last 100 items, ignoring raw binary `file_chunk`/`file_meta` frames).
 
 | Parameter | Description |
 | --- | --- |

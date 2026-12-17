@@ -1,16 +1,19 @@
-##! Authenticated E2EE TCP peer channel built on up's first-class `tcp` and `net` modules with silent-drop anti-scanning and bounded timeouts.
+##! Authenticated E2EE TCP peer channel built on up's first-class `tcp`/`net` modules, RFC 8439 ChaCha20-Poly1305 v2 binary framing, zero-copy raw socket I/O, and silent-drop anti-scanning.
 
+import c
 import tcp
 import net
 import crypto
 import time
 import JoinCode, codeDecode, codeIsIpv6, codeFormatHostPort from core.code
+import aeadFrameMagic, aeadHeaderBytes, aeadTagBytes, aeadMaxFrameBody from core.aead_bin
 import E2eeSession, RateLimiter, e2eeDeriveRoomKey, e2eeKnockTag, e2eeVerifyKnock, e2eeWelcomeTag, e2eeVerifyWelcome from core.crypto_e2ee
-import WireEnvelope, protoSanitizePeerName, protoBuildKnockLine, protoBuildWelcomeLine, protoSealEnvelope, protoOpenEnvelope, protoEncodeFastEnvelope, protoDecodeFastEnvelope from core.protocol
+import WireEnvelope, protoSanitizePeerName, protoBuildKnockLine, protoBuildWelcomeLine, protoSealEnvelope, protoOpenEnvelope, protoEncodeFastEnvelope, protoDecodeFastEnvelope, protoBinKindCode, protoBinPayloadSize, protoEncodeBinEnvelope, protoDecodeBinEnvelope, protoEncodeBinFileChunk, protoEnvelopeToJson from core.protocol
+import rawIoSupported, rawWriteAll, rawRecvOnce, RawByteBuf, RawTxBuf from transport.raw_io
 import ipcSocketPath, ipcConnect, ipcTuneBuffers from transport.ipc_peer
 import net6ConnectTimeout, net6PeerHost, net6PeerPort, net6IsBsd, net6SetIntOpt from transport.net6
 
-## Result of a client or server authenticated peer connection attempt (E2EE TCP or fast local Unix IPC).
+## Result of a client or server authenticated peer connection attempt (E2EE TCP v2/v1 or fast local Unix IPC).
 class PeerChannel {
     ok: bool
     err: str
@@ -21,11 +24,20 @@ class PeerChannel {
     remoteHost: str
     remotePort: int
     transport: str
+    protocolVersion: str
     fastPlain: bool
+    useBinV2: bool
     sess: E2eeSession
     rxBuf: str
+    rxRaw: RawByteBuf
+    txRaw: RawTxBuf
+    ptWork: RawTxBuf
+    txFrames: int
+    rxFrames: int
+    txBytes: int
+    rxBytes: int
 
-    ## Initializes a disconnected PeerChannel.
+    ## Initializes a disconnected PeerChannel with zero crypto hashing until authenticated.
     func init() {
         this.ok = false
         this.err = ""
@@ -36,9 +48,18 @@ class PeerChannel {
         this.remoteHost = ""
         this.remotePort = 0
         this.transport = "tcp"
+        this.protocolVersion = "v2-aead-bin"
         this.fastPlain = false
-        this.sess = E2eeSession("init", "0", "0", false)
+        this.useBinV2 = rawIoSupported()
+        this.sess = E2eeSession("", "", "", false)
         this.rxBuf = ""
+        this.rxRaw = RawByteBuf(2048)
+        this.txRaw = RawTxBuf(512)
+        this.ptWork = RawTxBuf(512)
+        this.txFrames = 0
+        this.rxFrames = 0
+        this.txBytes = 0
+        this.rxBytes = 0
     }
 
     ## Closes the underlying socket descriptor idempotently.
@@ -50,28 +71,177 @@ class PeerChannel {
         this.ok = false
     }
 
-    ## Encodes (zero-crypto fast IPC or E2EE TCP) and sends a WireEnvelope over the authenticated channel.
+    ## Transfers any legacy `rxBuf` bytes into `rxRaw` before binary/mixed frame reads.
+    func syncLegacyRxBuf() -> nil {
+        if len(this.rxBuf) > 0 {
+            this.rxRaw.appendStr(this.rxBuf)
+            this.rxBuf = ""
+        }
+    }
+
+    ## Encodes (v2 binary ChaCha20-Poly1305 AEAD on TCP, or fast local IPC) and sends a WireEnvelope over the authenticated channel.
     ## @param env Envelope to send.
     ## @returns True if all bytes were written cleanly.
     func sendEnvelope(env: WireEnvelope) -> bool {
         if !this.ok || this.fd < 0 { return false }
-        frame = ""
         if this.fastPlain {
             frame = protoEncodeFastEnvelope(env)
-        } else {
-            frame = protoSealEnvelope(this.sess, env)
+            w = net.writeAllFd(this.fd, frame)
+            if w == len(frame) {
+                this.txFrames += 1
+                this.txBytes += w
+                return true
+            }
+            return false
         }
+        if this.useBinV2 && this.sess.hasRawKeys {
+            kc = protoBinKindCode(env.kind)
+            ptLen = -1
+            if kc > 0 && kc != 4 {
+                need = protoBinPayloadSize(env)
+                if need > 0 {
+                    ptPtr = this.ptWork.ensure(need + 1)
+                    ptLen = protoEncodeBinEnvelope(env, ptPtr)
+                }
+            }
+            if ptLen < 0 {
+                # Fallback to JSON payload carried inside v2 binary AEAD frame (kindCode = 0)
+                kc = 0
+                rawJson = protoEnvelopeToJson(env)
+                ptLen = len(rawJson)
+                ptPtr = this.ptWork.ensure(ptLen + 1)
+                _ = ptPtr.writeStr(0, rawJson)
+            }
+            hdrTag = aeadHeaderBytes() + aeadTagBytes()
+            outPtr = this.txRaw.ensure(ptLen + hdrTag + 1)
+            frameLen = this.sess.sealBinFrame(kc, this.ptWork.mem.ptr(), ptLen, outPtr)
+            if frameLen <= 0 { return false }
+            if !rawWriteAll(this.fd, outPtr, frameLen) { return false }
+            this.txFrames += 1
+            this.txBytes += frameLen
+            return true
+        }
+        frame = protoSealEnvelope(this.sess, env)
         w = net.writeAllFd(this.fd, frame)
-        return w == len(frame)
+        if w == len(frame) {
+            this.txFrames += 1
+            this.txBytes += w
+            return true
+        }
+        return false
     }
 
-    ## Reads and decodes the next WireEnvelope from the stream (returns empty kind on EOF/timeout/auth failure).
-    ## @returns Decrypted/decoded WireEnvelope.
+    ## Zero-allocation fast path sending a UTF-8 chat/agent message in a v2 ChaCha20-Poly1305 AEAD frame without constructing a `WireEnvelope`.
+    ## @param fromPeer Sender handle.
+    ## @param toPeer Target handle or `"all"`.
+    ## @param channel Sanitized logical channel name (empty for default).
+    ## @param body UTF-8 message body.
+    ## @param tsMs Timestamp in milliseconds.
+    ## @returns True if transmitted cleanly.
+    func sendBinMsg(fromPeer: str, toPeer: str, channel: str, body: str, tsMs: int) -> bool {
+        if !this.ok || this.fd < 0 || !this.useBinV2 || !this.sess.hasRawKeys { return false }
+        fl = len(fromPeer)
+        tl = len(toPeer)
+        cl = len(channel)
+        bl = len(body)
+        if fl > 255 || tl > 255 || cl > 255 { return false }
+        ptLen = 12 + fl + tl + cl + bl
+        hdrLen = aeadHeaderBytes()
+        tagLen = aeadTagBytes()
+        outPtr = this.txRaw.ensure(hdrLen + ptLen + tagLen + 1)
+        ptPtr = outPtr.offset(hdrLen)
+        ptPtr.writeU8(0, fl)
+        ptPtr.writeU8(1, tl)
+        ptPtr.writeU8(2, cl)
+        ptPtr.writeU8(3, 0)
+        ptPtr.writeI64(4, tsMs)
+        off = 12
+        if fl > 0 { _ = ptPtr.writeStr(off, fromPeer); off += fl }
+        if tl > 0 { _ = ptPtr.writeStr(off, toPeer); off += tl }
+        if cl > 0 { _ = ptPtr.writeStr(off, channel); off += cl }
+        if bl > 0 { _ = ptPtr.writeStr(off, body); off += bl }
+        frameLen = this.sess.sealBinFrame(1, ptPtr, ptLen, outPtr)
+        if frameLen <= 0 { return false }
+        if !rawWriteAll(this.fd, outPtr, frameLen) { return false }
+        this.txFrames += 1
+        this.txBytes += frameLen
+        return true
+    }
+
+    ## Sends a raw binary file chunk directly in a v2 ChaCha20-Poly1305 AEAD frame with zero hex encoding and zero intermediate string copies.
+    ## @param fromPeer Sender handle.
+    ## @param toPeer Target handle or `"all"`.
+    ## @param channel Optional multiplexed channel name.
+    ## @param transferId Transfer identifier.
+    ## @param chunkIdx Zero-based chunk index.
+    ## @param chunkTotal Total chunks in transfer.
+    ## @param rawData Pointer to raw binary chunk bytes.
+    ## @param rawLen Number of raw bytes in this chunk.
+    ## @returns True if transmitted cleanly.
+    func sendBinFileChunk(fromPeer: str, toPeer: str, channel: str, transferId: str, chunkIdx: int, chunkTotal: int, rawData: Ptr, rawLen: int) -> bool {
+        if !this.ok || this.fd < 0 || !this.useBinV2 || !this.sess.hasRawKeys { return false }
+        hdrLen = aeadHeaderBytes()
+        tagLen = aeadTagBytes()
+        hdrEst = 12 + len(fromPeer) + len(toPeer) + len(channel) + len(transferId) + rawLen
+        outPtr = this.txRaw.ensure(hdrLen + hdrEst + tagLen + 1)
+        ptPtr = outPtr.offset(hdrLen)
+        ptLen = protoEncodeBinFileChunk(fromPeer, toPeer, channel, transferId, chunkIdx, chunkTotal, rawData, rawLen, ptPtr)
+        if ptLen < 0 { return false }
+        frameLen = this.sess.sealBinFrame(4, ptPtr, ptLen, outPtr)
+        if frameLen <= 0 { return false }
+        if !rawWriteAll(this.fd, outPtr, frameLen) { return false }
+        this.txFrames += 1
+        this.txBytes += frameLen
+        return true
+    }
+
+    ## Reads and decodes the next WireEnvelope from the stream (automatically handling v2 binary AEAD and v1 text frames).
+    ## @returns Decrypted/decoded WireEnvelope (empty `kind` on EOF/timeout/auth failure).
     func recvEnvelope() -> WireEnvelope {
         empty = WireEnvelope()
         if !this.ok || this.fd < 0 { return empty }
+        this.syncLegacyRxBuf()
+        if this.useBinV2 && !this.fastPlain {
+            hdrLen = aeadHeaderBytes()
+            tagLen = aeadTagBytes()
+            while true {
+                if this.rxRaw.readable() > 0 {
+                    b0 = this.rxRaw.byteAt(0)
+                    if b0 == aeadFrameMagic() {
+                        if this.rxRaw.readable() >= hdrLen {
+                            rp = this.rxRaw.readPtr()
+                            flags = int(rp.readU8(1)) & 255
+                            bodyLen = int(rp.readU32(2)) & 4294967295
+                            if bodyLen > aeadMaxFrameBody() { return empty }
+                            totalLen = hdrLen + bodyLen + tagLen
+                            if this.rxRaw.readable() >= totalLen {
+                                ptPtr = this.ptWork.ensure(bodyLen + 1)
+                                ok = this.sess.openBinFrame(rp, bodyLen, ptPtr)
+                                this.rxRaw.consume(totalLen)
+                                if !ok { return empty }
+                                this.rxFrames += 1
+                                this.rxBytes += totalLen
+                                kc = flags >> 1
+                                return protoDecodeBinEnvelope(kc, ptPtr, bodyLen)
+                            }
+                        }
+                    } else {
+                        if this.rxRaw.indexOfNewline() >= 0 {
+                            line = this.rxRaw.popLine()
+                            if line == "" { continue }
+                            this.rxFrames += 1
+                            return protoOpenEnvelope(this.sess, line)
+                        }
+                    }
+                }
+                n = this.rxRaw.recvFromFd(this.fd, 65536)
+                if n <= 0 { return empty }
+                if this.rxRaw.readable() > aeadMaxFrameBody() + 64 { return empty }
+            }
+        }
         line = this.readLine()
         if line == "" { return empty }
+        this.rxFrames += 1
         if this.fastPlain && line.startsWith("P|") {
             return protoDecodeFastEnvelope(line)
         }
@@ -81,19 +251,20 @@ class PeerChannel {
     ## Reads a single newline-delimited frame line using the internal receive buffer.
     ## @returns Complete line without trailing newline, or empty string on EOF/error.
     func readLine() -> str {
+        this.syncLegacyRxBuf()
         while true {
-            nl = this.rxBuf.indexOf("\n")
-            if nl >= 0 {
-                line = this.rxBuf.readN(0, nl).toStr().trim()
-                this.rxBuf = this.rxBuf.readN(nl + 1, len(this.rxBuf) - nl - 1).toStr()
-                return line
+            if this.rxRaw.indexOfNewline() >= 0 {
+                return this.rxRaw.popLine()
             }
-            chunk = net.readFd(this.fd, 16384)
-            if chunk == "" {
-                return ""
+            if this.useBinV2 {
+                n = this.rxRaw.recvFromFd(this.fd, 16384)
+                if n <= 0 { return "" }
+            } else {
+                chunk = net.readFd(this.fd, 16384)
+                if chunk == "" { return "" }
+                this.rxRaw.appendStr(chunk)
             }
-            this.rxBuf = this.rxBuf + chunk
-            if len(this.rxBuf) > 1048576 {
+            if this.rxRaw.readable() > 1048576 {
                 return ""
             }
         }
@@ -110,12 +281,39 @@ func peerReadHandshakeLine(fd: int, maxBytes: int) -> str {
     return peerReadHandshakeInto(fd, maxBytes, tmp)
 }
 
-## Reads a single bounded handshake line from a raw socket descriptor and preserves any coalesced trailing bytes in `ch.rxBuf`.
+## Reads a single bounded handshake line from a raw socket descriptor and preserves any coalesced trailing bytes in `ch.rxRaw`.
+## Uses raw `recv` into a small stack-sized buffer when supported to avoid faulting large runtime TLS buffers.
 ## @param fd Raw socket descriptor.
 ## @param maxBytes Maximum allowed handshake line bytes before silent drop.
-## @param ch PeerChannel whose `rxBuf` receives any bytes read after the first newline.
+## @param ch PeerChannel whose receive buffer preserves bytes arriving after the first newline.
 ## @returns First line without trailing newline, or empty string on timeout/oversize/EOF.
 func peerReadHandshakeInto(fd: int, maxBytes: int, ch: PeerChannel) -> str {
+    if rawIoSupported() {
+        buf = c.alloc(maxBytes + 64)
+        bp = buf.ptr()
+        total = 0
+        while total < maxBytes {
+            n = rawRecvOnce(fd, bp.offset(total), maxBytes - total)
+            if n <= 0 { return "" }
+            scanStart = total
+            total += n
+            i = scanStart
+            while i < total {
+                if (int(bp.readU8(i)) & 255) == 10 {
+                    line = bp.readStrN(i).trim()
+                    rem = total - (i + 1)
+                    if rem > 0 {
+                        ch.rxRaw.ensureWritable(rem)
+                        ch.rxRaw.mem.ptr().offset(ch.rxRaw.tail).copyFrom(bp.offset(i + 1), rem)
+                        ch.rxRaw.tail += rem
+                    }
+                    return line
+                }
+                i += 1
+            }
+        }
+        return ""
+    }
     buf = ""
     while len(buf) < maxBytes {
         chunk = net.readFd(fd, 512)
@@ -195,6 +393,7 @@ func peerDialIpcDecoded(jc: JoinCode, peerName: str, passphrase: str, timeoutMs:
     ch.remoteHost = "ipc"
     ch.remotePort = 0
     ch.transport = "ipc"
+    ch.protocolVersion = "ipc-fast"
     ch.fastPlain = true
     ch.sess = E2eeSession(roomKey, clientNonce, serverNonce, false)
     return ch
@@ -236,6 +435,7 @@ func peerDialCode(codeStr: str, peerName: str, passphrase: str, timeoutMs: int) 
     }
     net.setTimeout(fd, toMs, toMs)
     net.setNoDelay(fd, true)
+    _ = net.set_quickack(fd)
     net.setKeepAlive(fd, true)
 
     roomKey = e2eeDeriveRoomKey(jc.secretHex, passphrase)
@@ -281,6 +481,8 @@ func peerDialCode(codeStr: str, peerName: str, passphrase: str, timeoutMs: int) 
     ch.remotePeer = hostPeer
     ch.remoteHost = jc.host
     ch.remotePort = jc.port
+    ch.transport = "tcp"
+    if ch.useBinV2 { ch.protocolVersion = "v2-aead-bin" } else { ch.protocolVersion = "v1-text" }
     ch.sess = E2eeSession(roomKey, clientNonce, serverNonce, false)
     return ch
 }
@@ -296,8 +498,8 @@ func peerDialCode(codeStr: str, peerName: str, passphrase: str, timeoutMs: int) 
 func peerAcceptAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List<str>, limiter: RateLimiter, handshakeTimeoutMs: int) -> PeerChannel {
     ch = PeerChannel()
     nowMs = time.nowMs()
-    remoteIp = net6PeerHost(fd)
-    if remoteIp == "" { remoteIp = net.peerHost(fd) }
+    remoteIp = net.peerHost(fd)
+    if remoteIp == "" { remoteIp = net6PeerHost(fd) }
     if remoteIp == "" { remoteIp = "unknown" }
     if limiter.isBlocked(remoteIp, nowMs) {
         net.closeFd(fd)
@@ -314,6 +516,7 @@ func peerAcceptAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List<st
     net.setNonBlocking(fd, false)
     net.setTimeout(fd, toMs, toMs)
     net.setNoDelay(fd, true)
+    _ = net.set_quickack(fd)
 
     # Zero-banner rule: host sends nothing until the client proves knowledge of roomKey.
     knockLine = peerReadHandshakeInto(fd, 512, ch)
@@ -372,11 +575,12 @@ func peerAcceptAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List<st
     ch.peerId = hostPeer
     ch.remotePeer = assigned
     ch.remoteHost = remoteIp
-    rp = net6PeerPort(fd)
-    if rp <= 0 { rp = net.peerPort(fd) }
+    rp = net.peerPort(fd)
+    if rp <= 0 { rp = net6PeerPort(fd) }
     ch.remotePort = rp
     ch.transport = "tcp"
     ch.fastPlain = false
+    if ch.useBinV2 { ch.protocolVersion = "v2-aead-bin" } else { ch.protocolVersion = "v1-text" }
     ch.sess = E2eeSession(roomKey, clientNonce, serverNonce, true)
     return ch
 }
@@ -464,6 +668,7 @@ func peerAcceptIpcAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List
     ch.remoteHost = "ipc"
     ch.remotePort = 0
     ch.transport = "ipc"
+    ch.protocolVersion = "ipc-fast"
     ch.fastPlain = true
     ch.sess = E2eeSession(roomKey, clientNonce, serverNonce, true)
     return ch

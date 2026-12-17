@@ -57,7 +57,7 @@ func bgMcpHost(stopAtom: int, readyAtom: int, baseDir: str, sampleFile: str) -> 
 
     deadline = time.nowMs() + 10000
     while atomic.load(stopAtom) == 0 && time.nowMs() < deadline {
-        st.hub.step(10)
+        st.ensureHub().step(10)
     }
     inArgs = json.object()
     inArgs.setBool("clear", true)
@@ -217,7 +217,7 @@ test "mcp JSON-RPC 2.0 server lifecycle host join send wait file clipboard docto
     wArgs.setInt("timeoutMs", 2500)
     wCli = mcpDispatchTool(cliState, "upcom_wait", wArgs)
     assertTrue(wCli.get("content").at(0).get("text").asStr().contains("lint green"))
-    cliState.client.waitReactive(150)
+    cliState.ensureClient().waitReactive(150)
 
     # Agent B sends file + clipboard back and drains inbox
     fArgs = json.object()

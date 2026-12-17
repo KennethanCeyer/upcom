@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { checkHtmlEntities } from "./check-html-entities.mjs";
 
 const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const distDir = path.join(rootDir, "dist");
@@ -328,6 +329,7 @@ async function main() {
   fs.writeFileSync(path.join(distDir, "sitemap.xml"), sitemap, "utf8");
 
   console.log(`[build] pre-rendered ${routes.length} SSR/SEO route(s) + sitemap.xml into dist/`);
+  checkHtmlEntities();
 }
 
 main().catch((err) => {

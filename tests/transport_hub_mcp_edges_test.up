@@ -241,7 +241,7 @@ func bgMcpStatusHost(stopAtom: int, readyAtom: int, baseDir: str, codeFile: str)
     atomic.store(readyAtom, 1)
     deadline = time.nowMs() + 8000
     while atomic.load(stopAtom) == 0 && time.nowMs() < deadline {
-        st.hub.step(10)
+        st.ensureHub().step(10)
     }
     mcpDispatchTool(st, "upcom_leave", json.object())
     return okCount
@@ -641,7 +641,7 @@ test "hub status/ping/peers_req/kick/ban/drop, client rxBuf/prune/EOF, and mcp u
     assert(mcpDispatchTool(cState, "upcom_send_file", cmf).get("isError").asBool())
 
     # Disconnect underlying client socket to exercise mcp send & clipboard error paths (mcp.up lines 331, 433)
-    cState.client.disconnect()
+    cState.ensureClient().disconnect()
     sBad = json.object()
     sBad.setStr("to", "all")
     sBad.setStr("message", "nope")

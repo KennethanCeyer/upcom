@@ -2,7 +2,7 @@
 
 Source: `src/transport/tcp_peer.up`
 
-Authenticated E2EE TCP peer channel built on up's first-class `tcp` and `net` modules with silent-drop anti-scanning and bounded timeouts.
+Authenticated E2EE TCP peer channel built on up's first-class `tcp`/`net` modules, RFC 8439 ChaCha20-Poly1305 v2 binary framing, zero-copy raw socket I/O, and silent-drop anti-scanning.
 
 ## Classes
 
@@ -12,7 +12,7 @@ Authenticated E2EE TCP peer channel built on up's first-class `tcp` and `net` mo
 class PeerChannel
 ```
 
-Result of a client or server authenticated peer connection attempt (E2EE TCP or fast local Unix IPC).
+Result of a client or server authenticated peer connection attempt (E2EE TCP v2/v1 or fast local Unix IPC).
 
 #### Fields
 
@@ -27,9 +27,18 @@ Result of a client or server authenticated peer connection attempt (E2EE TCP or 
 | `remoteHost` | `remoteHost: str` |
 | `remotePort` | `remotePort: int` |
 | `transport` | `transport: str` |
+| `protocolVersion` | `protocolVersion: str` |
 | `fastPlain` | `fastPlain: bool` |
+| `useBinV2` | `useBinV2: bool` |
 | `sess` | `sess: E2eeSession` |
 | `rxBuf` | `rxBuf: str` |
+| `rxRaw` | `rxRaw: RawByteBuf` |
+| `txRaw` | `txRaw: RawTxBuf` |
+| `ptWork` | `ptWork: RawTxBuf` |
+| `txFrames` | `txFrames: int` |
+| `rxFrames` | `rxFrames: int` |
+| `txBytes` | `txBytes: int` |
+| `rxBytes` | `rxBytes: int` |
 
 #### `init`
 
@@ -37,7 +46,7 @@ Result of a client or server authenticated peer connection attempt (E2EE TCP or 
 func init()
 ```
 
-Initializes a disconnected PeerChannel.
+Initializes a disconnected PeerChannel with zero crypto hashing until authenticated.
 
 #### `close`
 
@@ -47,13 +56,21 @@ func close()
 
 Closes the underlying socket descriptor idempotently.
 
+#### `syncLegacyRxBuf`
+
+```up
+func syncLegacyRxBuf()
+```
+
+Transfers any legacy `rxBuf` bytes into `rxRaw` before binary/mixed frame reads.
+
 #### `sendEnvelope`
 
 ```up
 func sendEnvelope(env: WireEnvelope) -> bool
 ```
 
-Encodes (zero-crypto fast IPC or E2EE TCP) and sends a WireEnvelope over the authenticated channel.
+Encodes (v2 binary ChaCha20-Poly1305 AEAD on TCP, or fast local IPC) and sends a WireEnvelope over the authenticated channel.
 
 | Parameter | Description |
 | --- | --- |
@@ -61,15 +78,54 @@ Encodes (zero-crypto fast IPC or E2EE TCP) and sends a WireEnvelope over the aut
 
 **Returns:** True if all bytes were written cleanly.
 
+#### `sendBinMsg`
+
+```up
+func sendBinMsg(fromPeer: str, toPeer: str, channel: str, body: str, tsMs: int) -> bool
+```
+
+Zero-allocation fast path sending a UTF-8 chat/agent message in a v2 ChaCha20-Poly1305 AEAD frame without constructing a `WireEnvelope`.
+
+| Parameter | Description |
+| --- | --- |
+| `fromPeer` | Sender handle. |
+| `toPeer` | Target handle or `"all"`. |
+| `channel` | Sanitized logical channel name (empty for default). |
+| `body` | UTF-8 message body. |
+| `tsMs` | Timestamp in milliseconds. |
+
+**Returns:** True if transmitted cleanly.
+
+#### `sendBinFileChunk`
+
+```up
+func sendBinFileChunk(fromPeer: str, toPeer: str, channel: str, transferId: str, chunkIdx: int, chunkTotal: int, rawData: Ptr, rawLen: int) -> bool
+```
+
+Sends a raw binary file chunk directly in a v2 ChaCha20-Poly1305 AEAD frame with zero hex encoding and zero intermediate string copies.
+
+| Parameter | Description |
+| --- | --- |
+| `fromPeer` | Sender handle. |
+| `toPeer` | Target handle or `"all"`. |
+| `channel` | Optional multiplexed channel name. |
+| `transferId` | Transfer identifier. |
+| `chunkIdx` | Zero-based chunk index. |
+| `chunkTotal` | Total chunks in transfer. |
+| `rawData` | Pointer to raw binary chunk bytes. |
+| `rawLen` | Number of raw bytes in this chunk. |
+
+**Returns:** True if transmitted cleanly.
+
 #### `recvEnvelope`
 
 ```up
 func recvEnvelope() -> WireEnvelope
 ```
 
-Reads and decodes the next WireEnvelope from the stream (returns empty kind on EOF/timeout/auth failure).
+Reads and decodes the next WireEnvelope from the stream (automatically handling v2 binary AEAD and v1 text frames).
 
-**Returns:** Decrypted/decoded WireEnvelope.
+**Returns:** Decrypted/decoded WireEnvelope (empty `kind` on EOF/timeout/auth failure).
 
 #### `readLine`
 
@@ -104,13 +160,14 @@ Reads a single bounded handshake line from a raw socket descriptor before authen
 func peerReadHandshakeInto(fd: int, maxBytes: int, ch: PeerChannel) -> str
 ```
 
-Reads a single bounded handshake line from a raw socket descriptor and preserves any coalesced trailing bytes in `ch.rxBuf`.
+Reads a single bounded handshake line from a raw socket descriptor and preserves any coalesced trailing bytes in `ch.rxRaw`.
+Uses raw `recv` into a small stack-sized buffer when supported to avoid faulting large runtime TLS buffers.
 
 | Parameter | Description |
 | --- | --- |
 | `fd` | Raw socket descriptor. |
 | `maxBytes` | Maximum allowed handshake line bytes before silent drop. |
-| `ch` | PeerChannel whose `rxBuf` receives any bytes read after the first newline. |
+| `ch` | PeerChannel whose receive buffer preserves bytes arriving after the first newline. |
 
 **Returns:** First line without trailing newline, or empty string on timeout/oversize/EOF.
 

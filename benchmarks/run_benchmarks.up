@@ -275,7 +275,7 @@ func benchUpcom(repoDir: str, benchDir: str, work: str, initReqPath: str) -> str
     fakeHome = work + "/upcom_home"
     file.mkdirAll(fakeHome)
     hostLog = work + "/upcom_host.log"
-    hostCmd = "HOME='" + fakeHome + "' exec '" + upcomBin + "' host --name bench-host --bind 127.0.0.1 --ip 127.0.0.1 --no-color > '" + hostLog + "' 2>&1"
+    hostCmd = "HOME='" + fakeHome + "' UPCOM_DISABLE_IPC=1 exec '" + upcomBin + "' host --name bench-host --bind 127.0.0.1 --ip 127.0.0.1 --no-web --no-color > '" + hostLog + "' 2>&1"
     hostPid = process.spawnBg(hostCmd, work)
     if hostPid <= 0 {
         print("ERROR: failed to spawn upcom host")
@@ -294,7 +294,7 @@ func benchUpcom(repoDir: str, benchDir: str, work: str, initReqPath: str) -> str
         os.exit(1)
     }
 
-    out = process.capture("HOME='" + fakeHome + "' '" + binPath + "' '" + code + "'")
+    out = process.capture("HOME='" + fakeHome + "' UPCOM_DISABLE_IPC=1 '" + binPath + "' '" + code + "'")
     rssMb = readVmHwmMb(hostPid)
     _ = process.killGroup(hostPid)
 

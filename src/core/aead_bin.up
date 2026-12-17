@@ -1,0 +1,428 @@
+##! High-performance zero-allocation RFC 8439 ChaCha20-Poly1305 AEAD (upcom protocol v2).
+
+import c
+
+## Protocol v2 binary frame magic byte (`0x02`), distinct from v1 ASCII frames (`E`, `P`, `K`, `W`).
+func aeadFrameMagic() -> int { return 2 }
+
+## Protocol v2 binary frame fixed header length in bytes (`magic:1 + flags:1 + bodyLen:4 + seq:8 = 14`).
+func aeadHeaderBytes() -> int { return 14 }
+
+## Protocol v2 Poly1305 authentication tag length in bytes.
+func aeadTagBytes() -> int { return 16 }
+
+## Maximum accepted binary v2 frame payload size (4 MiB).
+func aeadMaxFrameBody() -> int { return 4194304 }
+
+## Converts a lowercase or uppercase ASCII hex digit byte to its 0..15 nibble value (or -1 if invalid).
+## @param b ASCII byte value.
+## @returns Nibble value 0..15, or -1 if non-hex.
+func aeadHexVal(b: int) -> int {
+    if b >= 48 && b <= 57 { return b - 48 }
+    if b >= 97 && b <= 102 { return b - 87 }
+    if b >= 65 && b <= 70 { return b - 55 }
+    return -1
+}
+
+## Decodes a 64-character hex string into 32 raw bytes at `dst`.
+## @param hex64 64-character hex string (e.g. SHA-256 key).
+## @param dst Destination pointer with at least 32 writable bytes.
+## @returns True on valid 64-char hex decode.
+func aeadHexToBytes32(hex64: str, dst: Ptr) -> bool {
+    if len(hex64) != 64 { return false }
+    i = 0
+    while i < 32 {
+        hi = aeadHexVal(hex64.byteAt(i * 2))
+        lo = aeadHexVal(hex64.byteAt(i * 2 + 1))
+        if hi < 0 || lo < 0 { return false }
+        dst.writeU8(i, (hi << 4) | lo)
+        i += 1
+    }
+    return true
+}
+
+## Encodes `n` raw bytes at `src` into a lowercase hexadecimal string.
+## @param src Source byte pointer.
+## @param n Number of bytes to encode.
+## @returns Lowercase hex string of length `2 * n`.
+func aeadBytesToHex(src: Ptr, n: int) -> str {
+    hexChars = "0123456789abcdef"
+    sb = StrBuf()
+    i = 0
+    while i < n {
+        v = int(src.readU8(i)) & 255
+        sb.appendByte(byte(hexChars.byteAt(v >> 4)))
+        sb.appendByte(byte(hexChars.byteAt(v & 15)))
+        i += 1
+    }
+    return sb.str()
+}
+
+## Constant-time comparison of `n` raw bytes at `a` and `b`.
+## @param a First byte buffer pointer.
+## @param b Second byte buffer pointer.
+## @param n Number of bytes to compare.
+## @returns True if and only if all `n` bytes match identically.
+func aeadConstEqPtr(a: Ptr, b: Ptr, n: int) -> bool {
+    diff = 0
+    i = 0
+    while i < n {
+        diff = diff | ((int(a.readU8(i)) ^ int(b.readU8(i))) & 255)
+        i += 1
+    }
+    return diff == 0
+}
+
+## Encrypts or decrypts `n` bytes from `src` to `dst` using RFC 8439 ChaCha20 with zero heap allocations (`bp` is a 64-byte scratch pointer).
+## Supports full in-place operation (`src == dst`).
+## @param k 32-byte key pointer.
+## @param nonce12 12-byte nonce pointer.
+## @param ctr0 Starting 32-bit block counter (0 for Poly1305 OTK, 1 for RFC 8439 AEAD payload).
+## @param src Source plaintext/ciphertext pointer.
+## @param dst Destination ciphertext/plaintext pointer (may alias `src`).
+## @param n Payload byte count.
+## @param bp 64-byte caller-provided scratch buffer pointer.
+func aeadChacha20Xor(k: Ptr, nonce12: Ptr, ctr0: int, src: Ptr, dst: Ptr, n: int, bp: Ptr) -> nil {
+    if n <= 0 { return }
+    M = 4294967295
+    c0 = 1634760805
+    c1 = 857760878
+    c2 = 2036477234
+    c3 = 1797285236
+    k0 = int(k.readU32(0)) & M
+    k1 = int(k.readU32(4)) & M
+    k2 = int(k.readU32(8)) & M
+    k3 = int(k.readU32(12)) & M
+    k4 = int(k.readU32(16)) & M
+    k5 = int(k.readU32(20)) & M
+    k6 = int(k.readU32(24)) & M
+    k7 = int(k.readU32(28)) & M
+    n0 = int(nonce12.readU32(0)) & M
+    n1 = int(nonce12.readU32(4)) & M
+    n2 = int(nonce12.readU32(8)) & M
+
+    ctr = ctr0 & M
+    off = 0
+    while off < n {
+        x0 = c0; x1 = c1; x2 = c2; x3 = c3
+        x4 = k0; x5 = k1; x6 = k2; x7 = k3
+        x8 = k4; x9 = k5; x10 = k6; x11 = k7
+        x12 = ctr; x13 = n0; x14 = n1; x15 = n2
+
+        r = 0
+        while r < 10 {
+            x0 = (x0 + x4) & M; t = x12 ^ x0; x12 = ((t << 16) | (t >> 16)) & M
+            x8 = (x8 + x12) & M; t = x4 ^ x8; x4 = ((t << 12) | (t >> 20)) & M
+            x0 = (x0 + x4) & M; t = x12 ^ x0; x12 = ((t << 8) | (t >> 24)) & M
+            x8 = (x8 + x12) & M; t = x4 ^ x8; x4 = ((t << 7) | (t >> 25)) & M
+
+            x1 = (x1 + x5) & M; t = x13 ^ x1; x13 = ((t << 16) | (t >> 16)) & M
+            x9 = (x9 + x13) & M; t = x5 ^ x9; x5 = ((t << 12) | (t >> 20)) & M
+            x1 = (x1 + x5) & M; t = x13 ^ x1; x13 = ((t << 8) | (t >> 24)) & M
+            x9 = (x9 + x13) & M; t = x5 ^ x9; x5 = ((t << 7) | (t >> 25)) & M
+
+            x2 = (x2 + x6) & M; t = x14 ^ x2; x14 = ((t << 16) | (t >> 16)) & M
+            x10 = (x10 + x14) & M; t = x6 ^ x10; x6 = ((t << 12) | (t >> 20)) & M
+            x2 = (x2 + x6) & M; t = x14 ^ x2; x14 = ((t << 8) | (t >> 24)) & M
+            x10 = (x10 + x14) & M; t = x6 ^ x10; x6 = ((t << 7) | (t >> 25)) & M
+
+            x3 = (x3 + x7) & M; t = x15 ^ x3; x15 = ((t << 16) | (t >> 16)) & M
+            x11 = (x11 + x15) & M; t = x7 ^ x11; x7 = ((t << 12) | (t >> 20)) & M
+            x3 = (x3 + x7) & M; t = x15 ^ x3; x15 = ((t << 8) | (t >> 24)) & M
+            x11 = (x11 + x15) & M; t = x7 ^ x11; x7 = ((t << 7) | (t >> 25)) & M
+
+            x0 = (x0 + x5) & M; t = x15 ^ x0; x15 = ((t << 16) | (t >> 16)) & M
+            x10 = (x10 + x15) & M; t = x5 ^ x10; x5 = ((t << 12) | (t >> 20)) & M
+            x0 = (x0 + x5) & M; t = x15 ^ x0; x15 = ((t << 8) | (t >> 24)) & M
+            x10 = (x10 + x15) & M; t = x5 ^ x10; x5 = ((t << 7) | (t >> 25)) & M
+
+            x1 = (x1 + x6) & M; t = x12 ^ x1; x12 = ((t << 16) | (t >> 16)) & M
+            x11 = (x11 + x12) & M; t = x6 ^ x11; x6 = ((t << 12) | (t >> 20)) & M
+            x1 = (x1 + x6) & M; t = x12 ^ x1; x12 = ((t << 8) | (t >> 24)) & M
+            x11 = (x11 + x12) & M; t = x6 ^ x11; x6 = ((t << 7) | (t >> 25)) & M
+
+            x2 = (x2 + x7) & M; t = x13 ^ x2; x13 = ((t << 16) | (t >> 16)) & M
+            x8 = (x8 + x13) & M; t = x7 ^ x8; x7 = ((t << 12) | (t >> 20)) & M
+            x2 = (x2 + x7) & M; t = x13 ^ x2; x13 = ((t << 8) | (t >> 24)) & M
+            x8 = (x8 + x13) & M; t = x7 ^ x8; x7 = ((t << 7) | (t >> 25)) & M
+
+            x3 = (x3 + x4) & M; t = x14 ^ x3; x14 = ((t << 16) | (t >> 16)) & M
+            x9 = (x9 + x14) & M; t = x4 ^ x9; x4 = ((t << 12) | (t >> 20)) & M
+            x3 = (x3 + x4) & M; t = x14 ^ x3; x14 = ((t << 8) | (t >> 24)) & M
+            x9 = (x9 + x14) & M; t = x4 ^ x9; x4 = ((t << 7) | (t >> 25)) & M
+            r += 1
+        }
+
+        rem = n - off
+        if rem >= 64 {
+            dst.writeI64(off, src.readI64(off) ^ (((x0 + c0) & M) | (((x1 + c1) & M) << 32)))
+            dst.writeI64(off + 8, src.readI64(off + 8) ^ (((x2 + c2) & M) | (((x3 + c3) & M) << 32)))
+            dst.writeI64(off + 16, src.readI64(off + 16) ^ (((x4 + k0) & M) | (((x5 + k1) & M) << 32)))
+            dst.writeI64(off + 24, src.readI64(off + 24) ^ (((x6 + k2) & M) | (((x7 + k3) & M) << 32)))
+            dst.writeI64(off + 32, src.readI64(off + 32) ^ (((x8 + k4) & M) | (((x9 + k5) & M) << 32)))
+            dst.writeI64(off + 40, src.readI64(off + 40) ^ (((x10 + k6) & M) | (((x11 + k7) & M) << 32)))
+            dst.writeI64(off + 48, src.readI64(off + 48) ^ (((x12 + ctr) & M) | (((x13 + n0) & M) << 32)))
+            dst.writeI64(off + 56, src.readI64(off + 56) ^ (((x14 + n1) & M) | (((x15 + n2) & M) << 32)))
+            off += 64
+        } else {
+            bp.writeI64(0, ((x0 + c0) & M) | (((x1 + c1) & M) << 32))
+            bp.writeI64(8, ((x2 + c2) & M) | (((x3 + c3) & M) << 32))
+            bp.writeI64(16, ((x4 + k0) & M) | (((x5 + k1) & M) << 32))
+            bp.writeI64(24, ((x6 + k2) & M) | (((x7 + k3) & M) << 32))
+            bp.writeI64(32, ((x8 + k4) & M) | (((x9 + k5) & M) << 32))
+            bp.writeI64(40, ((x10 + k6) & M) | (((x11 + k7) & M) << 32))
+            bp.writeI64(48, ((x12 + ctr) & M) | (((x13 + n0) & M) << 32))
+            bp.writeI64(56, ((x14 + n1) & M) | (((x15 + n2) & M) << 32))
+            i = 0
+            while i < rem {
+                dst.writeU8(off + i, (int(src.readU8(off + i)) ^ int(bp.readU8(i))) & 255)
+                i += 1
+            }
+            off += rem
+        }
+        ctr = (ctr + 1) & M
+    }
+}
+
+## Generates a single 64-byte RFC 8439 ChaCha20 keystream block at `out64` using `aeadChacha20Xor` (eliminates duplicate round code).
+## @param k 32-byte key pointer.
+## @param nonce12 12-byte nonce pointer.
+## @param ctr 32-bit block counter.
+## @param out64 64-byte output pointer.
+func aeadChacha20Block(k: Ptr, nonce12: Ptr, ctr: int, out64: Ptr) -> nil {
+    out64.writeI64(0, 0)
+    out64.writeI64(8, 0)
+    out64.writeI64(16, 0)
+    out64.writeI64(24, 0)
+    out64.writeI64(32, 0)
+    out64.writeI64(40, 0)
+    out64.writeI64(48, 0)
+    out64.writeI64(56, 0)
+    aeadChacha20Xor(k, nonce12, ctr, out64, out64, 64, out64)
+}
+
+## Computes the RFC 8439 Section 2.8 AEAD Poly1305 tag over `AAD || pad16 || CT || pad16 || le64(aadLen) || le64(ctLen)` with zero heap allocations.
+## @param otk32 32-byte Poly1305 one-time key from ChaCha20 block counter 0.
+## @param aad Associated authenticated data pointer.
+## @param aadLen Byte length of AAD.
+## @param ct Ciphertext pointer.
+## @param ctLen Byte length of ciphertext.
+## @param tag16 16-byte output tag pointer.
+## @param tmp16 16-byte caller-provided scratch pointer.
+func aeadPoly1305Tag(otk32: Ptr, aad: Ptr, aadLen: int, ct: Ptr, ctLen: int, tag16: Ptr, tmp16: Ptr) -> nil {
+    M = 4294967295
+    t0 = int(otk32.readU32(0)) & M
+    t1 = int(otk32.readU32(4)) & M
+    t2 = int(otk32.readU32(8)) & M
+    t3 = int(otk32.readU32(12)) & M
+
+    r0 = t0 & 67108863
+    r1 = ((t0 >> 26) | (t1 << 6)) & 67108611
+    r2 = ((t1 >> 20) | (t2 << 12)) & 67092735
+    r3 = ((t2 >> 14) | (t3 << 18)) & 66076671
+    r4 = (t3 >> 8) & 1048575
+
+    s1 = r1 * 5
+    s2 = r2 * 5
+    s3 = r3 * 5
+    s4 = r4 * 5
+
+    h0 = 0; h1 = 0; h2 = 0; h3 = 0; h4 = 0
+
+    # Phase 1: AAD (padded to 16-byte boundary with zero bytes)
+    off = 0
+    while off < aadLen {
+        rem = aadLen - off
+        p = aad.offset(off)
+        if rem < 16 {
+            tmp16.writeI64(0, 0)
+            tmp16.writeI64(8, 0)
+            i = 0
+            while i < rem {
+                tmp16.writeU8(i, int(aad.readU8(off + i)) & 255)
+                i += 1
+            }
+            p = tmp16
+            off = aadLen
+        } else {
+            off += 16
+        }
+        w0 = int(p.readU32(0)) & M
+        w1 = int(p.readU32(4)) & M
+        w2 = int(p.readU32(8)) & M
+        w3 = int(p.readU32(12)) & M
+        h0 += w0 & 67108863
+        h1 += ((w0 >> 26) | (w1 << 6)) & 67108863
+        h2 += ((w1 >> 20) | (w2 << 12)) & 67108863
+        h3 += ((w2 >> 14) | (w3 << 18)) & 67108863
+        h4 += (w3 >> 8) | 16777216
+        d0 = h0 * r0 + h1 * s4 + h2 * s3 + h3 * s2 + h4 * s1
+        d1 = h0 * r1 + h1 * r0 + h2 * s4 + h3 * s3 + h4 * s2
+        d2 = h0 * r2 + h1 * r1 + h2 * r0 + h3 * s4 + h4 * s3
+        d3 = h0 * r3 + h1 * r2 + h2 * r1 + h3 * r0 + h4 * s4
+        d4 = h0 * r4 + h1 * r3 + h2 * r2 + h3 * r1 + h4 * r0
+        cc = d0 >> 26; h0 = d0 & 67108863
+        d1 += cc; cc = d1 >> 26; h1 = d1 & 67108863
+        d2 += cc; cc = d2 >> 26; h2 = d2 & 67108863
+        d3 += cc; cc = d3 >> 26; h3 = d3 & 67108863
+        d4 += cc; cc = d4 >> 26; h4 = d4 & 67108863
+        h0 += cc * 5; cc = h0 >> 26; h0 = h0 & 67108863
+        h1 += cc
+    }
+
+    # Phase 2: Ciphertext (padded to 16-byte boundary with zero bytes)
+    off = 0
+    while off < ctLen {
+        rem = ctLen - off
+        p = ct.offset(off)
+        if rem < 16 {
+            tmp16.writeI64(0, 0)
+            tmp16.writeI64(8, 0)
+            i = 0
+            while i < rem {
+                tmp16.writeU8(i, int(ct.readU8(off + i)) & 255)
+                i += 1
+            }
+            p = tmp16
+            off = ctLen
+        } else {
+            off += 16
+        }
+        w0 = int(p.readU32(0)) & M
+        w1 = int(p.readU32(4)) & M
+        w2 = int(p.readU32(8)) & M
+        w3 = int(p.readU32(12)) & M
+        h0 += w0 & 67108863
+        h1 += ((w0 >> 26) | (w1 << 6)) & 67108863
+        h2 += ((w1 >> 20) | (w2 << 12)) & 67108863
+        h3 += ((w2 >> 14) | (w3 << 18)) & 67108863
+        h4 += (w3 >> 8) | 16777216
+        d0 = h0 * r0 + h1 * s4 + h2 * s3 + h3 * s2 + h4 * s1
+        d1 = h0 * r1 + h1 * r0 + h2 * s4 + h3 * s3 + h4 * s2
+        d2 = h0 * r2 + h1 * r1 + h2 * r0 + h3 * s4 + h4 * s3
+        d3 = h0 * r3 + h1 * r2 + h2 * r1 + h3 * r0 + h4 * s4
+        d4 = h0 * r4 + h1 * r3 + h2 * r2 + h3 * r1 + h4 * r0
+        cc = d0 >> 26; h0 = d0 & 67108863
+        d1 += cc; cc = d1 >> 26; h1 = d1 & 67108863
+        d2 += cc; cc = d2 >> 26; h2 = d2 & 67108863
+        d3 += cc; cc = d3 >> 26; h3 = d3 & 67108863
+        d4 += cc; cc = d4 >> 26; h4 = d4 & 67108863
+        h0 += cc * 5; cc = h0 >> 26; h0 = h0 & 67108863
+        h1 += cc
+    }
+
+    # Phase 3: Length block = le64(aadLen) || le64(ctLen)
+    tmp16.writeI64(0, aadLen)
+    tmp16.writeI64(8, ctLen)
+    w0 = int(tmp16.readU32(0)) & M
+    w1 = int(tmp16.readU32(4)) & M
+    w2 = int(tmp16.readU32(8)) & M
+    w3 = int(tmp16.readU32(12)) & M
+    h0 += w0 & 67108863
+    h1 += ((w0 >> 26) | (w1 << 6)) & 67108863
+    h2 += ((w1 >> 20) | (w2 << 12)) & 67108863
+    h3 += ((w2 >> 14) | (w3 << 18)) & 67108863
+    h4 += (w3 >> 8) | 16777216
+    d0 = h0 * r0 + h1 * s4 + h2 * s3 + h3 * s2 + h4 * s1
+    d1 = h0 * r1 + h1 * r0 + h2 * s4 + h3 * s3 + h4 * s2
+    d2 = h0 * r2 + h1 * r1 + h2 * r0 + h3 * s4 + h4 * s3
+    d3 = h0 * r3 + h1 * r2 + h2 * r1 + h3 * r0 + h4 * s4
+    d4 = h0 * r4 + h1 * r3 + h2 * r2 + h3 * r1 + h4 * r0
+    cc = d0 >> 26; h0 = d0 & 67108863
+    d1 += cc; cc = d1 >> 26; h1 = d1 & 67108863
+    d2 += cc; cc = d2 >> 26; h2 = d2 & 67108863
+    d3 += cc; cc = d3 >> 26; h3 = d3 & 67108863
+    d4 += cc; cc = d4 >> 26; h4 = d4 & 67108863
+    h0 += cc * 5; cc = h0 >> 26; h0 = h0 & 67108863
+    h1 += cc
+
+    # Constant-time freeze mod (2^130 - 5)
+    cc = h1 >> 26; h1 = h1 & 67108863
+    h2 += cc; cc = h2 >> 26; h2 = h2 & 67108863
+    h3 += cc; cc = h3 >> 26; h3 = h3 & 67108863
+    h4 += cc; cc = h4 >> 26; h4 = h4 & 67108863
+    h0 += cc * 5; cc = h0 >> 26; h0 = h0 & 67108863
+    h1 += cc
+
+    g0 = h0 + 5; cc = g0 >> 26; g0 = g0 & 67108863
+    g1 = h1 + cc; cc = g1 >> 26; g1 = g1 & 67108863
+    g2 = h2 + cc; cc = g2 >> 26; g2 = g2 & 67108863
+    g3 = h3 + cc; cc = g3 >> 26; g3 = g3 & 67108863
+    g4 = h4 + cc - 67108864
+
+    mask = g4 >> 63
+    nmask = ~mask
+    h0 = (h0 & mask) | (g0 & nmask)
+    h1 = (h1 & mask) | (g1 & nmask)
+    h2 = (h2 & mask) | (g2 & nmask)
+    h3 = (h3 & mask) | (g3 & nmask)
+    h4 = (h4 & mask) | (g4 & nmask)
+
+    f0 = (h0 | (h1 << 26)) & M
+    f1 = ((h1 >> 6) | (h2 << 20)) & M
+    f2 = ((h2 >> 12) | (h3 << 14)) & M
+    f3 = ((h3 >> 18) | (h4 << 8)) & M
+
+    f0 += int(otk32.readU32(16)) & M
+    f1 += (int(otk32.readU32(20)) & M) + (f0 >> 32)
+    f2 += (int(otk32.readU32(24)) & M) + (f1 >> 32)
+    f3 += (int(otk32.readU32(28)) & M) + (f2 >> 32)
+
+    tag16.writeU32(0, f0 & M)
+    tag16.writeU32(4, f1 & M)
+    tag16.writeU32(8, f2 & M)
+    tag16.writeU32(12, f3 & M)
+}
+
+## Encrypts and authenticates raw bytes with RFC 8439 ChaCha20-Poly1305 using zero heap allocations (`scratch` needs >= 192 bytes, supports `pt == ctOut` in-place).
+## @param key32 32-byte directional key pointer.
+## @param dirWord 32-bit direction domain tag (`0x00733263` c2s or `0x00633273` s2c).
+## @param seq Monotonic 64-bit frame sequence number.
+## @param aad Associated authenticated data pointer.
+## @param aadLen Byte length of AAD.
+## @param pt Plaintext pointer.
+## @param ptLen Plaintext byte length.
+## @param ctOut Ciphertext output pointer (may alias `pt`).
+## @param tagOut 16-byte Poly1305 tag output pointer.
+## @param scratch Caller-provided scratch pointer (>= 192 bytes).
+func aeadSealRaw(key32: Ptr, dirWord: int, seq: int, aad: Ptr, aadLen: int, pt: Ptr, ptLen: int, ctOut: Ptr, tagOut: Ptr, scratch: Ptr) -> nil {
+    nonce = scratch
+    otk = scratch.offset(16)
+    xorTmp = scratch.offset(80)
+    polyTmp = scratch.offset(144)
+    nonce.writeU32(0, dirWord & 4294967295)
+    nonce.writeI64(4, seq)
+    aeadChacha20Block(key32, nonce, 0, otk)
+    aeadChacha20Xor(key32, nonce, 1, pt, ctOut, ptLen, xorTmp)
+    aeadPoly1305Tag(otk, aad, aadLen, ctOut, ptLen, tagOut, polyTmp)
+}
+
+## Verifies a 16-byte Poly1305 tag in constant time and decrypts raw bytes with RFC 8439 ChaCha20-Poly1305 (`scratch` needs >= 192 bytes, supports `ct == ptOut` in-place).
+## @param key32 32-byte directional key pointer.
+## @param dirWord 32-bit direction domain tag.
+## @param seq Frame sequence number.
+## @param aad Associated authenticated data pointer.
+## @param aadLen Byte length of AAD.
+## @param ct Ciphertext pointer.
+## @param ctLen Ciphertext byte length.
+## @param tagIn Received 16-byte Poly1305 tag pointer.
+## @param ptOut Plaintext output pointer (may alias `ct`).
+## @param scratch Caller-provided scratch pointer (>= 192 bytes).
+## @returns True if and only if the tag verified cleanly.
+func aeadOpenRaw(key32: Ptr, dirWord: int, seq: int, aad: Ptr, aadLen: int, ct: Ptr, ctLen: int, tagIn: Ptr, ptOut: Ptr, scratch: Ptr) -> bool {
+    nonce = scratch
+    otk = scratch.offset(16)
+    xorTmp = scratch.offset(80)
+    polyTmp = scratch.offset(144)
+    expTag = scratch.offset(160)
+    nonce.writeU32(0, dirWord & 4294967295)
+    nonce.writeI64(4, seq)
+    aeadChacha20Block(key32, nonce, 0, otk)
+    aeadPoly1305Tag(otk, aad, aadLen, ct, ctLen, expTag, polyTmp)
+    if !aeadConstEqPtr(expTag, tagIn, 16) {
+        return false
+    }
+    aeadChacha20Xor(key32, nonce, 1, ct, ptOut, ctLen, xorTmp)
+    return true
+}
+

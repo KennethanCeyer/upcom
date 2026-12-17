@@ -1,4 +1,4 @@
-##! Built-in local stdio JSON-RPC 2.0 MCP server (`upcom mcp`) enabling lightweight event-driven agent-to-agent and agent-to-human communication across machines.
+##! Built-in local stdio JSON-RPC 2.0 MCP server (`upcom mcp`) with lazy zero-overhead startup, multiplexed channels, and event-driven agent-to-agent communication across machines.
 
 import c
 import io
@@ -7,39 +7,55 @@ import net
 import json
 import time
 import crypto
-import WireEnvelope, protoDefaultPeerName, protoEnvelopeToJson, protoMakeMsg, protoMakeClip, protoBuildPresenceJson from core.protocol
+import WireEnvelope, protoDefaultPeerName, protoEnvelopeToJson, protoMakeMsgOnChannel, protoMakeClip, protoBuildPresenceJson, protoSanitizeChannel from core.protocol
 import GroupHub from session.hub
 import GroupClient from session.client
 import filePrepareEnvelopes from transfer.files
 import clipRead, clipWrite from platform.clipboard
 import fwRunDoctor, fwFallbackSteps from platform.firewall
+import ipcSupported from transport.ipc_peer
+import net6Supported from transport.net6
+import rawIoSupported from transport.raw_io
 import storeReadInbox, storeClearInbox, storeLoadSession, storeResolveCode, storeResolvePassphrase from session.store
 
 ## Stateful runtime held by the MCP server across JSON-RPC tool invocations.
+## Lazily allocates `GroupHub` and `GroupClient` on first tool invocation so cold stdio `initialize` completes in sub-millisecond time.
 class McpSessionState {
     mode: str
-    hub: GroupHub
-    client: GroupClient
-    hubPin: GroupHub
-    clientPin: GroupClient
+    hubs: List<GroupHub>
+    clients: List<GroupClient>
 
-    ## Initializes an idle McpSessionState.
+    ## Initializes an idle McpSessionState with zero eager network, crypto, or filesystem setup.
     func init() {
         this.mode = "idle"
-        h = GroupHub("host", "127.0.0.1", "127.0.0.1", 0, "", false, 0)
-        c = GroupClient()
-        this.hub = h
-        this.hubPin = h
-        this.client = c
-        this.clientPin = c
+        this.hubs = List<GroupHub>()
+        this.clients = List<GroupClient>()
+    }
+
+    ## Lazily instantiates and returns the active GroupHub instance.
+    ## @returns GroupHub instance.
+    func ensureHub() -> GroupHub {
+        if len(this.hubs) == 0 {
+            this.hubs.push(GroupHub("host", "127.0.0.1", "127.0.0.1", 0, "", false, 0))
+        }
+        return this.hubs[0]
+    }
+
+    ## Lazily instantiates and returns the active GroupClient instance.
+    ## @returns GroupClient instance.
+    func ensureClient() -> GroupClient {
+        if len(this.clients) == 0 {
+            this.clients.push(GroupClient())
+        }
+        return this.clients[0]
     }
 
     ## Tears down any active hosted group or client connection cleanly.
     func reset() -> nil {
-        if this.mode == "host" {
-            this.hub.stop()
-        } else if this.mode == "client" {
-            this.client.disconnect()
+        if this.mode == "host" && len(this.hubs) > 0 {
+            this.hubs[0].stop()
+        } else if this.mode == "client" && len(this.clients) > 0 {
+            this.clients[0].disconnect()
         }
         this.mode = "idle"
     }
@@ -77,7 +93,7 @@ func mcpMakeTool(name: str, desc: str, props: Json, required: List<str>) -> Json
 }
 
 ## Builds the complete MCP `tools/list` array exposed by `upcom mcp`.
-## @returns Json array of 10 MCP tool descriptors.
+## @returns Json array of 11 MCP tool descriptors.
 func mcpBuildTools() -> Json {
     tools = json.array()
 
@@ -96,7 +112,7 @@ func mcpBuildTools() -> Json {
     pJoin.set("name", mcpProp("string", "Display peer handle for this agent or machine (default: hostname or local IP)"))
     pJoin.set("passphrase", mcpProp("string", "Optional shared passphrase if required by host"))
     pJoin.set("timeoutMs", mcpProp("integer", "Connection timeout in milliseconds (default: 2500)"))
-    tools.push(mcpMakeTool("upcom_join", "Join a peer group (automatically uses zero-cost Unix IPC on the same machine, or E2EE TCP across the network)", pJoin, List<str>()))
+    tools.push(mcpMakeTool("upcom_join", "Join a peer group (automatically uses zero-cost Unix IPC on the same machine, or E2EE TCP v2 across the network)", pJoin, List<str>()))
 
     tools.push(mcpMakeTool("upcom_peers", "List distinct peer handles currently in the active group", json.object(), List<str>()))
 
@@ -112,21 +128,25 @@ func mcpBuildTools() -> Json {
 
     pSend = json.object()
     pSend.set("to", mcpProp("string", "Target peer handle or 'all' for group broadcast"))
+    pSend.set("channel", mcpProp("string", "Optional logical multiplexed channel name (e.g. build, alerts, review)"))
     pSend.set("message", mcpProp("string", "UTF-8 message text to send over the encrypted channel"))
-    tools.push(mcpMakeTool("upcom_send", "Send an end-to-end encrypted message to a specific peer or everyone in the group", pSend, ["message"]))
+    tools.push(mcpMakeTool("upcom_send", "Send an end-to-end encrypted message to a specific peer or everyone in the group (optionally on a named channel)", pSend, ["message"]))
 
     pWait = json.object()
     pWait.set("timeoutMs", mcpProp("integer", "Maximum reactive wait duration in milliseconds (default: 5000)"))
+    pWait.set("channel", mcpProp("string", "Optional channel filter returning only envelopes from this logical channel"))
     tools.push(mcpMakeTool("upcom_wait", "Reactively wait on the asyncio event loop for the next incoming peer message, file, or clipboard push", pWait, List<str>()))
 
     pInbox = json.object()
     pInbox.set("clear", mcpProp("boolean", "Clear buffered inbox entries after reading"))
+    pInbox.set("channel", mcpProp("string", "Optional logical channel name filter"))
     tools.push(mcpMakeTool("upcom_inbox", "Read buffered incoming messages, received file paths, and clipboard events without blocking", pInbox, List<str>()))
 
     pFile = json.object()
     pFile.set("path", mcpProp("string", "Local file path to transmit"))
     pFile.set("to", mcpProp("string", "Target peer handle or 'all'"))
-    tools.push(mcpMakeTool("upcom_send_file", "Transfer a local binary file in E2EE chunks with SHA-256 verification", pFile, ["path"]))
+    pFile.set("channel", mcpProp("string", "Optional logical multiplexed channel name"))
+    tools.push(mcpMakeTool("upcom_send_file", "Transfer a local binary file in E2EE 64 KiB streaming chunks with SHA-256 verification", pFile, ["path"]))
 
     pClip = json.object()
     pClip.set("to", mcpProp("string", "Target peer handle or 'all'"))
@@ -135,7 +155,7 @@ func mcpBuildTools() -> Json {
 
     pDoc = json.object()
     pDoc.set("code", mcpProp("string", "Optional join code to test reachability against"))
-    tools.push(mcpMakeTool("upcom_doctor", "Diagnose local sockets, clipboard backend, reachability, and firewall fallback options", pDoc, List<str>()))
+    tools.push(mcpMakeTool("upcom_doctor", "Diagnose local sockets, clipboard backend, binary AEAD v2 support, reachability, and firewall fallback options", pDoc, List<str>()))
 
     tools.push(mcpMakeTool("upcom_leave", "Gracefully leave or shut down the active upcom group session", json.object(), List<str>()))
     return tools
@@ -157,16 +177,26 @@ func mcpTextResult(text: str, isErr: bool) -> Json {
     return res
 }
 
-## Formats a list of WireEnvelopes into a concise JSON array string for agent consumption.
+## Formats a list of WireEnvelopes into a concise JSON array string for agent consumption, optionally filtering by `channel`.
 ## @param items Envelopes to serialize.
+## @param channel Optional channel filter (empty string includes all).
 ## @returns JSON array string.
-func mcpFormatEnvelopes(items: List<WireEnvelope>) -> str {
+func mcpFormatEnvelopesFiltered(items: List<WireEnvelope>, channel: str) -> str {
+    chClean = protoSanitizeChannel(channel)
     arr = json.array()
     for i in range(len(items)) {
+        if chClean != "" && items[i].channel != chClean { continue }
         o = json.parse(protoEnvelopeToJson(items[i]))
         if o.isValid() { arr.push(o) }
     }
     return arr.stringify()
+}
+
+## Formats a list of WireEnvelopes into a concise JSON array string for agent consumption.
+## @param items Envelopes to serialize.
+## @returns JSON array string.
+func mcpFormatEnvelopes(items: List<WireEnvelope>) -> str {
+    return mcpFormatEnvelopesFiltered(items, "")
 }
 
 ## Dispatches a single MCP `tools/call` invocation against `state`.
@@ -197,24 +227,25 @@ func mcpDispatchTool(state: McpSessionState, name: str, args: Json) -> Json {
         if args.has("local") { localOnly = args.get("local").asBool() }
         if localOnly { webOn = false }
 
-        state.hub.configure(hostName, bindHost, advIp, port, passphrase, webOn, 0)
-        if localOnly { state.hub.setLocalOnly(true) }
-        if !state.hub.start() {
+        hub = state.ensureHub()
+        hub.configure(hostName, bindHost, advIp, port, passphrase, webOn, 0)
+        if localOnly { hub.setLocalOnly(true) }
+        if !hub.start() {
             return mcpTextResult("failed to start upcom host on " + bindHost + ":" + str(port), true)
         }
         state.mode = "host"
         out = json.object()
         out.setStr("role", "host")
-        out.setStr("peer", state.hub.hostName)
-        out.setStr("code", state.hub.joinCode)
-        out.setStr("host", state.hub.advertisedHost)
-        out.setInt("port", state.hub.port)
-        out.setInt("webPort", state.hub.webPort)
+        out.setStr("peer", hub.hostName)
+        out.setStr("code", hub.joinCode)
+        out.setStr("host", hub.advertisedHost)
+        out.setInt("port", hub.port)
+        out.setInt("webPort", hub.webPort)
         tr = "tcp"
-        if state.hub.ipcPath != "" {
-            if state.hub.localOnly && state.hub.tcpListenFd < 0 { tr = "ipc" }
+        if hub.ipcPath != "" {
+            if hub.localOnly && hub.tcpListenFd < 0 { tr = "ipc" }
             else { tr = "tcp+ipc" }
-            out.setStr("ipcPath", state.hub.ipcPath)
+            out.setStr("ipcPath", hub.ipcPath)
         }
         out.setStr("transport", tr)
         return mcpTextResult(out.stringify(), false)
@@ -236,36 +267,40 @@ func mcpDispatchTool(state: McpSessionState, name: str, args: Json) -> Json {
         if args.has("timeoutMs") && args.get("timeoutMs").asInt() > 0 {
             toMs = args.get("timeoutMs").asInt()
         }
-        if !state.client.connect(codeStr, peerName, passphrase, toMs) {
-            steps = fwFallbackSteps(state.client.channel.remoteHost, state.client.channel.remotePort, state.client.channel.errKind)
-            msg = state.client.channel.err + "\n" + steps.join("\n")
+        cli = state.ensureClient()
+        if !cli.connect(codeStr, peerName, passphrase, toMs) {
+            steps = fwFallbackSteps(cli.channel.remoteHost, cli.channel.remotePort, cli.channel.errKind)
+            msg = cli.channel.err + "\n" + steps.join("\n")
             return mcpTextResult(msg, true)
         }
-        state.client.waitReactive(80)
+        cli.waitReactive(80)
         state.mode = "client"
         out = json.object()
         out.setStr("role", "client")
-        out.setStr("peer", state.client.channel.peerId)
-        out.setStr("hostPeer", state.client.channel.remotePeer)
-        out.setStr("transport", state.client.channel.transport)
+        out.setStr("peer", cli.channel.peerId)
+        out.setStr("hostPeer", cli.channel.remotePeer)
+        out.setStr("transport", cli.channel.transport)
+        out.setStr("protocolVersion", cli.channel.protocolVersion)
         pArr = json.array()
-        for i in range(len(state.client.peers)) { pArr.pushStr(state.client.peers[i]) }
+        for i in range(len(cli.peers)) { pArr.pushStr(cli.peers[i]) }
         out.set("peers", pArr)
         return mcpTextResult(out.stringify(), false)
     }
 
     if name == "upcom_peers" {
         if state.mode == "host" {
-            state.hub.step(0)
+            hub = state.ensureHub()
+            hub.step(0)
             pArr = json.array()
-            ps = state.hub.peerNames()
+            ps = hub.peerNames()
             for i in range(len(ps)) { pArr.pushStr(ps[i]) }
             return mcpTextResult(pArr.stringify(), false)
         }
         if state.mode == "client" {
-            state.client.drainReadable()
+            cli = state.ensureClient()
+            cli.drainReadable()
             pArr = json.array()
-            for i in range(len(state.client.peers)) { pArr.pushStr(state.client.peers[i]) }
+            for i in range(len(cli.peers)) { pArr.pushStr(cli.peers[i]) }
             return mcpTextResult(pArr.stringify(), false)
         }
         return mcpTextResult("no active group; call upcom_host or upcom_join first", true)
@@ -288,25 +323,27 @@ func mcpDispatchTool(state: McpSessionState, name: str, args: Json) -> Json {
         if args.has("checkPath") { chk = args.get("checkPath").asStr() }
         hasUpdate = st != "" || wt != "" || br != "" || tk != "" || pl != "" || fl != ""
         if state.mode == "host" {
-            state.hub.step(0)
+            hub = state.ensureHub()
+            hub.step(0)
             if hasUpdate {
                 tr = "tcp"
-                if state.hub.ipcPath != "" {
-                    if state.hub.localOnly && state.hub.tcpListenFd < 0 { tr = "ipc" }
+                if hub.ipcPath != "" {
+                    if hub.localOnly && hub.tcpListenFd < 0 { tr = "ipc" }
                     else { tr = "tcp+ipc" }
                 }
-                payload = protoBuildPresenceJson(state.hub.hostName, st, wt, br, tk, pl, fl, tr, time.nowMs())
-                state.hub.setHostStatus(payload)
+                payload = protoBuildPresenceJson(hub.hostName, st, wt, br, tk, pl, fl, tr, time.nowMs())
+                hub.setHostStatus(payload)
             }
-            return mcpTextResult(state.hub.statusSnapshotJson(chk), false)
+            return mcpTextResult(hub.statusSnapshotJson(chk), false)
         }
         if state.mode == "client" {
-            state.client.drainReadable()
+            cli = state.ensureClient()
+            cli.drainReadable()
             if hasUpdate {
-                payload = protoBuildPresenceJson(state.client.channel.peerId, st, wt, br, tk, pl, fl, state.client.channel.transport, time.nowMs())
-                state.client.publishStatus(payload)
+                payload = protoBuildPresenceJson(cli.channel.peerId, st, wt, br, tk, pl, fl, cli.channel.transport, time.nowMs())
+                cli.publishStatus(payload)
             }
-            return mcpTextResult(state.client.statusSnapshotJson(chk), false)
+            return mcpTextResult(cli.statusSnapshotJson(chk), false)
         }
         return mcpTextResult("no active group; call upcom_host or upcom_join first", true)
     }
@@ -318,14 +355,18 @@ func mcpDispatchTool(state: McpSessionState, name: str, args: Json) -> Json {
         if args.has("to") && args.get("to").asStr().trim() != "" {
             toPeer = args.get("to").asStr().trim()
         }
+        chanName = ""
+        if args.has("channel") { chanName = args.get("channel").asStr() }
         if state.mode == "host" {
-            state.hub.step(0)
-            env = protoMakeMsg(state.hub.hostName, toPeer, msg, time.nowMs())
-            n = state.hub.sendFromHost(env)
+            hub = state.ensureHub()
+            hub.step(0)
+            env = protoMakeMsgOnChannel(hub.hostName, toPeer, chanName, msg, time.nowMs())
+            n = hub.sendFromHost(env)
             return mcpTextResult("sent to " + toPeer + " (" + str(n) + " peer(s))", false)
         }
         if state.mode == "client" {
-            if !state.client.sendMessage(toPeer, msg) {
+            cli = state.ensureClient()
+            if !cli.sendMessageOnChannel(toPeer, chanName, msg) {
                 return mcpTextResult("failed sending message (disconnected)", true)
             }
             return mcpTextResult("sent to " + toPeer, false)
@@ -338,24 +379,29 @@ func mcpDispatchTool(state: McpSessionState, name: str, args: Json) -> Json {
         if args.has("timeoutMs") && args.get("timeoutMs").asInt() >= 0 {
             toMs = args.get("timeoutMs").asInt()
         }
+        chanFilter = ""
+        if args.has("channel") { chanFilter = args.get("channel").asStr() }
         if state.mode == "host" {
-            startN = len(state.hub.hostInbox)
+            hub = state.ensureHub()
+            startN = len(hub.hostInbox)
             deadline = time.nowMs() + toMs
-            while len(state.hub.hostInbox) == startN {
+            while len(hub.hostInbox) == startN {
                 rem = deadline - time.nowMs()
                 if rem <= 0 { break }
-                state.hub.step(rem)
+                hub.step(rem)
             }
-            resJson = mcpFormatEnvelopes(state.hub.hostInbox)
-            state.hub.hostInbox.clear()
+            resJson = mcpFormatEnvelopesFiltered(hub.hostInbox, chanFilter)
+            hub.hostInbox.clear()
             return mcpTextResult(resJson, false)
         }
         if state.mode == "client" {
-            if len(state.client.inbox) == 0 {
-                state.client.waitReactive(toMs)
+            cli = state.ensureClient()
+            if len(cli.inbox) == 0 {
+                cli.waitReactive(toMs)
             }
-            resJson = mcpFormatEnvelopes(state.client.inbox)
-            state.client.inbox.clear()
+            cli.flushInbox()
+            resJson = mcpFormatEnvelopesFiltered(cli.inbox, chanFilter)
+            cli.inbox.clear()
             return mcpTextResult(resJson, false)
         }
         return mcpTextResult("no active group; call upcom_host or upcom_join first", true)
@@ -364,20 +410,25 @@ func mcpDispatchTool(state: McpSessionState, name: str, args: Json) -> Json {
     if name == "upcom_inbox" {
         doClear = false
         if args.has("clear") { doClear = args.get("clear").asBool() }
+        chanFilter = ""
+        if args.has("channel") { chanFilter = args.get("channel").asStr() }
         if state.mode == "host" {
-            state.hub.step(0)
-            out = mcpFormatEnvelopes(state.hub.hostInbox)
-            if doClear { state.hub.hostInbox.clear() }
+            hub = state.ensureHub()
+            hub.step(0)
+            out = mcpFormatEnvelopesFiltered(hub.hostInbox, chanFilter)
+            if doClear { hub.hostInbox.clear() }
             return mcpTextResult(out, false)
         }
         if state.mode == "client" {
-            state.client.drainReadable()
-            out = mcpFormatEnvelopes(state.client.inbox)
-            if doClear { state.client.inbox.clear() }
+            cli = state.ensureClient()
+            cli.drainReadable()
+            cli.flushInbox()
+            out = mcpFormatEnvelopesFiltered(cli.inbox, chanFilter)
+            if doClear { cli.inbox.clear() }
             return mcpTextResult(out, false)
         }
         persisted = storeReadInbox()
-        out = mcpFormatEnvelopes(persisted)
+        out = mcpFormatEnvelopesFiltered(persisted, chanFilter)
         if doClear { storeClearInbox() }
         return mcpTextResult(out, false)
     }
@@ -389,19 +440,25 @@ func mcpDispatchTool(state: McpSessionState, name: str, args: Json) -> Json {
         if args.has("to") && args.get("to").asStr().trim() != "" {
             toPeer = args.get("to").asStr().trim()
         }
+        chanName = ""
+        if args.has("channel") { chanName = args.get("channel").asStr() }
         if state.mode == "host" {
+            hub = state.ensureHub()
             tid = "f-" + crypto.randomHex(6)
-            envs = filePrepareEnvelopes(fp, state.hub.hostName, toPeer, tid, 16384, time.nowMs())
+            envs = filePrepareEnvelopes(fp, hub.hostName, toPeer, tid, 16384, time.nowMs())
             if len(envs) == 0 {
                 return mcpTextResult("file not found or unreadable: " + fp, true)
             }
+            chClean = protoSanitizeChannel(chanName)
             for i in range(len(envs)) {
-                state.hub.sendFromHost(envs[i])
+                envs[i].channel = chClean
+                hub.sendFromHost(envs[i])
             }
             return mcpTextResult("sent file " + envs[0].fileName + " (" + str(envs[0].fileSize) + " bytes)", false)
         }
         if state.mode == "client" {
-            sent = state.client.sendFile(toPeer, fp)
+            cli = state.ensureClient()
+            sent = cli.sendFileOnChannel(toPeer, chanName, fp)
             if sent == 0 {
                 return mcpTextResult("failed to send file: " + fp, true)
             }
@@ -422,12 +479,14 @@ func mcpDispatchTool(state: McpSessionState, name: str, args: Json) -> Json {
             return mcpTextResult("clipboard text is empty", true)
         }
         if state.mode == "host" {
-            env = protoMakeClip(state.hub.hostName, toPeer, txt, time.nowMs())
-            n = state.hub.sendFromHost(env)
+            hub = state.ensureHub()
+            env = protoMakeClip(hub.hostName, toPeer, txt, time.nowMs())
+            n = hub.sendFromHost(env)
             return mcpTextResult("pushed clipboard (" + str(len(txt)) + " bytes) to " + toPeer + " (" + str(n) + " peer(s))", false)
         }
         if state.mode == "client" {
-            if !state.client.sendClipboard(toPeer, txt) {
+            cli = state.ensureClient()
+            if !cli.sendClipboard(toPeer, txt) {
                 return mcpTextResult("failed pushing clipboard", true)
             }
             return mcpTextResult("pushed clipboard (" + str(len(txt)) + " bytes) to " + toPeer, false)
@@ -441,8 +500,13 @@ func mcpDispatchTool(state: McpSessionState, name: str, args: Json) -> Json {
         rep = fwRunDoctor(codeStr, 1500)
         o = json.object()
         o.setStr("localIp", rep.localIp)
+        if rep.localIpv6 != "" { o.setStr("localIpv6", rep.localIpv6) }
         o.setBool("tcpBindOk", rep.tcpBindOk)
+        o.setBool("ipv6BindOk", rep.ipv6BindOk)
         o.setBool("udpBindOk", rep.udpBindOk)
+        o.setBool("ipcSupported", ipcSupported())
+        o.setBool("ipv6Supported", net6Supported())
+        if rawIoSupported() { o.setStr("protocolVersion", "v2-aead-bin") } else { o.setStr("protocolVersion", "v1-text") }
         o.setStr("clipboard", rep.clipBackend)
         if rep.targetChecked {
             o.setStr("targetHost", rep.targetHost)
@@ -485,23 +549,14 @@ func mcpHandleLine(state: McpSessionState, line: str) -> str {
         return ""
     }
 
+    if method == "initialize" {
+        idStr = req.get("id").stringify()
+        return "{\"jsonrpc\":\"2.0\",\"id\":" + idStr + ",\"result\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"upcom\",\"version\":\"0.1.0\"}}}"
+    }
+
     resp = json.object()
     resp.setStr("jsonrpc", "2.0")
     resp.set("id", req.get("id"))
-
-    if method == "initialize" {
-        res = json.object()
-        res.setStr("protocolVersion", "2024-11-05")
-        caps = json.object()
-        caps.set("tools", json.object())
-        res.set("capabilities", caps)
-        info = json.object()
-        info.setStr("name", "upcom")
-        info.setStr("version", "0.1.0")
-        res.set("serverInfo", info)
-        resp.set("result", res)
-        return resp.stringify()
-    }
 
     if method == "ping" {
         resp.set("result", json.object())
@@ -563,10 +618,12 @@ func upcomMcpPumpWhileWaitingStdin(state: McpSessionState) {
     if state.mode == "idle" { return }
     while state.mode == "host" || state.mode == "client" {
         if upcomMcpStdinReady(0) { return }
-        if state.mode == "host" {
-            state.hub.step(40)
-        } else if state.mode == "client" {
-            state.client.waitReactive(40)
+        if state.mode == "host" && len(state.hubs) > 0 {
+            state.hubs[0].step(40)
+        } else if state.mode == "client" && len(state.clients) > 0 {
+            state.clients[0].waitReactive(40)
+        } else {
+            return
         }
     }
 }

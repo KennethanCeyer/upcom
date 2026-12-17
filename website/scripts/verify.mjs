@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { checkHtmlEntities } from "./check-html-entities.mjs";
 
 const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const repoDir = path.resolve(rootDir, "..");
@@ -201,4 +202,5 @@ function verifyDocsAndCodeBlocks() {
 await verifyProtocolSimulator();
 verifyBuiltAssets();
 verifyDocsAndCodeBlocks();
+checkHtmlEntities();
 console.log("[verify] ALL CHECKS PASSED");

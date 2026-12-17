@@ -2,7 +2,7 @@
 
 Source: `src/agent/mcp.up`
 
-Built-in local stdio JSON-RPC 2.0 MCP server (`upcom mcp`) enabling lightweight event-driven agent-to-agent and agent-to-human communication across machines.
+Built-in local stdio JSON-RPC 2.0 MCP server (`upcom mcp`) with lazy zero-overhead startup, multiplexed channels, and event-driven agent-to-agent communication across machines.
 
 ## Classes
 
@@ -13,16 +13,15 @@ class McpSessionState
 ```
 
 Stateful runtime held by the MCP server across JSON-RPC tool invocations.
+Lazily allocates `GroupHub` and `GroupClient` on first tool invocation so cold stdio `initialize` completes in sub-millisecond time.
 
 #### Fields
 
 | Field | Declaration |
 | --- | --- |
 | `mode` | `mode: str` |
-| `hub` | `hub: GroupHub` |
-| `client` | `client: GroupClient` |
-| `hubPin` | `hubPin: GroupHub` |
-| `clientPin` | `clientPin: GroupClient` |
+| `hubs` | `hubs: List<GroupHub>` |
+| `clients` | `clients: List<GroupClient>` |
 
 #### `init`
 
@@ -30,7 +29,27 @@ Stateful runtime held by the MCP server across JSON-RPC tool invocations.
 func init()
 ```
 
-Initializes an idle McpSessionState.
+Initializes an idle McpSessionState with zero eager network, crypto, or filesystem setup.
+
+#### `ensureHub`
+
+```up
+func ensureHub() -> GroupHub
+```
+
+Lazily instantiates and returns the active GroupHub instance.
+
+**Returns:** GroupHub instance.
+
+#### `ensureClient`
+
+```up
+func ensureClient() -> GroupClient
+```
+
+Lazily instantiates and returns the active GroupClient instance.
+
+**Returns:** GroupClient instance.
 
 #### `reset`
 
@@ -82,7 +101,7 @@ func mcpBuildTools() -> Json
 
 Builds the complete MCP `tools/list` array exposed by `upcom mcp`.
 
-**Returns:** Json array of 10 MCP tool descriptors.
+**Returns:** Json array of 11 MCP tool descriptors.
 
 ### `mcpTextResult`
 
@@ -98,6 +117,21 @@ Wraps text content in a standard MCP tool result Json object.
 | `isErr` | True when reporting a tool error. |
 
 **Returns:** MCP result Json object.
+
+### `mcpFormatEnvelopesFiltered`
+
+```up
+func mcpFormatEnvelopesFiltered(items: List<WireEnvelope>, channel: str) -> str
+```
+
+Formats a list of WireEnvelopes into a concise JSON array string for agent consumption, optionally filtering by `channel`.
+
+| Parameter | Description |
+| --- | --- |
+| `items` | Envelopes to serialize. |
+| `channel` | Optional channel filter (empty string includes all). |
+
+**Returns:** JSON array string.
 
 ### `mcpFormatEnvelopes`
 

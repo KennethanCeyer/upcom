@@ -1,40 +1,64 @@
-##! Reactive event-driven peer client built on `asyncio` and E2EE TCP channels for CLI, interactive chat, and MCP agents.
+##! Reactive event-driven peer client built on `asyncio`, RFC 8439 ChaCha20-Poly1305 v2 binary framing, zero-copy streaming 64 KiB file transfers, multiplexed channels, and resumable chunk recovery.
 
 import net
+import file
 import asyncio
 import time
 import crypto
-import WireEnvelope, protoMakeMsg, protoMakeClip, protoMakePresence, protoFormatPresenceSnapshot, protoOpenEnvelope, protoDecodeFastEnvelope from core.protocol
+import aeadFrameMagic, aeadHeaderBytes, aeadTagBytes, aeadMaxFrameBody from core.aead_bin
+import sha256RawHex from core.sha256_raw
+import WireEnvelope, protoMakeMsg, protoMakeMsgOnChannel, protoMakeClip, protoMakePresence, protoMakeFileResume, protoFormatPresenceSnapshot, protoOpenEnvelope, protoDecodeFastEnvelope, protoDecodeBinEnvelope, protoSanitizeChannel from core.protocol
+import rawIoSupported from transport.raw_io
 import PeerChannel, peerDialCode from transport.tcp_peer
-import FileTransferState, filePrepareEnvelopes, fileBeginReceive, fileAcceptChunk from transfer.files
+import FileTransferState, filePrepareEnvelopes, filePrepareEnvelopesFrom, fileBeginReceive, fileAcceptChunk, fileAcceptChunkRaw, fileApplyCommitRaw, fileSanitizeName, fileDefaultBinChunkBytes, fileMissingChunks, fileFormatMissingCsv, fileSavePartialState, fileLoadPartialState from transfer.files
 import clipWrite from platform.clipboard
 import storeReceivedDir, storeAppendInbox, storeSaveSession, SessionRecord from session.store
 
-## Connected peer client supporting reactive event-driven waits, messaging, file byte transfers, and clipboard sync.
+## Connected peer client supporting reactive event-driven waits, multiplexed channels, streaming 64 KiB binary file transfers with chunk resume, and clipboard sync.
 class GroupClient {
     channel: PeerChannel
     loopId: int
     peers: List<str>
     peerStatus: Map<str, str>
     inbox: List<WireEnvelope>
+    pendingInbox: List<WireEnvelope>
     transfers: Map<str, FileTransferState>
     receivedDir: str
     autoClip: bool
     code: str
     passphrase: str
 
-    ## Initializes a disconnected GroupClient.
+    ## Initializes a disconnected GroupClient with lazy directory resolution.
     func init() {
         this.channel = PeerChannel()
         this.loopId = 0
         this.peers = List<str>()
         this.peerStatus = Map<str, str>()
         this.inbox = List<WireEnvelope>()
+        this.pendingInbox = List<WireEnvelope>()
         this.transfers = Map<str, FileTransferState>()
-        this.receivedDir = storeReceivedDir()
+        this.receivedDir = ""
         this.autoClip = true
         this.code = ""
         this.passphrase = ""
+    }
+
+    ## Lazily resolves and caches the received files directory (`~/.upcom/received`).
+    ## @returns Directory path string.
+    func ensureReceivedDir() -> str {
+        if this.receivedDir == "" {
+            this.receivedDir = storeReceivedDir()
+        }
+        return this.receivedDir
+    }
+
+    ## Flushes any buffered incoming envelopes to persistent `~/.upcom/inbox.jsonl`.
+    func flushInbox() -> nil {
+        if len(this.pendingInbox) == 0 { return }
+        for i in range(len(this.pendingInbox)) {
+            storeAppendInbox(this.pendingInbox[i])
+        }
+        this.pendingInbox.clear()
     }
 
     ## Connects to a group host using a join code and registers the socket on an `asyncio` loop.
@@ -51,6 +75,10 @@ class GroupClient {
         if !ch.ok { return false }
 
         net.setKeepAlive(ch.fd, true)
+        if !ch.fastPlain {
+            net.setNoDelay(ch.fd, true)
+            _ = net.set_quickack(ch.fd)
+        }
         net.setNonBlocking(ch.fd, true)
         lp = asyncio.loopNew(16)
         if lp == 0 {
@@ -68,7 +96,8 @@ class GroupClient {
         if ch.peerId != "" && ch.peerId != ch.remotePeer {
             this.peers.push(ch.peerId)
         }
-        if len(this.channel.rxBuf) > 0 {
+        ch.syncLegacyRxBuf()
+        if ch.rxRaw.readable() > 0 {
             this.drainReadable()
         }
 
@@ -90,6 +119,8 @@ class GroupClient {
     }
 
     ## Publishes this session's compact structured status out-of-band without polluting any peer's chat inbox.
+    ## @param statusJson Compact presence JSON string.
+    ## @returns True if sent cleanly.
     func publishStatus(statusJson: str) -> bool {
         if !this.isConnected() { return false }
         this.peerStatus[this.channel.peerId] = statusJson
@@ -98,6 +129,8 @@ class GroupClient {
     }
 
     ## Returns a compact JSON presence snapshot and optional file/worktree conflict check across active sessions.
+    ## @param checkPath Optional file or worktree path to test for conflicts.
+    ## @returns JSON snapshot string.
     func statusSnapshotJson(checkPath: str) -> str {
         return protoFormatPresenceSnapshot(this.channel.peerId, this.peerStatus, checkPath)
     }
@@ -107,10 +140,44 @@ class GroupClient {
     ## @param body UTF-8 message body.
     ## @returns True if sent cleanly.
     func sendMessage(toPeer: str, body: str) -> bool {
+        if !this.channel.fastPlain && this.channel.useBinV2 && this.channel.sess.hasRawKeys {
+            target = toPeer
+            if target == "" { target = "all" }
+            return this.channel.sendBinMsg(this.channel.peerId, target, "", body, time.nowMs())
+        }
+        return this.sendMessageOnChannel(toPeer, "", body)
+    }
+
+    ## Sends an encrypted text message tagged with logical multiplexed `channel` to `toPeer` (or `"all"`).
+    ## @param toPeer Target peer handle or `"all"`.
+    ## @param channel Logical channel name (empty for default channel).
+    ## @param body UTF-8 message body.
+    ## @returns True if sent cleanly.
+    func sendMessageOnChannel(toPeer: str, channel: str, body: str) -> bool {
         target = toPeer.trim()
         if target == "" { target = "all" }
-        env = protoMakeMsg(this.channel.peerId, target, body, time.nowMs())
+        chClean = ""
+        if channel != "" { chClean = protoSanitizeChannel(channel) }
+        if !this.channel.fastPlain && this.channel.useBinV2 && this.channel.sess.hasRawKeys {
+            return this.channel.sendBinMsg(this.channel.peerId, target, chClean, body, time.nowMs())
+        }
+        env = protoMakeMsgOnChannel(this.channel.peerId, target, chClean, body, time.nowMs())
         return this.channel.sendEnvelope(env)
+    }
+
+    ## Returns buffered inbox envelopes filtered to `channel` (empty string returns all envelopes).
+    ## @param channel Logical channel name filter.
+    ## @returns Filtered list of WireEnvelopes.
+    func inboxForChannel(channel: str) -> List<WireEnvelope> {
+        chClean = protoSanitizeChannel(channel)
+        if chClean == "" { return this.inbox }
+        out = List<WireEnvelope>()
+        for i in range(len(this.inbox)) {
+            if this.inbox[i].channel == chClean {
+                out.push(this.inbox[i])
+            }
+        }
+        return out
     }
 
     ## Pushes UTF-8 text to a remote peer's clipboard (or all peers).
@@ -124,17 +191,80 @@ class GroupClient {
         return this.channel.sendEnvelope(env)
     }
 
-    ## Sends a local file in binary-safe encrypted chunks with SHA-256 verification.
+    ## Sends a local file in binary-safe encrypted chunks with SHA-256 verification (64 KiB zero-copy v2 binary streaming on TCP).
     ## @param toPeer Target peer handle or `"all"`.
     ## @param localPath Path to the local file.
-    ## @returns Number of envelopes transmitted (0 on error).
+    ## @returns Number of frames transmitted (0 on error).
     func sendFile(toPeer: str, localPath: str) -> int {
+        return this.sendFileOnChannel(toPeer, "", localPath)
+    }
+
+    ## Sends a local file tagged with logical multiplexed `channel` using 64 KiB zero-copy binary AEAD chunks on TCP v2.
+    ## @param toPeer Target peer handle or `"all"`.
+    ## @param channel Optional logical channel name.
+    ## @param localPath Path to the local file.
+    ## @returns Number of frames transmitted (`1 meta + N chunks`), or 0 on error.
+    func sendFileOnChannel(toPeer: str, channel: str, localPath: str) -> int {
         target = toPeer.trim()
         if target == "" { target = "all" }
+        chClean = protoSanitizeChannel(channel)
         tid = "f-" + crypto.randomHex(6)
+
+        if !this.channel.fastPlain && this.channel.useBinV2 && this.channel.sess.hasRawKeys {
+            if !file.exists(localPath) || file.isDir(localPath) { return 0 }
+            raw = file.readBytes(localPath)
+            byteSize = raw.len()
+            safeName = fileSanitizeName(localPath)
+            cb = fileDefaultBinChunkBytes()
+            totalChunks = 1
+            if byteSize > 0 {
+                totalChunks = (byteSize + cb - 1) / cb
+            }
+
+            # Stream file_meta (shaMode=2) + all 64 KiB binary chunks immediately so the host relays in parallel while we compute SHA-256!
+            meta = WireEnvelope()
+            meta.kind = "file_meta"
+            meta.fromPeer = this.channel.peerId
+            meta.toPeer = target
+            meta.channel = chClean
+            meta.msgId = tid
+            meta.timestampMs = time.nowMs()
+            meta.fileName = safeName
+            meta.fileSize = byteSize
+            meta.fileSha256 = ""
+            meta.chunkTotal = totalChunks
+            meta.chunkBytes = cb
+            meta.shaMode = 2
+            if !this.channel.sendEnvelope(meta) { return 0 }
+
+            rawPtr = raw.ptr()
+            for idx in range(totalChunks) {
+                st = idx * cb
+                ln = byteSize - st
+                if ln > cb { ln = cb }
+                if ln < 0 { ln = 0 }
+                if !this.channel.sendBinFileChunk(this.channel.peerId, target, chClean, tid, idx, totalChunks, rawPtr.offset(st), ln) {
+                    return 0
+                }
+            }
+
+            digest = sha256RawHex(rawPtr, byteSize)
+            commit = WireEnvelope()
+            commit.kind = "file_commit"
+            commit.fromPeer = this.channel.peerId
+            commit.toPeer = target
+            commit.channel = chClean
+            commit.msgId = tid
+            commit.body = digest
+            commit.timestampMs = time.nowMs()
+            if !this.channel.sendEnvelope(commit) { return 0 }
+            return 1 + totalChunks
+        }
+
         envs = filePrepareEnvelopes(localPath, this.channel.peerId, target, tid, 16384, time.nowMs())
         if len(envs) == 0 { return 0 }
         for i in range(len(envs)) {
+            envs[i].channel = chClean
             if !this.channel.sendEnvelope(envs[i]) {
                 return 0
             }
@@ -142,81 +272,267 @@ class GroupClient {
         return len(envs)
     }
 
-    ## Drains available encrypted frames from the socket without busy-waiting.
+    ## Resumes an interrupted file transfer by retransmitting only the missing chunk indices in `missingIndices`.
+    ## @param toPeer Target peer handle or `"all"`.
+    ## @param localPath Path to the local source file.
+    ## @param transferId Existing transfer identifier to resume.
+    ## @param missingIndices Missing zero-based chunk indices to retransmit.
+    ## @param chunkBytes Chunk byte size matching the original transfer (0 defaults to 64 KiB on v2 / 16 KiB on v1).
+    ## @returns Number of chunks retransmitted (0 on error).
+    func resumeFile(toPeer: str, localPath: str, transferId: str, missingIndices: List<int>, chunkBytes: int) -> int {
+        target = toPeer.trim()
+        if target == "" { target = "all" }
+        if !file.exists(localPath) || file.isDir(localPath) || len(missingIndices) == 0 { return 0 }
+        if !this.channel.fastPlain && this.channel.useBinV2 && this.channel.sess.hasRawKeys {
+            raw = file.readBytes(localPath)
+            byteSize = raw.len()
+            cb = chunkBytes
+            if cb <= 0 { cb = fileDefaultBinChunkBytes() }
+            totalChunks = 1
+            if byteSize > 0 { totalChunks = (byteSize + cb - 1) / cb }
+            rawPtr = raw.ptr()
+            sent = 0
+            for i in range(len(missingIndices)) {
+                idx = missingIndices[i]
+                if idx < 0 || idx >= totalChunks { continue }
+                st = idx * cb
+                ln = byteSize - st
+                if ln > cb { ln = cb }
+                if ln < 0 { ln = 0 }
+                if !this.channel.sendBinFileChunk(this.channel.peerId, target, "", transferId, idx, totalChunks, rawPtr.offset(st), ln) {
+                    return sent
+                }
+                sent += 1
+            }
+            return sent
+        }
+        cb1 = chunkBytes
+        if cb1 <= 0 { cb1 = 16384 }
+        envs = filePrepareEnvelopesFrom(localPath, this.channel.peerId, target, transferId, cb1, missingIndices, time.nowMs())
+        sent1 = 0
+        for i in range(len(envs)) {
+            if !this.channel.sendEnvelope(envs[i]) { return sent1 }
+            sent1 += 1
+        }
+        return sent1
+    }
+
+    ## Sends a `file_resume` control envelope asking `toPeer` to retransmit missing chunks for an incomplete transfer.
+    ## @param toPeer Original sender handle.
+    ## @param transferId Incomplete transfer identifier.
+    ## @returns True if the resume request was sent.
+    func requestFileResume(toPeer: str, transferId: str) -> bool {
+        if !this.isConnected() { return false }
+        if !this.transfers.has(transferId) {
+            restored = fileLoadPartialState(transferId, this.ensureReceivedDir())
+            if !restored.binaryMode { return false }
+            this.transfers[transferId] = restored
+        }
+        st = this.transfers[transferId]
+        missing = fileMissingChunks(st)
+        if len(missing) == 0 { return false }
+        env = protoMakeFileResume(this.channel.peerId, toPeer, transferId, fileFormatMissingCsv(missing), time.nowMs())
+        return this.channel.sendEnvelope(env)
+    }
+
+    ## Processes a received decoded `WireEnvelope` and updates peers, presence, transfers, or inbox.
+    ## @param env Decoded WireEnvelope.
+    func applyEnvelope(env: WireEnvelope) -> nil {
+        if env.kind == "peers" {
+            this.peers = List<str>()
+            alive = Map<str, int>()
+            for i in range(len(env.peers)) {
+                this.peers.push(env.peers[i])
+                alive[env.peers[i]] = 1
+            }
+            sks = this.peerStatus.keys()
+            for i in range(len(sks)) {
+                if !alive.has(sks[i]) {
+                    this.peerStatus.delete(sks[i])
+                }
+            }
+        } else if env.kind == "presence" {
+            this.peerStatus[env.fromPeer] = env.body
+        } else if env.kind == "file_meta" {
+            fs = fileBeginReceive(env)
+            this.transfers[fs.transferId] = fs
+        } else if env.kind == "file_commit" {
+            if this.transfers.has(env.msgId) {
+                fs = this.transfers[env.msgId]
+                done = fileApplyCommitRaw(fs, env.body, this.ensureReceivedDir())
+                if done {
+                    doneEnv = WireEnvelope()
+                    doneEnv.kind = "file"
+                    doneEnv.fromPeer = env.fromPeer
+                    doneEnv.toPeer = env.toPeer
+                    doneEnv.channel = fs.channel
+                    doneEnv.fileName = fs.fileName
+                    doneEnv.fileSize = fs.expectedSize
+                    doneEnv.fileSha256 = fs.expectedSha256
+                    doneEnv.body = fs.savedPath
+                    doneEnv.timestampMs = time.nowMs()
+                    this.inbox.push(doneEnv)
+                    this.pendingInbox.push(doneEnv)
+                }
+            }
+        } else if env.kind == "file_chunk" {
+            if this.transfers.has(env.msgId) {
+                fs = this.transfers[env.msgId]
+                done = fileAcceptChunk(fs, env, this.ensureReceivedDir())
+                if done {
+                    doneEnv = WireEnvelope()
+                    doneEnv.kind = "file"
+                    doneEnv.fromPeer = env.fromPeer
+                    doneEnv.toPeer = env.toPeer
+                    doneEnv.channel = fs.channel
+                    doneEnv.fileName = fs.fileName
+                    doneEnv.fileSize = fs.expectedSize
+                    doneEnv.fileSha256 = fs.expectedSha256
+                    doneEnv.body = fs.savedPath
+                    doneEnv.timestampMs = time.nowMs()
+                    this.inbox.push(doneEnv)
+                    this.pendingInbox.push(doneEnv)
+                }
+            }
+        } else {
+            if env.kind == "clip" && this.autoClip {
+                clipWrite(env.body)
+            }
+            this.inbox.push(env)
+            this.pendingInbox.push(env)
+        }
+    }
+
+    ## Processes a raw binary v2 `file_chunk` (kindCode == 4) directly into the contiguous `Bytes` reassembly buffer.
+    ## @param ptPtr Decrypted binary chunk payload pointer.
+    ## @param ptLen Decrypted payload byte length.
+    func applyBinFileChunk(ptPtr: Ptr, ptLen: int) -> nil {
+        if ptLen < 12 { return }
+        fl = int(ptPtr.readU8(0)) & 255
+        tl = int(ptPtr.readU8(1)) & 255
+        cl = int(ptPtr.readU8(2)) & 255
+        il = int(ptPtr.readU8(3)) & 255
+        chunkIdx = int(ptPtr.readU32(4)) & 4294967295
+        off = 12
+        if off + fl + tl + cl + il > ptLen { return }
+        fromPeer = ""
+        if fl > 0 { fromPeer = ptPtr.offset(off).readStrN(fl) }
+        off += fl
+        toPeer = "all"
+        if tl > 0 { toPeer = ptPtr.offset(off).readStrN(tl) }
+        off += tl
+        off += cl
+        tid = ""
+        if il > 0 { tid = ptPtr.offset(off).readStrN(il) }
+        off += il
+        if !this.transfers.has(tid) { return }
+        fs = this.transfers[tid]
+        done = fileAcceptChunkRaw(fs, chunkIdx, ptPtr.offset(off), ptLen - off, this.ensureReceivedDir(), true)
+        if done {
+            doneEnv = WireEnvelope()
+            doneEnv.kind = "file"
+            doneEnv.fromPeer = fromPeer
+            doneEnv.toPeer = toPeer
+            doneEnv.channel = fs.channel
+            doneEnv.fileName = fs.fileName
+            doneEnv.fileSize = fs.expectedSize
+            doneEnv.fileSha256 = fs.expectedSha256
+            doneEnv.body = fs.savedPath
+            doneEnv.timestampMs = time.nowMs()
+            this.inbox.push(doneEnv)
+            this.pendingInbox.push(doneEnv)
+        }
+    }
+
+    ## Drains available v2 binary AEAD and v1 text frames from the socket without busy-waiting.
     ## @returns Number of application envelopes processed.
     func drainReadable() -> int {
         if !this.isConnected() { return 0 }
+        this.channel.syncLegacyRxBuf()
         closed = false
-        chunk = net.readFd(this.channel.fd, 65536)
-        st = net.lastStatus()
-        if chunk == "" {
-            if st != -2 {
-                closed = true
-            }
-        } else {
-            this.channel.rxBuf = this.channel.rxBuf + chunk
-        }
+        hdrLen = aeadHeaderBytes()
+        tagLen = aeadTagBytes()
         count = 0
-        while true {
-            nl = this.channel.rxBuf.indexOf("\n")
-            if nl < 0 { break }
-            line = this.channel.rxBuf.readN(0, nl).toStr().trim()
-            this.channel.rxBuf = this.channel.rxBuf.readN(nl + 1, len(this.channel.rxBuf) - nl - 1).toStr()
-            if line == "" { continue }
-            env = WireEnvelope()
-            if this.channel.fastPlain && line.startsWith("P|") {
-                env = protoDecodeFastEnvelope(line)
-            } else {
-                env = protoOpenEnvelope(this.channel.sess, line)
-            }
-            if env.kind == "" {
-                this.disconnect()
-                return count
-            }
-            count += 1
-            if env.kind == "peers" {
-                this.peers = List<str>()
-                alive = Map<str, int>()
-                for i in range(len(env.peers)) {
-                    this.peers.push(env.peers[i])
-                    alive[env.peers[i]] = 1
-                }
-                sks = this.peerStatus.keys()
-                for i in range(len(sks)) {
-                    if !alive.has(sks[i]) {
-                        this.peerStatus.delete(sks[i])
-                    }
-                }
-            } else if env.kind == "presence" {
-                this.peerStatus[env.fromPeer] = env.body
-            } else if env.kind == "file_meta" {
-                fs = fileBeginReceive(env)
-                this.transfers[fs.transferId] = fs
-            } else if env.kind == "file_chunk" {
-                if this.transfers.has(env.msgId) {
-                    fs = this.transfers[env.msgId]
-                    done = fileAcceptChunk(fs, env, this.receivedDir)
-                    if done {
-                        doneEnv = WireEnvelope()
-                        doneEnv.kind = "file"
-                        doneEnv.fromPeer = env.fromPeer
-                        doneEnv.toPeer = env.toPeer
-                        doneEnv.fileName = fs.fileName
-                        doneEnv.fileSize = fs.expectedSize
-                        doneEnv.fileSha256 = fs.expectedSha256
-                        doneEnv.body = fs.savedPath
-                        doneEnv.timestampMs = time.nowMs()
-                        this.inbox.push(doneEnv)
-                        storeAppendInbox(doneEnv)
-                    }
+        for drainIter in range(16) {
+            gotEagain = false
+            if rawIoSupported() {
+                nRead = this.channel.rxRaw.recvFromFd(this.channel.fd, 65536)
+                if nRead == 0 || nRead == -1 {
+                    closed = true
+                } else if nRead == -2 {
+                    gotEagain = true
                 }
             } else {
-                if env.kind == "clip" && this.autoClip {
-                    clipWrite(env.body)
+                chunk = net.readFd(this.channel.fd, 65536)
+                st = net.lastStatus()
+                if chunk == "" {
+                    if st != -2 { closed = true }
+                    gotEagain = true
+                } else {
+                    this.channel.rxRaw.appendStr(chunk)
                 }
-                this.inbox.push(env)
-                storeAppendInbox(env)
             }
+
+            while this.channel.rxRaw.readable() > 0 {
+                b0 = this.channel.rxRaw.byteAt(0)
+                if b0 == aeadFrameMagic() {
+                    if this.channel.rxRaw.readable() < hdrLen { break }
+                    rp = this.channel.rxRaw.readPtr()
+                    flags = int(rp.readU8(1)) & 255
+                    bodyLen = int(rp.readU32(2)) & 4294967295
+                    if bodyLen > aeadMaxFrameBody() {
+                        this.disconnect()
+                        return count
+                    }
+                    totalLen = hdrLen + bodyLen + tagLen
+                    if this.channel.rxRaw.readable() < totalLen { break }
+                    ptPtr = rp.offset(hdrLen)
+                    if !this.channel.sess.openBinFrame(rp, bodyLen, ptPtr) {
+                        this.disconnect()
+                        return count
+                    }
+                    this.channel.rxFrames += 1
+                    this.channel.rxBytes += totalLen
+                    count += 1
+                    kc = flags >> 1
+                    if kc == 4 {
+                        this.applyBinFileChunk(ptPtr, bodyLen)
+                        this.channel.rxRaw.consume(totalLen)
+                    } else {
+                        env = protoDecodeBinEnvelope(kc, ptPtr, bodyLen)
+                        this.channel.rxRaw.consume(totalLen)
+                        if env.kind == "" {
+                            this.disconnect()
+                            return count
+                        }
+                        this.applyEnvelope(env)
+                    }
+                } else {
+                    if this.channel.rxRaw.indexOfNewline() < 0 {
+                        if this.channel.rxRaw.readable() > 1048576 {
+                            this.disconnect()
+                            return count
+                        }
+                        break
+                    }
+                    line = this.channel.rxRaw.popLine()
+                    if line == "" { continue }
+                    env = WireEnvelope()
+                    if this.channel.fastPlain && line.startsWith("P|") {
+                        env = protoDecodeFastEnvelope(line)
+                    } else {
+                        env = protoOpenEnvelope(this.channel.sess, line)
+                    }
+                    if env.kind == "" {
+                        this.disconnect()
+                        return count
+                    }
+                    this.channel.rxFrames += 1
+                    count += 1
+                    this.applyEnvelope(env)
+                }
+            }
+            if closed || gotEagain || !rawIoSupported() { break }
         }
         if closed {
             this.disconnect()
@@ -230,11 +546,26 @@ class GroupClient {
     func waitReactive(timeoutMs: int) -> int {
         if !this.isConnected() || this.loopId == 0 { return 0 }
         startInbox = len(this.inbox)
-        if this.channel.rxBuf.indexOf("\n") >= 0 {
+        this.channel.syncLegacyRxBuf()
+        if this.channel.rxRaw.readable() > 0 {
             this.drainReadable()
             if len(this.inbox) > startInbox {
                 return len(this.inbox) - startInbox
             }
+        }
+        # Fast single-wakeup path (avoids clock_gettime syscalls on every message RTT)
+        n0 = asyncio.loopWait(this.loopId, timeoutMs)
+        if n0 > 0 {
+            this.drainReadable()
+            if len(this.inbox) > startInbox {
+                return len(this.inbox) - startInbox
+            }
+            if !this.isConnected() { return 0 }
+        } else {
+            if net.peerClosed(this.channel.fd) {
+                this.disconnect()
+            }
+            return len(this.inbox) - startInbox
         }
         deadline = time.nowMs() + timeoutMs
         while true {
@@ -256,13 +587,21 @@ class GroupClient {
         return len(this.inbox) - startInbox
     }
 
-    ## Sends a graceful leave notice and closes the socket and `asyncio` loop.
+    ## Saves any incomplete binary transfers as `.part` files, flushes buffered inbox entries, sends a graceful leave notice, and closes the socket and `asyncio` loop.
     func disconnect() -> nil {
+        tks = this.transfers.keys()
+        for i in range(len(tks)) {
+            st = this.transfers[tks[i]]
+            if st.binaryMode && !st.complete && st.chunksReceived > 0 && st.err == "" {
+                _ = fileSavePartialState(st, this.ensureReceivedDir())
+            }
+        }
+        this.flushInbox()
         if this.channel.ok && this.channel.fd >= 0 {
             lv = WireEnvelope()
             lv.kind = "leave"
             lv.fromPeer = this.channel.peerId
-            this.channel.sendEnvelope(lv)
+            _ = this.channel.sendEnvelope(lv)
         }
         if this.loopId != 0 {
             if this.channel.fd >= 0 {

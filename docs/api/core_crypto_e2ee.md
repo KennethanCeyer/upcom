@@ -2,7 +2,7 @@
 
 Source: `src/core/crypto_e2ee.up`
 
-End-to-end encrypted channel cryptography: client-first zero-leak knock authentication, mutual challenge-response handshake, directional session key derivation, ChaCha20+HMAC-SHA256 AEAD framing, anti-replay sequence guard, and per-IP brute-force strike limiter.
+End-to-end encrypted channel cryptography: client-first zero-leak knock authentication, mutual challenge-response handshake, directional session key derivation, RFC 8439 ChaCha20-Poly1305 binary AEAD framing (v2) + v1 text AEAD compatibility, anti-replay sequence guard, and per-IP brute-force strike limiter.
 
 ## Classes
 
@@ -12,7 +12,7 @@ End-to-end encrypted channel cryptography: client-first zero-leak knock authenti
 class E2eeSession
 ```
 
-Stateful directional E2EE session cipher with monotonic anti-replay sequence counters.
+Stateful directional E2EE session cipher with monotonic anti-replay sequence counters and pre-decoded raw 32-byte ChaCha20-Poly1305 keys.
 
 #### Fields
 
@@ -22,8 +22,14 @@ Stateful directional E2EE session cipher with monotonic anti-replay sequence cou
 | `recvKey` | `recvKey: str` |
 | `sendDir` | `sendDir: str` |
 | `recvDir` | `recvDir: str` |
+| `sendDirWord` | `sendDirWord: int` |
+| `recvDirWord` | `recvDirWord: int` |
 | `sendSeq` | `sendSeq: int` |
 | `recvSeq` | `recvSeq: int` |
+| `hasRawKeys` | `hasRawKeys: bool` |
+| `sendKeyRaw` | `sendKeyRaw: CMem` |
+| `recvKeyRaw` | `recvKeyRaw: CMem` |
+| `scratch` | `scratch: CMem` |
 
 #### `init`
 
@@ -32,13 +38,47 @@ func init(roomKey: str, clientNonce: str, serverNonce: str, isServer: bool)
 ```
 
 Initializes directional session keys derived from `roomKey`, `clientNonce`, and `serverNonce`.
+Passing an empty `roomKey` creates a zero-cost idle placeholder without hashing or allocating crypto scratch buffers.
 
 | Parameter | Description |
 | --- | --- |
-| `roomKey` | Master room key. |
+| `roomKey` | Master room key (empty for lazy/uninitialized channel). |
 | `clientNonce` | 32-char client handshake nonce. |
 | `serverNonce` | 32-char server handshake nonce. |
 | `isServer` | True on the host side, false on the joining client side. |
+
+#### `sealBinFrame`
+
+```up
+func sealBinFrame(kindCode: int, pt: Ptr, ptLen: int, outFrame: Ptr) -> int
+```
+
+Encrypts and authenticates a raw binary payload into a complete v2 binary AEAD frame (`14B header + ciphertext + 16B Poly1305 tag`) at `outFrame` with zero heap allocations.
+
+| Parameter | Description |
+| --- | --- |
+| `kindCode` | Frame kind code (0..127), placed in header `flags = (kindCode << 1) | 1`. |
+| `pt` | Plaintext payload pointer. |
+| `ptLen` | Plaintext payload byte length. |
+| `outFrame` | Output buffer pointer with capacity >= `ptLen + 30`. |
+
+**Returns:** Total wire frame byte length (`ptLen + 30`), or 0 if session keys are uninitialized.
+
+#### `openBinFrame`
+
+```up
+func openBinFrame(frame: Ptr, bodyLen: int, ptOut: Ptr) -> bool
+```
+
+Authenticates (Poly1305 + monotonic anti-replay sequence) and decrypts a complete v2 binary AEAD frame into `ptOut` with zero heap allocations.
+
+| Parameter | Description |
+| --- | --- |
+| `frame` | Pointer to the start of the v2 wire frame (magic byte `0x02`). |
+| `bodyLen` | Ciphertext payload byte length read from header bytes 2..5. |
+| `ptOut` | Output plaintext buffer pointer with capacity >= `bodyLen`. |
+
+**Returns:** True if and only if the frame is encrypted, non-replayed, and Poly1305-authentic.
 
 #### `sealText`
 
@@ -46,7 +86,7 @@ Initializes directional session keys derived from `roomKey`, `clientNonce`, and 
 func sealText(aad: str, plaintext: str) -> str
 ```
 
-Encrypts and authenticates a UTF-8 plaintext payload using monotonic sequence number and AAD.
+Encrypts and authenticates a UTF-8 plaintext payload using monotonic sequence number and AAD (v1 text framing).
 
 | Parameter | Description |
 | --- | --- |
@@ -61,7 +101,7 @@ Encrypts and authenticates a UTF-8 plaintext payload using monotonic sequence nu
 func openText(aad: str, token: str) -> str
 ```
 
-Decrypts and authenticates a `<seq>:<sealedHex>` token while rejecting replays and out-of-order sequences.
+Decrypts and authenticates a `<seq>:<sealedHex>` token while rejecting replays and out-of-order sequences (v1 text framing).
 
 | Parameter | Description |
 | --- | --- |
@@ -76,7 +116,7 @@ Decrypts and authenticates a `<seq>:<sealedHex>` token while rejecting replays a
 func sealHex(aad: str, dataHex: str) -> str
 ```
 
-Encrypts and authenticates arbitrary binary bytes represented as lowercase hex.
+Encrypts and authenticates arbitrary binary bytes represented as lowercase hex (v1 text framing).
 
 | Parameter | Description |
 | --- | --- |
@@ -91,7 +131,8 @@ Encrypts and authenticates arbitrary binary bytes represented as lowercase hex.
 func openHex(aad: str, token: str) -> str
 ```
 
-Decrypts and verifies a `<seq>:<sealedHex>` token into raw hex bytes; returns `"ERR"` on failure.
+Decrypts and verifies a `<seq>:<sealedHex>` token into raw hex bytes; returns `"ERR"` on failure (v1 text framing).
+Avoids redundant double HMAC verification on non-empty payloads.
 
 | Parameter | Description |
 | --- | --- |
