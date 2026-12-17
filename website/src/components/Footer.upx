@@ -27,7 +27,7 @@ export func Footer({ navigate }) {
             { label: "Simulator", href: "/playground" },
             { label: "GitHub", href: "https://github.com/KennethanCeyer/upcom", external: true }
         ]}
-        ecosystemSites={ECOSYSTEM_SITES}
+        ecosystemCurrent="upcom"
         ecosystemLabel="Ecosystem"
         navigate={navigate}
     />
