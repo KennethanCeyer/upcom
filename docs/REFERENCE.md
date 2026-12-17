@@ -2602,7 +2602,7 @@ Pure-up register-unrolled FIPS 180-4 SHA-256 over raw binary byte buffers (zero 
 func sha256CLibCrypto(data: Ptr, n: int64, out32: Ptr) -> Ptr
 ```
 
-Lazy OpenSSL `SHA256` binding used optionally on client file verification for hardware SHA-NI (never loaded on host relay or MCP startup).
+Lazy OpenSSL `SHA256` binding used optionally on Linux client file verification for hardware SHA-NI (never loaded on host relay, MCP startup, or macOS).
 
 ### `evpCCtxNew`
 
@@ -2610,7 +2610,7 @@ Lazy OpenSSL `SHA256` binding used optionally on client file verification for ha
 func evpCCtxNew() -> Ptr
 ```
 
-Lazy OpenSSL `EVP_CIPHER_CTX_new` binding for client AVX2/AVX-512 RFC 8439 ChaCha20-Poly1305 acceleration.
+Lazy OpenSSL `EVP_CIPHER_CTX_new` binding for Linux client AVX2/AVX-512 RFC 8439 ChaCha20-Poly1305 acceleration.
 
 ### `evpCCtxFree`
 
@@ -2719,7 +2719,7 @@ Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes at `data
 func sha256WarmAccel()
 ```
 
-Pre-resolves the optional system `libcrypto` SHA-256 provider on client connections so hardware SHA-NI is ready before the first file transfer.
+Pre-resolves the optional Linux `libcrypto` SHA-256 and EVP ChaCha20-Poly1305 symbols on client connections (never runs on macOS/Windows or host).
 
 ### `sha256RawHexAccel`
 
@@ -2727,7 +2727,7 @@ Pre-resolves the optional system `libcrypto` SHA-256 provider on client connecti
 func sha256RawHexAccel(data: Ptr, dataLen: int) -> str
 ```
 
-Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes using hardware-accelerated `libcrypto` SHA-256 when available on clients, falling back transparently to pure-up SHA-256.
+Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes using hardware-accelerated Linux `libcrypto` SHA-256 when available on clients, falling back transparently to pure-up SHA-256.
 
 | Parameter | Description |
 | --- | --- |
@@ -2742,7 +2742,7 @@ Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes using ha
 func evpChachaAccelAvailable() -> bool
 ```
 
-Returns true when hardware-accelerated OpenSSL `EVP_chacha20_poly1305` is available on the client OS.
+Returns true when hardware-accelerated Linux OpenSSL `EVP_chacha20_poly1305` is available on the client OS.
 
 ### `evpChacha20Poly1305Seal`
 

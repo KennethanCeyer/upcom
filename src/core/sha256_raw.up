@@ -4,48 +4,48 @@ import c
 import os
 import aeadBytesToHex from core.aead_bin
 
-## Lazy OpenSSL `SHA256` binding used optionally on client file verification for hardware SHA-NI (never loaded on host relay or MCP startup).
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", sym = "SHA256")
+## Lazy OpenSSL `SHA256` binding used optionally on Linux client file verification for hardware SHA-NI (never loaded on host relay, MCP startup, or macOS).
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "SHA256")
 func sha256CLibCrypto(data: Ptr, n: int64, out32: Ptr) -> Ptr
 
-## Lazy OpenSSL `EVP_CIPHER_CTX_new` binding for client AVX2/AVX-512 RFC 8439 ChaCha20-Poly1305 acceleration.
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", sym = "EVP_CIPHER_CTX_new")
+## Lazy OpenSSL `EVP_CIPHER_CTX_new` binding for Linux client AVX2/AVX-512 RFC 8439 ChaCha20-Poly1305 acceleration.
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "EVP_CIPHER_CTX_new")
 func evpCCtxNew() -> Ptr
 
 ## Lazy OpenSSL `EVP_CIPHER_CTX_free` binding.
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", sym = "EVP_CIPHER_CTX_free")
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "EVP_CIPHER_CTX_free")
 func evpCCtxFree(ctx: Ptr) -> nil
 
 ## Lazy OpenSSL `EVP_chacha20_poly1305` cipher descriptor binding.
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", sym = "EVP_chacha20_poly1305")
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "EVP_chacha20_poly1305")
 func evpCChacha20Poly1305() -> Ptr
 
 ## Lazy OpenSSL `EVP_EncryptInit_ex` binding.
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", sym = "EVP_EncryptInit_ex")
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "EVP_EncryptInit_ex")
 func evpCEncInit(ctx: Ptr, cipher: Ptr, eng: Ptr, key: Ptr, iv: Ptr) -> int32
 
 ## Lazy OpenSSL `EVP_EncryptUpdate` binding.
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", sym = "EVP_EncryptUpdate")
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "EVP_EncryptUpdate")
 func evpCEncUpdate(ctx: Ptr, out: Ptr, outl: Ptr, inp: Ptr, inl: int32) -> int32
 
 ## Lazy OpenSSL `EVP_EncryptFinal_ex` binding.
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", sym = "EVP_EncryptFinal_ex")
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "EVP_EncryptFinal_ex")
 func evpCEncFinal(ctx: Ptr, out: Ptr, outl: Ptr) -> int32
 
 ## Lazy OpenSSL `EVP_DecryptInit_ex` binding.
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", sym = "EVP_DecryptInit_ex")
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "EVP_DecryptInit_ex")
 func evpCDecInit(ctx: Ptr, cipher: Ptr, eng: Ptr, key: Ptr, iv: Ptr) -> int32
 
 ## Lazy OpenSSL `EVP_DecryptUpdate` binding.
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", sym = "EVP_DecryptUpdate")
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "EVP_DecryptUpdate")
 func evpCDecUpdate(ctx: Ptr, out: Ptr, outl: Ptr, inp: Ptr, inl: int32) -> int32
 
 ## Lazy OpenSSL `EVP_DecryptFinal_ex` binding.
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", sym = "EVP_DecryptFinal_ex")
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "EVP_DecryptFinal_ex")
 func evpCDecFinal(ctx: Ptr, out: Ptr, outl: Ptr) -> int32
 
 ## Lazy OpenSSL `EVP_CIPHER_CTX_ctrl` binding for AEAD tag get/set.
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", sym = "EVP_CIPHER_CTX_ctrl")
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "EVP_CIPHER_CTX_ctrl")
 func evpCCtxCtrl(ctx: Ptr, ty: int32, arg: int32, ptrArg: Ptr) -> int32
 
 ## Pure-up register-unrolled FIPS 180-4 SHA-256 over arbitrary raw binary bytes at `data` (zero memory loads/stores in all 64 rounds).
@@ -246,24 +246,30 @@ func sha256RawHex(data: Ptr, dataLen: int) -> str {
     return aeadBytesToHex(op, 32)
 }
 
-## Pre-resolves the optional system `libcrypto` SHA-256 provider on client connections so hardware SHA-NI is ready before the first file transfer.
+## Pre-resolves the optional Linux `libcrypto` SHA-256 and EVP ChaCha20-Poly1305 symbols on client connections (never runs on macOS/Windows or host).
 func sha256WarmAccel() -> nil {
-    if os.platform().toLower().contains("win") { return }
-    if c.has_sym("libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", "SHA256") {
-        b = c.alloc(4)
-        out = c.alloc(32)
-        _ = sha256CLibCrypto(b.ptr(), 0, out.ptr())
-    }
+    if !os.platform().toLower().contains("linux") || !c.has_sym("libcrypto.so.3|libcrypto.so.1.1", "SHA256") { return }
+    b = c.alloc(32); b.zero(); out = c.alloc(32)
+    _ = sha256CLibCrypto(b.ptr(), 0, out.ptr())
+    if !c.has_sym("libcrypto.so.3|libcrypto.so.1.1", "EVP_chacha20_poly1305") { return }
+    ctx = evpCCtxNew()
+    if ctx.isNull() { return }
+    ciph = evpCChacha20Poly1305(); outl = c.alloc(4)
+    _ = evpCEncInit(ctx, ciph, c.null(), b.ptr(), b.ptr()); _ = evpCEncUpdate(ctx, out.ptr(), outl.ptr(), b.ptr(), 0)
+    _ = evpCEncFinal(ctx, out.ptr(), outl.ptr()); _ = evpCCtxCtrl(ctx, 16, 16, out.ptr())
+    _ = evpCDecInit(ctx, ciph, c.null(), b.ptr(), b.ptr()); _ = evpCDecUpdate(ctx, out.ptr(), outl.ptr(), b.ptr(), 0)
+    _ = evpCCtxCtrl(ctx, 17, 16, out.ptr()); _ = evpCDecFinal(ctx, out.ptr(), outl.ptr())
+    evpCCtxFree(ctx)
 }
 
-## Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes using hardware-accelerated `libcrypto` SHA-256 when available on clients, falling back transparently to pure-up SHA-256.
+## Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes using hardware-accelerated Linux `libcrypto` SHA-256 when available on clients, falling back transparently to pure-up SHA-256.
 ## @param data Raw binary input pointer.
 ## @param dataLen Number of input bytes.
 ## @returns 64-character lowercase hex SHA-256 digest.
 func sha256RawHexAccel(data: Ptr, dataLen: int) -> str {
     out = c.alloc(32)
     op = out.ptr()
-    if dataLen >= 16384 && !os.platform().toLower().contains("win") && c.has_sym("libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", "SHA256") {
+    if dataLen >= 16384 && os.platform().toLower().contains("linux") && c.has_sym("libcrypto.so.3|libcrypto.so.1.1", "SHA256") {
         _ = sha256CLibCrypto(data, dataLen, op)
     } else {
         sha256RawPure(data, dataLen, op)
@@ -271,10 +277,9 @@ func sha256RawHexAccel(data: Ptr, dataLen: int) -> str {
     return aeadBytesToHex(op, 32)
 }
 
-## Returns true when hardware-accelerated OpenSSL `EVP_chacha20_poly1305` is available on the client OS.
+## Returns true when hardware-accelerated Linux OpenSSL `EVP_chacha20_poly1305` is available on the client OS.
 func evpChachaAccelAvailable() -> bool {
-    if os.platform().toLower().contains("win") { return false }
-    return c.has_sym("libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", "EVP_chacha20_poly1305")
+    return os.platform().toLower().contains("linux") && c.has_sym("libcrypto.so.3|libcrypto.so.1.1", "EVP_chacha20_poly1305")
 }
 
 ## Hardware-accelerated RFC 8439 ChaCha20-Poly1305 seal via `libcrypto` (bit-for-bit identical to `aeadSealRaw`, used on client large chunks only).
@@ -291,21 +296,11 @@ func evpChacha20Poly1305Seal(key32: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: int,
     if ptLen < 4096 || !evpChachaAccelAvailable() { return false }
     ctx = evpCCtxNew()
     if ctx.isNull() { return false }
-    ciph = evpCChacha20Poly1305()
     outl = c.alloc(4)
-    ok = evpCEncInit(ctx, ciph, c.null(), key32, nonce12) == 1
-    if ok && aadLen > 0 {
-        ok = evpCEncUpdate(ctx, c.null(), outl.ptr(), aadPtr, aadLen) == 1
-    }
-    if ok && ptLen > 0 {
-        ok = evpCEncUpdate(ctx, ctOut, outl.ptr(), pt, ptLen) == 1
-    }
-    if ok {
-        ok = evpCEncFinal(ctx, ctOut.offset(ptLen), outl.ptr()) == 1
-    }
-    if ok {
-        ok = evpCCtxCtrl(ctx, 16, 16, tagOut) == 1
-    }
+    ok = evpCEncInit(ctx, evpCChacha20Poly1305(), c.null(), key32, nonce12) == 1
+    if ok && aadLen > 0 { ok = evpCEncUpdate(ctx, c.null(), outl.ptr(), aadPtr, aadLen) == 1 }
+    if ok && ptLen > 0 { ok = evpCEncUpdate(ctx, ctOut, outl.ptr(), pt, ptLen) == 1 }
+    if ok { ok = evpCEncFinal(ctx, ctOut.offset(ptLen), outl.ptr()) == 1 && evpCCtxCtrl(ctx, 16, 16, tagOut) == 1 }
     evpCCtxFree(ctx)
     return ok
 }
@@ -324,22 +319,12 @@ func evpChacha20Poly1305Open(key32: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: int,
     if ctLen < 4096 || !evpChachaAccelAvailable() { return -1 }
     ctx = evpCCtxNew()
     if ctx.isNull() { return -1 }
-    ciph = evpCChacha20Poly1305()
     outl = c.alloc(4)
-    ok = evpCDecInit(ctx, ciph, c.null(), key32, nonce12) == 1
-    if ok && aadLen > 0 {
-        ok = evpCDecUpdate(ctx, c.null(), outl.ptr(), aadPtr, aadLen) == 1
-    }
-    if ok && ctLen > 0 {
-        ok = evpCDecUpdate(ctx, ptOut, outl.ptr(), ct, ctLen) == 1
-    }
-    if ok {
-        ok = evpCCtxCtrl(ctx, 17, 16, tagIn) == 1
-    }
+    ok = evpCDecInit(ctx, evpCChacha20Poly1305(), c.null(), key32, nonce12) == 1
+    if ok && aadLen > 0 { ok = evpCDecUpdate(ctx, c.null(), outl.ptr(), aadPtr, aadLen) == 1 }
+    if ok && ctLen > 0 { ok = evpCDecUpdate(ctx, ptOut, outl.ptr(), ct, ctLen) == 1 }
     fin = 0
-    if ok {
-        fin = int(evpCDecFinal(ctx, ptOut.offset(ctLen), outl.ptr()))
-    }
+    if ok && evpCCtxCtrl(ctx, 17, 16, tagIn) == 1 { fin = int(evpCDecFinal(ctx, ptOut.offset(ctLen), outl.ptr())) }
     evpCCtxFree(ctx)
     if fin > 0 { return 1 }
     return 0

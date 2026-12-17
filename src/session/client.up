@@ -462,7 +462,17 @@ class GroupClient {
         for drainIter in range(16) {
             gotEagain = false
             if rawIoSupported() {
-                nRead = this.channel.rxRaw.recvFromFd(this.channel.fd, 65536)
+                wantRead = 131072
+                if this.channel.rxRaw.readable() >= hdrLen && this.channel.rxRaw.byteAt(0) == aeadFrameMagic() {
+                    rpPeek = this.channel.rxRaw.readPtr()
+                    bPeek = int(rpPeek.readU32(2)) & 4294967295
+                    if bPeek <= aeadMaxFrameBody() {
+                        remNeed = (hdrLen + bPeek + tagLen) - this.channel.rxRaw.readable()
+                        if remNeed > 0 { wantRead = remNeed }
+                        if wantRead < 65536 { wantRead = 65536 }
+                    }
+                }
+                nRead = this.channel.rxRaw.recvFromFd(this.channel.fd, wantRead)
                 if nRead == 0 || nRead == -1 {
                     closed = true
                 } else if nRead == -2 {

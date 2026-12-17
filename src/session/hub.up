@@ -1073,10 +1073,10 @@ class GroupHub {
                     if bPeek <= aeadMaxFrameBody() {
                         remNeed = (hdrLen + bPeek + tagLen) - p.rxRaw.readable()
                         if remNeed > 0 { wantRead = remNeed }
-                        if wantRead > 65536 { wantRead = 65536 }
+                        if wantRead > 69632 { wantRead = 69632 }
                     }
                 } else if p.rxRaw.cap >= 65536 && p.rxRaw.readable() == 0 {
-                    wantRead = 65536
+                    wantRead = p.rxRaw.cap
                 }
                 nRead = p.rxRaw.recvFromFd(fd, wantRead)
                 if nRead == 0 || nRead == -1 {
