@@ -6,11 +6,11 @@ import asyncio
 import time
 import crypto
 import aeadFrameMagic, aeadHeaderBytes, aeadTagBytes, aeadMaxFrameBody from core.aead_bin
-import sha256RawHex from core.sha256_raw
+import sha256RawHexAccel, sha256WarmAccel from core.sha256_raw
 import WireEnvelope, protoMakeMsg, protoMakeMsgOnChannel, protoMakeClip, protoMakePresence, protoMakeFileResume, protoFormatPresenceSnapshot, protoOpenEnvelope, protoDecodeFastEnvelope, protoDecodeBinEnvelope, protoSanitizeChannel from core.protocol
 import rawIoSupported from transport.raw_io
 import PeerChannel, peerDialCode from transport.tcp_peer
-import FileTransferState, filePrepareEnvelopes, filePrepareEnvelopesFrom, fileBeginReceive, fileAcceptChunk, fileAcceptChunkRaw, fileApplyCommitRaw, fileSanitizeName, fileDefaultBinChunkBytes, fileMissingChunks, fileFormatMissingCsv, fileSavePartialState, fileLoadPartialState from transfer.files
+import FileTransferState, filePrepareEnvelopes, filePrepareEnvelopesFrom, fileBeginReceive, fileAcceptChunk, fileAcceptChunkRaw, fileApplyCommitRawAccel, fileSanitizeName, fileDefaultBinChunkBytes, fileMissingChunks, fileFormatMissingCsv, fileSavePartialState, fileLoadPartialState from transfer.files
 import clipWrite from platform.clipboard
 import storeReceivedDir, storeAppendInbox, storeSaveSession, SessionRecord from session.store
 
@@ -78,6 +78,7 @@ class GroupClient {
         if !ch.fastPlain {
             net.setNoDelay(ch.fd, true)
             _ = net.set_quickack(ch.fd)
+            sha256WarmAccel()
         }
         net.setNonBlocking(ch.fd, true)
         lp = asyncio.loopNew(16)
@@ -243,12 +244,12 @@ class GroupClient {
                 ln = byteSize - st
                 if ln > cb { ln = cb }
                 if ln < 0 { ln = 0 }
-                if !this.channel.sendBinFileChunk(this.channel.peerId, target, chClean, tid, idx, totalChunks, rawPtr.offset(st), ln) {
+                if !this.channel.sendE2eeFileChunk(this.channel.peerId, target, chClean, tid, idx, totalChunks, rawPtr.offset(st), ln) {
                     return 0
                 }
             }
 
-            digest = sha256RawHex(rawPtr, byteSize)
+            digest = sha256RawHexAccel(rawPtr, byteSize)
             commit = WireEnvelope()
             commit.kind = "file_commit"
             commit.fromPeer = this.channel.peerId
@@ -299,7 +300,7 @@ class GroupClient {
                 ln = byteSize - st
                 if ln > cb { ln = cb }
                 if ln < 0 { ln = 0 }
-                if !this.channel.sendBinFileChunk(this.channel.peerId, target, "", transferId, idx, totalChunks, rawPtr.offset(st), ln) {
+                if !this.channel.sendE2eeFileChunk(this.channel.peerId, target, "", transferId, idx, totalChunks, rawPtr.offset(st), ln) {
                     return sent
                 }
                 sent += 1
@@ -359,7 +360,7 @@ class GroupClient {
         } else if env.kind == "file_commit" {
             if this.transfers.has(env.msgId) {
                 fs = this.transfers[env.msgId]
-                done = fileApplyCommitRaw(fs, env.body, this.ensureReceivedDir())
+                done = fileApplyCommitRawAccel(fs, env.body, this.ensureReceivedDir(), true)
                 if done {
                     doneEnv = WireEnvelope()
                     doneEnv.kind = "file"
@@ -403,31 +404,35 @@ class GroupClient {
         }
     }
 
-    ## Processes a raw binary v2 `file_chunk` (kindCode == 4) directly into the contiguous `Bytes` reassembly buffer.
-    ## @param ptPtr Decrypted binary chunk payload pointer.
-    ## @param ptLen Decrypted payload byte length.
-    func applyBinFileChunk(ptPtr: Ptr, ptLen: int) -> nil {
-        if ptLen < 12 { return }
-        fl = int(ptPtr.readU8(0)) & 255
-        tl = int(ptPtr.readU8(1)) & 255
-        cl = int(ptPtr.readU8(2)) & 255
-        il = int(ptPtr.readU8(3)) & 255
-        chunkIdx = int(ptPtr.readU32(4)) & 4294967295
-        off = 12
-        if off + fl + tl + cl + il > ptLen { return }
+    ## Decrypts and applies a true E2EE (`kindCode == 12`) file chunk directly into the contiguous `Bytes` reassembly buffer.
+    ## @param bodyPtr Pointer to link-authenticated E2EE body (`meta + e2eeCiphertext + 16B e2eeTag`).
+    ## @param bodyLen Total E2EE body byte length.
+    ## @returns True if the inner end-to-end Poly1305 tag verified cleanly.
+    func applyE2eeFileChunk(bodyPtr: Ptr, bodyLen: int) -> bool {
+        tagLen = aeadTagBytes()
+        if bodyLen < 12 + tagLen { return false }
+        fl = int(bodyPtr.readU8(0)) & 255
+        tl = int(bodyPtr.readU8(1)) & 255
+        cl = int(bodyPtr.readU8(2)) & 255
+        il = int(bodyPtr.readU8(3)) & 255
+        chunkIdx = int(bodyPtr.readU32(4)) & 4294967295
+        metaLen = 12 + fl + tl + cl + il
+        if metaLen + tagLen > bodyLen { return false }
         fromPeer = ""
-        if fl > 0 { fromPeer = ptPtr.offset(off).readStrN(fl) }
-        off += fl
+        if fl > 0 { fromPeer = bodyPtr.offset(12).readStrN(fl) }
         toPeer = "all"
-        if tl > 0 { toPeer = ptPtr.offset(off).readStrN(tl) }
-        off += tl
-        off += cl
+        if tl > 0 { toPeer = bodyPtr.offset(12 + fl).readStrN(tl) }
         tid = ""
-        if il > 0 { tid = ptPtr.offset(off).readStrN(il) }
-        off += il
-        if !this.transfers.has(tid) { return }
+        if il > 0 { tid = bodyPtr.offset(12 + fl + tl + cl).readStrN(il) }
+        ctLen = bodyLen - metaLen - tagLen
+        ctPtr = bodyPtr.offset(metaLen)
+        e2eeTagPtr = bodyPtr.offset(metaLen + ctLen)
+        if !this.channel.sess.openE2eeChunk(tid, chunkIdx, bodyPtr, metaLen, ctPtr, ctLen, e2eeTagPtr, ctPtr) {
+            return false
+        }
+        if !this.transfers.has(tid) { return true }
         fs = this.transfers[tid]
-        done = fileAcceptChunkRaw(fs, chunkIdx, ptPtr.offset(off), ptLen - off, this.ensureReceivedDir(), true)
+        done = fileAcceptChunkRaw(fs, chunkIdx, ctPtr, ctLen, this.ensureReceivedDir(), true)
         if done {
             doneEnv = WireEnvelope()
             doneEnv.kind = "file"
@@ -442,6 +447,7 @@ class GroupClient {
             this.inbox.push(doneEnv)
             this.pendingInbox.push(doneEnv)
         }
+        return true
     }
 
     ## Drains available v2 binary AEAD and v1 text frames from the socket without busy-waiting.
@@ -486,6 +492,23 @@ class GroupClient {
                     }
                     totalLen = hdrLen + bodyLen + tagLen
                     if this.channel.rxRaw.readable() < totalLen { break }
+                    kc = flags >> 1
+                    if kc == 12 {
+                        if !this.channel.sess.openLinkAuthFrame(rp, bodyLen) {
+                            this.disconnect()
+                            return count
+                        }
+                        this.channel.rxFrames += 1
+                        this.channel.rxBytes += totalLen
+                        count += 1
+                        ok12 = this.applyE2eeFileChunk(rp.offset(hdrLen), bodyLen)
+                        this.channel.rxRaw.consume(totalLen)
+                        if !ok12 {
+                            this.disconnect()
+                            return count
+                        }
+                        continue
+                    }
                     ptPtr = rp.offset(hdrLen)
                     if !this.channel.sess.openBinFrame(rp, bodyLen, ptPtr) {
                         this.disconnect()
@@ -494,19 +517,13 @@ class GroupClient {
                     this.channel.rxFrames += 1
                     this.channel.rxBytes += totalLen
                     count += 1
-                    kc = flags >> 1
-                    if kc == 4 {
-                        this.applyBinFileChunk(ptPtr, bodyLen)
-                        this.channel.rxRaw.consume(totalLen)
-                    } else {
-                        env = protoDecodeBinEnvelope(kc, ptPtr, bodyLen)
-                        this.channel.rxRaw.consume(totalLen)
-                        if env.kind == "" {
-                            this.disconnect()
-                            return count
-                        }
-                        this.applyEnvelope(env)
+                    env = protoDecodeBinEnvelope(kc, ptPtr, bodyLen)
+                    this.channel.rxRaw.consume(totalLen)
+                    if env.kind == "" {
+                        this.disconnect()
+                        return count
                     }
+                    this.applyEnvelope(env)
                 } else {
                     if this.channel.rxRaw.indexOfNewline() < 0 {
                         if this.channel.rxRaw.readable() > 1048576 {

@@ -6,7 +6,7 @@ import json
 import bytes
 import crypto
 import aeadHexVal from core.aead_bin
-import sha256RawHex from core.sha256_raw
+import sha256RawHex, sha256RawHexAccel from core.sha256_raw
 import WireEnvelope from core.protocol
 
 ## Default streaming binary chunk size for protocol v2 (64 KiB).
@@ -226,8 +226,9 @@ func fileBeginReceive(env: WireEnvelope) -> FileTransferState {
 ## Finalizes a binary-mode FileTransferState once all chunks and its expected SHA-256 digest are present, verifying integrity in constant time and writing directly to `destDir`.
 ## @param state Binary-mode FileTransferState with all chunks received.
 ## @param destDir Destination directory for the verified output file.
+## @param allowAccel True on client connections to allow hardware SHA-NI; false on host to keep host RSS minimal.
 ## @returns True if SHA-256 verification and disk write succeeded.
-func fileFinalizeRaw(state: FileTransferState, destDir: str) -> bool {
+func fileFinalizeRawAccel(state: FileTransferState, destDir: str, allowAccel: bool) -> bool {
     if state.complete || state.err != "" { return state.complete }
     if !state.binaryMode || state.chunksReceived < state.chunkTotal { return false }
     if state.awaitCommit && state.expectedSha256 == "" { return false }
@@ -245,7 +246,12 @@ func fileFinalizeRaw(state: FileTransferState, destDir: str) -> bool {
         return false
     }
 
-    actualDigest = sha256RawHex(state.rawBuf.ptr(), state.expectedSize)
+    actualDigest = ""
+    if allowAccel {
+        actualDigest = sha256RawHexAccel(state.rawBuf.ptr(), state.expectedSize)
+    } else {
+        actualDigest = sha256RawHex(state.rawBuf.ptr(), state.expectedSize)
+    }
     if state.expectedSha256 != "" && !crypto.constEq(actualDigest, state.expectedSha256) {
         state.err = "file sha256 verification failed"
         return false
@@ -269,17 +275,35 @@ func fileFinalizeRaw(state: FileTransferState, destDir: str) -> bool {
     return true
 }
 
+## Finalizes a binary-mode FileTransferState using pure-up SHA-256.
+## @param state Binary-mode FileTransferState with all chunks received.
+## @param destDir Destination directory for the verified output file.
+## @returns True if SHA-256 verification and disk write succeeded.
+func fileFinalizeRaw(state: FileTransferState, destDir: str) -> bool {
+    return fileFinalizeRawAccel(state, destDir, false)
+}
+
 ## Supplies the trailing SHA-256 commit digest for a streaming `shaMode == 2` binary transfer and finalizes the file if all chunks have arrived.
 ## @param state Active binary-mode FileTransferState.
 ## @param sha256Hex 64-character lowercase hex SHA-256 digest from `file_commit`.
 ## @param destDir Destination directory for the verified output file.
 ## @returns True once verified and written to disk.
 func fileApplyCommitRaw(state: FileTransferState, sha256Hex: str, destDir: str) -> bool {
+    return fileApplyCommitRawAccel(state, sha256Hex, destDir, false)
+}
+
+## Supplies the trailing SHA-256 commit digest with optional client hardware SHA-NI acceleration.
+## @param state Active binary-mode FileTransferState.
+## @param sha256Hex 64-character lowercase hex SHA-256 digest from `file_commit`.
+## @param destDir Destination directory for the verified output file.
+## @param allowAccel True on clients to use hardware SHA-NI when available; false on host.
+## @returns True once verified and written to disk.
+func fileApplyCommitRawAccel(state: FileTransferState, sha256Hex: str, destDir: str, allowAccel: bool) -> bool {
     if state.complete || state.err != "" { return state.complete }
     state.expectedSha256 = sha256Hex
     state.awaitCommit = false
     if state.chunksReceived < state.chunkTotal { return false }
-    return fileFinalizeRaw(state, destDir)
+    return fileFinalizeRawAccel(state, destDir, allowAccel)
 }
 
 ## Records an incoming raw binary v2 chunk directly into `state.rawBuf` with zero hex conversion, verifies raw SHA-256 on completion, and writes directly to `destDir`.
@@ -288,10 +312,9 @@ func fileApplyCommitRaw(state: FileTransferState, sha256Hex: str, destDir: str) 
 ## @param dataPtr Pointer to raw binary chunk bytes.
 ## @param dataLen Number of raw binary bytes in this chunk.
 ## @param destDir Destination directory for the verified output file.
-## @param allowAccel Reserved flag for API compatibility.
+## @param allowAccel True on clients to allow hardware SHA-NI; false on host.
 ## @returns True once all chunks have arrived, SHA-256 verified, and the file was written cleanly.
 func fileAcceptChunkRaw(state: FileTransferState, chunkIdx: int, dataPtr: Ptr, dataLen: int, destDir: str, allowAccel: bool) -> bool {
-    _ = allowAccel
     if state.complete || state.err != "" { return state.complete }
     if !state.binaryMode {
         state.err = "transfer state not in binary mode"
@@ -316,7 +339,7 @@ func fileAcceptChunkRaw(state: FileTransferState, chunkIdx: int, dataPtr: Ptr, d
     if state.chunksReceived < state.chunkTotal || state.awaitCommit {
         return false
     }
-    return fileFinalizeRaw(state, destDir)
+    return fileFinalizeRawAccel(state, destDir, allowAccel)
 }
 
 ## Records an incoming v1 hex `file_chunk` into `state` and writes verified bytes to `destDir` once all chunks arrive.

@@ -29,6 +29,7 @@ Stateful directional E2EE session cipher with monotonic anti-replay sequence cou
 | `hasRawKeys` | `hasRawKeys: bool` |
 | `sendKeyRaw` | `sendKeyRaw: CMem` |
 | `recvKeyRaw` | `recvKeyRaw: CMem` |
+| `roomDataKey` | `roomDataKey: CMem` |
 | `scratch` | `scratch: CMem` |
 
 #### `init`
@@ -46,6 +47,93 @@ Passing an empty `roomKey` creates a zero-cost idle placeholder without hashing 
 | `clientNonce` | 32-char client handshake nonce. |
 | `serverNonce` | 32-char server handshake nonce. |
 | `isServer` | True on the host side, false on the joining client side. |
+
+#### `tidNonceSalt`
+
+```up
+func tidNonceSalt(tid: str) -> int
+```
+
+Computes a deterministic 32-bit FNV-1a nonce salt from a transfer identifier string.
+
+| Parameter | Description |
+| --- | --- |
+| `tid` | Transfer identifier. |
+
+**Returns:** 32-bit unsigned integer hash.
+
+#### `sealE2eeChunk`
+
+```up
+func sealE2eeChunk(tid: str, chunkIdx: int, aadPtr: Ptr, aadLen: int, pt: Ptr, ptLen: int, ctOut: Ptr, tagOut: Ptr) -> bool
+```
+
+Encrypts a raw file chunk end-to-end with `roomDataKey` (RFC 8439 ChaCha20-Poly1305) bound to `(tid, chunkIdx)` and header AAD.
+
+| Parameter | Description |
+| --- | --- |
+| `tid` | Transfer identifier. |
+| `chunkIdx` | Zero-based chunk index. |
+| `aadPtr` | Pointer to authenticated routing header bytes. |
+| `aadLen` | Byte length of routing header AAD. |
+| `pt` | Plaintext file chunk bytes pointer. |
+| `ptLen` | Plaintext chunk byte count. |
+| `ctOut` | Ciphertext output pointer (may alias `pt`). |
+| `tagOut` | 16-byte end-to-end Poly1305 tag output pointer. |
+
+**Returns:** True if sealed cleanly.
+
+#### `openE2eeChunk`
+
+```up
+func openE2eeChunk(tid: str, chunkIdx: int, aadPtr: Ptr, aadLen: int, ct: Ptr, ctLen: int, tagIn: Ptr, ptOut: Ptr) -> bool
+```
+
+Verifies the 16-byte end-to-end Poly1305 tag and decrypts a raw file chunk with `roomDataKey` (RFC 8439 ChaCha20-Poly1305).
+
+| Parameter | Description |
+| --- | --- |
+| `tid` | Transfer identifier. |
+| `chunkIdx` | Zero-based chunk index. |
+| `aadPtr` | Pointer to authenticated routing header bytes. |
+| `aadLen` | Byte length of routing header AAD. |
+| `ct` | Ciphertext chunk bytes pointer. |
+| `ctLen` | Ciphertext chunk byte count. |
+| `tagIn` | Received 16-byte end-to-end Poly1305 tag pointer. |
+| `ptOut` | Plaintext output pointer (may alias `ct`). |
+
+**Returns:** True if authentic and decrypted cleanly.
+
+#### `sealLinkAuthFrame`
+
+```up
+func sealLinkAuthFrame(kindCode: int, bodyLen: int, outFrame: Ptr) -> int
+```
+
+Authenticates an already-E2EE-encrypted payload (`outFrame + 14`) with a per-link monotonic Poly1305 transport tag (zero redundant ChaCha20 re-encryption on host relay).
+
+| Parameter | Description |
+| --- | --- |
+| `kindCode` | Frame kind code (e.g. `12` for `e2ee_file_chunk`). |
+| `bodyLen` | Byte length of the already-encrypted body located at `outFrame + 14`. |
+| `outFrame` | Output frame buffer pointer (14B header + `bodyLen` body + 16B link Poly1305 tag). |
+
+**Returns:** Total wire frame byte length (`bodyLen + 30`), or 0 if uninitialized.
+
+#### `openLinkAuthFrame`
+
+```up
+func openLinkAuthFrame(frame: Ptr, bodyLen: int) -> bool
+```
+
+Verifies the per-link monotonic Poly1305 transport tag and anti-replay sequence of a received `kindCode == 12` frame in constant time without touching the E2EE ciphertext.
+
+| Parameter | Description |
+| --- | --- |
+| `frame` | Pointer to the start of the v2 wire frame. |
+| `bodyLen` | Payload byte length read from header bytes 2..5. |
+
+**Returns:** True if and only if encrypted, non-replayed, and Poly1305-authentic on this hop.
 
 #### `sealBinFrame`
 

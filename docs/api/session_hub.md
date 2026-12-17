@@ -81,7 +81,7 @@ Multi-peer encrypted group host driven by a single non-blocking `asyncio` event 
 | `transfers` | `transfers: Map<str,FileTransferState>` |
 | `hostInbox` | `hostInbox: List<WireEnvelope>` |
 | `receivedDir` | `receivedDir: str` |
-| `webRouter` | `webRouter: Router` |
+| `webRouters` | `webRouters: List<Router>` |
 | `webState` | `webState: WebBridgeState` |
 | `workBuf` | `workBuf: RawTxBuf` |
 | `txBuf` | `txBuf: RawTxBuf` |
@@ -128,10 +128,12 @@ Lazily resolves and caches the received files directory on first file transfer o
 #### `ensureWebRouter`
 
 ```up
-func ensureWebRouter()
+func ensureWebRouter() -> Router
 ```
 
-Lazily builds the uplift HTTP router only when the first browser request arrives.
+Lazily builds and returns the uplift HTTP router only when the first browser request arrives.
+
+**Returns:** Configured uplift Router instance.
 
 #### `configure`
 
@@ -414,19 +416,19 @@ Routes an incoming authenticated envelope from `senderName` to target peer(s) an
 | `senderName` | Verified peer handle of the sender. |
 | `env` | Decrypted WireEnvelope. |
 
-#### `routeBinFileChunk`
+#### `routeE2eeFileChunk`
 
 ```up
-func routeBinFileChunk(senderName: str, ptPtr: Ptr, ptLen: int)
+func routeE2eeFileChunk(p: HubPeer, framePtr: Ptr, bodyLen: int)
 ```
 
-Processes a raw binary v2 `file_chunk` payload (kindCode == 4) for host delivery and/or broadcast relay without hex bloat.
+Processes a true E2EE (`kindCode == 12`) file chunk for host delivery and/or hybrid IPC/TCP broadcast without touching plaintext for TCP v2 relays.
 
 | Parameter | Description |
 | --- | --- |
-| `senderName` | Verified sender handle. |
-| `ptPtr` | Decrypted v2 `file_chunk` payload pointer. |
-| `ptLen` | Decrypted payload byte length. |
+| `p` | Sender HubPeer. |
+| `framePtr` | Start of verified wire frame (`0x02` magic header). |
+| `bodyLen` | Byte length of the E2EE body (`meta + e2eeCiphertext + 16B e2eeTag`). |
 
 #### `dropPeerFd`
 

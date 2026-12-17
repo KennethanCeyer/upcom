@@ -1,7 +1,12 @@
 ##! Pure-up register-unrolled FIPS 180-4 SHA-256 over raw binary byte buffers (zero external dependencies, zero dynamic library overhead).
 
 import c
+import os
 import aeadBytesToHex from core.aead_bin
+
+## Lazy OpenSSL `SHA256` binding used optionally on client file verification for hardware SHA-NI (never loaded on host relay or MCP startup).
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", sym = "SHA256")
+func sha256CLibCrypto(data: Ptr, n: int64, out32: Ptr) -> Ptr
 
 ## Pure-up register-unrolled FIPS 180-4 SHA-256 over arbitrary raw binary bytes at `data` (zero memory loads/stores in all 64 rounds).
 ## @param data Raw input byte pointer.
@@ -190,7 +195,7 @@ func sha256RawPure(data: Ptr, dataLen: int, out32: Ptr) -> nil {
     out32.writeU8(28, (h7>>24)&255); out32.writeU8(29, (h7>>16)&255); out32.writeU8(30, (h7>>8)&255); out32.writeU8(31, h7&255)
 }
 
-## Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes at `data`.
+## Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes at `data` using pure-up SHA-256 (zero dynamic library overhead).
 ## @param data Raw binary input pointer.
 ## @param dataLen Number of input bytes.
 ## @returns 64-character lowercase hex SHA-256 digest.
@@ -198,5 +203,30 @@ func sha256RawHex(data: Ptr, dataLen: int) -> str {
     out = c.alloc(32)
     op = out.ptr()
     sha256RawPure(data, dataLen, op)
+    return aeadBytesToHex(op, 32)
+}
+
+## Pre-resolves the optional system `libcrypto` SHA-256 provider on client connections so hardware SHA-NI is ready before the first file transfer.
+func sha256WarmAccel() -> nil {
+    if os.platform().toLower().contains("win") { return }
+    if c.has_sym("libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", "SHA256") {
+        b = c.alloc(4)
+        out = c.alloc(32)
+        _ = sha256CLibCrypto(b.ptr(), 0, out.ptr())
+    }
+}
+
+## Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes using hardware-accelerated `libcrypto` SHA-256 when available on clients, falling back transparently to pure-up SHA-256.
+## @param data Raw binary input pointer.
+## @param dataLen Number of input bytes.
+## @returns 64-character lowercase hex SHA-256 digest.
+func sha256RawHexAccel(data: Ptr, dataLen: int) -> str {
+    out = c.alloc(32)
+    op = out.ptr()
+    if dataLen >= 16384 && !os.platform().toLower().contains("win") && c.has_sym("libcrypto.so.3|libcrypto.so.1.1|libcrypto.dylib", "SHA256") {
+        _ = sha256CLibCrypto(data, dataLen, op)
+    } else {
+        sha256RawPure(data, dataLen, op)
+    }
     return aeadBytesToHex(op, 32)
 }

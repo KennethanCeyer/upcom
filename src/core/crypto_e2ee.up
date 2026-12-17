@@ -2,7 +2,7 @@
 
 import c
 import crypto
-import aeadHexToBytes32, aeadSealRaw, aeadOpenRaw, aeadFrameMagic, aeadHeaderBytes, aeadTagBytes from core.aead_bin
+import aeadHexToBytes32, aeadChacha20Block, aeadPoly1305Tag, aeadConstEqPtr, aeadSealRaw, aeadOpenRaw, aeadFrameMagic, aeadHeaderBytes, aeadTagBytes from core.aead_bin
 
 ## Derives the master pre-shared room key from the 80-bit code secret and optional passphrase.
 ## @param secretHex 20-char hex room secret from the join code.
@@ -69,6 +69,7 @@ class E2eeSession {
     hasRawKeys: bool
     sendKeyRaw: CMem
     recvKeyRaw: CMem
+    roomDataKey: CMem
     scratch: CMem
 
     ## Initializes directional session keys derived from `roomKey`, `clientNonce`, and `serverNonce`.
@@ -90,11 +91,13 @@ class E2eeSession {
             this.recvDirWord = 0
             this.sendKeyRaw = c.alloc(1)
             this.recvKeyRaw = c.alloc(1)
+            this.roomDataKey = c.alloc(1)
             this.scratch = c.alloc(1)
             return
         }
         c2s = crypto.sha256("upcom-v1-c2s|" + roomKey + "|" + clientNonce + "|" + serverNonce)
         s2c = crypto.sha256("upcom-v1-s2c|" + roomKey + "|" + clientNonce + "|" + serverNonce)
+        e2e = crypto.sha256("upcom-v2-e2ee-data|" + roomKey)
         if isServer {
             this.sendKey = s2c
             this.recvKey = c2s
@@ -112,10 +115,103 @@ class E2eeSession {
         }
         this.sendKeyRaw = c.alloc(32)
         this.recvKeyRaw = c.alloc(32)
+        this.roomDataKey = c.alloc(32)
         this.scratch = c.alloc(192)
         okS = aeadHexToBytes32(this.sendKey, this.sendKeyRaw.ptr())
         okR = aeadHexToBytes32(this.recvKey, this.recvKeyRaw.ptr())
-        this.hasRawKeys = okS && okR
+        okE = aeadHexToBytes32(e2e, this.roomDataKey.ptr())
+        this.hasRawKeys = okS && okR && okE
+    }
+
+    ## Computes a deterministic 32-bit FNV-1a nonce salt from a transfer identifier string.
+    ## @param tid Transfer identifier.
+    ## @returns 32-bit unsigned integer hash.
+    func tidNonceSalt(tid: str) -> int {
+        h = 2166136261
+        for i in range(len(tid)) {
+            h = ((h ^ (tid.byteAt(i) & 255)) * 16777619) & 4294967295
+        }
+        return h
+    }
+
+    ## Encrypts a raw file chunk end-to-end with `roomDataKey` (RFC 8439 ChaCha20-Poly1305) bound to `(tid, chunkIdx)` and header AAD.
+    ## @param tid Transfer identifier.
+    ## @param chunkIdx Zero-based chunk index.
+    ## @param aadPtr Pointer to authenticated routing header bytes.
+    ## @param aadLen Byte length of routing header AAD.
+    ## @param pt Plaintext file chunk bytes pointer.
+    ## @param ptLen Plaintext chunk byte count.
+    ## @param ctOut Ciphertext output pointer (may alias `pt`).
+    ## @param tagOut 16-byte end-to-end Poly1305 tag output pointer.
+    ## @returns True if sealed cleanly.
+    func sealE2eeChunk(tid: str, chunkIdx: int, aadPtr: Ptr, aadLen: int, pt: Ptr, ptLen: int, ctOut: Ptr, tagOut: Ptr) -> bool {
+        if !this.hasRawKeys || ptLen < 0 { return false }
+        salt = this.tidNonceSalt(tid)
+        nonceSeq = (salt << 32) | (chunkIdx & 4294967295)
+        aeadSealRaw(this.roomDataKey.ptr(), 1160919365, nonceSeq, aadPtr, aadLen, pt, ptLen, ctOut, tagOut, this.scratch.ptr())
+        return true
+    }
+
+    ## Verifies the 16-byte end-to-end Poly1305 tag and decrypts a raw file chunk with `roomDataKey` (RFC 8439 ChaCha20-Poly1305).
+    ## @param tid Transfer identifier.
+    ## @param chunkIdx Zero-based chunk index.
+    ## @param aadPtr Pointer to authenticated routing header bytes.
+    ## @param aadLen Byte length of routing header AAD.
+    ## @param ct Ciphertext chunk bytes pointer.
+    ## @param ctLen Ciphertext chunk byte count.
+    ## @param tagIn Received 16-byte end-to-end Poly1305 tag pointer.
+    ## @param ptOut Plaintext output pointer (may alias `ct`).
+    ## @returns True if authentic and decrypted cleanly.
+    func openE2eeChunk(tid: str, chunkIdx: int, aadPtr: Ptr, aadLen: int, ct: Ptr, ctLen: int, tagIn: Ptr, ptOut: Ptr) -> bool {
+        if !this.hasRawKeys || ctLen < 0 { return false }
+        salt = this.tidNonceSalt(tid)
+        nonceSeq = (salt << 32) | (chunkIdx & 4294967295)
+        return aeadOpenRaw(this.roomDataKey.ptr(), 1160919365, nonceSeq, aadPtr, aadLen, ct, ctLen, tagIn, ptOut, this.scratch.ptr())
+    }
+
+    ## Authenticates an already-E2EE-encrypted payload (`outFrame + 14`) with a per-link monotonic Poly1305 transport tag (zero redundant ChaCha20 re-encryption on host relay).
+    ## @param kindCode Frame kind code (e.g. `12` for `e2ee_file_chunk`).
+    ## @param bodyLen Byte length of the already-encrypted body located at `outFrame + 14`.
+    ## @param outFrame Output frame buffer pointer (14B header + `bodyLen` body + 16B link Poly1305 tag).
+    ## @returns Total wire frame byte length (`bodyLen + 30`), or 0 if uninitialized.
+    func sealLinkAuthFrame(kindCode: int, bodyLen: int, outFrame: Ptr) -> int {
+        if !this.hasRawKeys || bodyLen < 0 { return 0 }
+        this.sendSeq += 1
+        seq = this.sendSeq
+        outFrame.writeU8(0, aeadFrameMagic())
+        outFrame.writeU8(1, ((kindCode & 127) << 1) | 1)
+        outFrame.writeU32(2, bodyLen & 4294967295)
+        outFrame.writeI64(6, seq)
+        hdrLen = aeadHeaderBytes()
+        sc = this.scratch.ptr()
+        sc.writeU32(0, this.sendDirWord & 4294967295)
+        sc.writeI64(4, seq)
+        aeadChacha20Block(this.sendKeyRaw.ptr(), sc, 0, sc.offset(16))
+        aeadPoly1305Tag(sc.offset(16), outFrame, hdrLen, outFrame.offset(hdrLen), bodyLen, outFrame.offset(hdrLen + bodyLen), sc.offset(144))
+        return hdrLen + bodyLen + aeadTagBytes()
+    }
+
+    ## Verifies the per-link monotonic Poly1305 transport tag and anti-replay sequence of a received `kindCode == 12` frame in constant time without touching the E2EE ciphertext.
+    ## @param frame Pointer to the start of the v2 wire frame.
+    ## @param bodyLen Payload byte length read from header bytes 2..5.
+    ## @returns True if and only if encrypted, non-replayed, and Poly1305-authentic on this hop.
+    func openLinkAuthFrame(frame: Ptr, bodyLen: int) -> bool {
+        if !this.hasRawKeys || bodyLen < 0 { return false }
+        flags = int(frame.readU8(1)) & 255
+        if (flags & 1) == 0 { return false }
+        seq = int(frame.readI64(6))
+        if seq <= this.recvSeq { return false }
+        hdrLen = aeadHeaderBytes()
+        sc = this.scratch.ptr()
+        sc.writeU32(0, this.recvDirWord & 4294967295)
+        sc.writeI64(4, seq)
+        aeadChacha20Block(this.recvKeyRaw.ptr(), sc, 0, sc.offset(16))
+        aeadPoly1305Tag(sc.offset(16), frame, hdrLen, frame.offset(hdrLen), bodyLen, sc.offset(160), sc.offset(144))
+        if !aeadConstEqPtr(sc.offset(160), frame.offset(hdrLen + bodyLen), 16) {
+            return false
+        }
+        this.recvSeq = seq
+        return true
     }
 
     ## Encrypts and authenticates a raw binary payload into a complete v2 binary AEAD frame (`14B header + ciphertext + 16B Poly1305 tag`) at `outFrame` with zero heap allocations.

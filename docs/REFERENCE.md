@@ -1687,6 +1687,7 @@ Stateful directional E2EE session cipher with monotonic anti-replay sequence cou
 | `hasRawKeys` | `hasRawKeys: bool` |
 | `sendKeyRaw` | `sendKeyRaw: CMem` |
 | `recvKeyRaw` | `recvKeyRaw: CMem` |
+| `roomDataKey` | `roomDataKey: CMem` |
 | `scratch` | `scratch: CMem` |
 
 #### `init`
@@ -1704,6 +1705,93 @@ Passing an empty `roomKey` creates a zero-cost idle placeholder without hashing 
 | `clientNonce` | 32-char client handshake nonce. |
 | `serverNonce` | 32-char server handshake nonce. |
 | `isServer` | True on the host side, false on the joining client side. |
+
+#### `tidNonceSalt`
+
+```up
+func tidNonceSalt(tid: str) -> int
+```
+
+Computes a deterministic 32-bit FNV-1a nonce salt from a transfer identifier string.
+
+| Parameter | Description |
+| --- | --- |
+| `tid` | Transfer identifier. |
+
+**Returns:** 32-bit unsigned integer hash.
+
+#### `sealE2eeChunk`
+
+```up
+func sealE2eeChunk(tid: str, chunkIdx: int, aadPtr: Ptr, aadLen: int, pt: Ptr, ptLen: int, ctOut: Ptr, tagOut: Ptr) -> bool
+```
+
+Encrypts a raw file chunk end-to-end with `roomDataKey` (RFC 8439 ChaCha20-Poly1305) bound to `(tid, chunkIdx)` and header AAD.
+
+| Parameter | Description |
+| --- | --- |
+| `tid` | Transfer identifier. |
+| `chunkIdx` | Zero-based chunk index. |
+| `aadPtr` | Pointer to authenticated routing header bytes. |
+| `aadLen` | Byte length of routing header AAD. |
+| `pt` | Plaintext file chunk bytes pointer. |
+| `ptLen` | Plaintext chunk byte count. |
+| `ctOut` | Ciphertext output pointer (may alias `pt`). |
+| `tagOut` | 16-byte end-to-end Poly1305 tag output pointer. |
+
+**Returns:** True if sealed cleanly.
+
+#### `openE2eeChunk`
+
+```up
+func openE2eeChunk(tid: str, chunkIdx: int, aadPtr: Ptr, aadLen: int, ct: Ptr, ctLen: int, tagIn: Ptr, ptOut: Ptr) -> bool
+```
+
+Verifies the 16-byte end-to-end Poly1305 tag and decrypts a raw file chunk with `roomDataKey` (RFC 8439 ChaCha20-Poly1305).
+
+| Parameter | Description |
+| --- | --- |
+| `tid` | Transfer identifier. |
+| `chunkIdx` | Zero-based chunk index. |
+| `aadPtr` | Pointer to authenticated routing header bytes. |
+| `aadLen` | Byte length of routing header AAD. |
+| `ct` | Ciphertext chunk bytes pointer. |
+| `ctLen` | Ciphertext chunk byte count. |
+| `tagIn` | Received 16-byte end-to-end Poly1305 tag pointer. |
+| `ptOut` | Plaintext output pointer (may alias `ct`). |
+
+**Returns:** True if authentic and decrypted cleanly.
+
+#### `sealLinkAuthFrame`
+
+```up
+func sealLinkAuthFrame(kindCode: int, bodyLen: int, outFrame: Ptr) -> int
+```
+
+Authenticates an already-E2EE-encrypted payload (`outFrame + 14`) with a per-link monotonic Poly1305 transport tag (zero redundant ChaCha20 re-encryption on host relay).
+
+| Parameter | Description |
+| --- | --- |
+| `kindCode` | Frame kind code (e.g. `12` for `e2ee_file_chunk`). |
+| `bodyLen` | Byte length of the already-encrypted body located at `outFrame + 14`. |
+| `outFrame` | Output frame buffer pointer (14B header + `bodyLen` body + 16B link Poly1305 tag). |
+
+**Returns:** Total wire frame byte length (`bodyLen + 30`), or 0 if uninitialized.
+
+#### `openLinkAuthFrame`
+
+```up
+func openLinkAuthFrame(frame: Ptr, bodyLen: int) -> bool
+```
+
+Verifies the per-link monotonic Poly1305 transport tag and anti-replay sequence of a received `kindCode == 12` frame in constant time without touching the E2EE ciphertext.
+
+| Parameter | Description |
+| --- | --- |
+| `frame` | Pointer to the start of the v2 wire frame. |
+| `bodyLen` | Payload byte length read from header bytes 2..5. |
+
+**Returns:** True if and only if encrypted, non-replayed, and Poly1305-authentic on this hop.
 
 #### `sealBinFrame`
 
@@ -2492,6 +2580,14 @@ Pure-up register-unrolled FIPS 180-4 SHA-256 over raw binary byte buffers (zero 
 
 ## Functions
 
+### `sha256CLibCrypto`
+
+```up
+func sha256CLibCrypto(data: Ptr, n: int64, out32: Ptr) -> Ptr
+```
+
+Lazy OpenSSL `SHA256` binding used optionally on client file verification for hardware SHA-NI (never loaded on host relay or MCP startup).
+
 ### `sha256RawPure`
 
 ```up
@@ -2512,7 +2608,30 @@ Pure-up register-unrolled FIPS 180-4 SHA-256 over arbitrary raw binary bytes at 
 func sha256RawHex(data: Ptr, dataLen: int) -> str
 ```
 
-Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes at `data`.
+Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes at `data` using pure-up SHA-256 (zero dynamic library overhead).
+
+| Parameter | Description |
+| --- | --- |
+| `data` | Raw binary input pointer. |
+| `dataLen` | Number of input bytes. |
+
+**Returns:** 64-character lowercase hex SHA-256 digest.
+
+### `sha256WarmAccel`
+
+```up
+func sha256WarmAccel()
+```
+
+Pre-resolves the optional system `libcrypto` SHA-256 provider on client connections so hardware SHA-NI is ready before the first file transfer.
+
+### `sha256RawHexAccel`
+
+```up
+func sha256RawHexAccel(data: Ptr, dataLen: int) -> str
+```
+
+Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes using hardware-accelerated `libcrypto` SHA-256 when available on clients, falling back transparently to pure-up SHA-256.
 
 | Parameter | Description |
 | --- | --- |
@@ -4022,18 +4141,20 @@ Processes a received decoded `WireEnvelope` and updates peers, presence, transfe
 | --- | --- |
 | `env` | Decoded WireEnvelope. |
 
-#### `applyBinFileChunk`
+#### `applyE2eeFileChunk`
 
 ```up
-func applyBinFileChunk(ptPtr: Ptr, ptLen: int)
+func applyE2eeFileChunk(bodyPtr: Ptr, bodyLen: int) -> bool
 ```
 
-Processes a raw binary v2 `file_chunk` (kindCode == 4) directly into the contiguous `Bytes` reassembly buffer.
+Decrypts and applies a true E2EE (`kindCode == 12`) file chunk directly into the contiguous `Bytes` reassembly buffer.
 
 | Parameter | Description |
 | --- | --- |
-| `ptPtr` | Decrypted binary chunk payload pointer. |
-| `ptLen` | Decrypted payload byte length. |
+| `bodyPtr` | Pointer to link-authenticated E2EE body (`meta + e2eeCiphertext + 16B e2eeTag`). |
+| `bodyLen` | Total E2EE body byte length. |
+
+**Returns:** True if the inner end-to-end Poly1305 tag verified cleanly.
 
 #### `drainReadable`
 
@@ -4152,7 +4273,7 @@ Multi-peer encrypted group host driven by a single non-blocking `asyncio` event 
 | `transfers` | `transfers: Map<str,FileTransferState>` |
 | `hostInbox` | `hostInbox: List<WireEnvelope>` |
 | `receivedDir` | `receivedDir: str` |
-| `webRouter` | `webRouter: Router` |
+| `webRouters` | `webRouters: List<Router>` |
 | `webState` | `webState: WebBridgeState` |
 | `workBuf` | `workBuf: RawTxBuf` |
 | `txBuf` | `txBuf: RawTxBuf` |
@@ -4199,10 +4320,12 @@ Lazily resolves and caches the received files directory on first file transfer o
 #### `ensureWebRouter`
 
 ```up
-func ensureWebRouter()
+func ensureWebRouter() -> Router
 ```
 
-Lazily builds the uplift HTTP router only when the first browser request arrives.
+Lazily builds and returns the uplift HTTP router only when the first browser request arrives.
+
+**Returns:** Configured uplift Router instance.
 
 #### `configure`
 
@@ -4485,19 +4608,19 @@ Routes an incoming authenticated envelope from `senderName` to target peer(s) an
 | `senderName` | Verified peer handle of the sender. |
 | `env` | Decrypted WireEnvelope. |
 
-#### `routeBinFileChunk`
+#### `routeE2eeFileChunk`
 
 ```up
-func routeBinFileChunk(senderName: str, ptPtr: Ptr, ptLen: int)
+func routeE2eeFileChunk(p: HubPeer, framePtr: Ptr, bodyLen: int)
 ```
 
-Processes a raw binary v2 `file_chunk` payload (kindCode == 4) for host delivery and/or broadcast relay without hex bloat.
+Processes a true E2EE (`kindCode == 12`) file chunk for host delivery and/or hybrid IPC/TCP broadcast without touching plaintext for TCP v2 relays.
 
 | Parameter | Description |
 | --- | --- |
-| `senderName` | Verified sender handle. |
-| `ptPtr` | Decrypted v2 `file_chunk` payload pointer. |
-| `ptLen` | Decrypted payload byte length. |
+| `p` | Sender HubPeer. |
+| `framePtr` | Start of verified wire frame (`0x02` magic header). |
+| `bodyLen` | Byte length of the E2EE body (`meta + e2eeCiphertext + 16B e2eeTag`). |
 
 #### `dropPeerFd`
 
@@ -4927,13 +5050,29 @@ Starts a new FileTransferState from a received `file_meta` envelope (automatical
 
 **Returns:** Initialized FileTransferState.
 
+### `fileFinalizeRawAccel`
+
+```up
+func fileFinalizeRawAccel(state: FileTransferState, destDir: str, allowAccel: bool) -> bool
+```
+
+Finalizes a binary-mode FileTransferState once all chunks and its expected SHA-256 digest are present, verifying integrity in constant time and writing directly to `destDir`.
+
+| Parameter | Description |
+| --- | --- |
+| `state` | Binary-mode FileTransferState with all chunks received. |
+| `destDir` | Destination directory for the verified output file. |
+| `allowAccel` | True on client connections to allow hardware SHA-NI; false on host to keep host RSS minimal. |
+
+**Returns:** True if SHA-256 verification and disk write succeeded.
+
 ### `fileFinalizeRaw`
 
 ```up
 func fileFinalizeRaw(state: FileTransferState, destDir: str) -> bool
 ```
 
-Finalizes a binary-mode FileTransferState once all chunks and its expected SHA-256 digest are present, verifying integrity in constant time and writing directly to `destDir`.
+Finalizes a binary-mode FileTransferState using pure-up SHA-256.
 
 | Parameter | Description |
 | --- | --- |
@@ -4958,6 +5097,23 @@ Supplies the trailing SHA-256 commit digest for a streaming `shaMode == 2` binar
 
 **Returns:** True once verified and written to disk.
 
+### `fileApplyCommitRawAccel`
+
+```up
+func fileApplyCommitRawAccel(state: FileTransferState, sha256Hex: str, destDir: str, allowAccel: bool) -> bool
+```
+
+Supplies the trailing SHA-256 commit digest with optional client hardware SHA-NI acceleration.
+
+| Parameter | Description |
+| --- | --- |
+| `state` | Active binary-mode FileTransferState. |
+| `sha256Hex` | 64-character lowercase hex SHA-256 digest from `file_commit`. |
+| `destDir` | Destination directory for the verified output file. |
+| `allowAccel` | True on clients to use hardware SHA-NI when available; false on host. |
+
+**Returns:** True once verified and written to disk.
+
 ### `fileAcceptChunkRaw`
 
 ```up
@@ -4973,7 +5129,7 @@ Records an incoming raw binary v2 chunk directly into `state.rawBuf` with zero h
 | `dataPtr` | Pointer to raw binary chunk bytes. |
 | `dataLen` | Number of raw binary bytes in this chunk. |
 | `destDir` | Destination directory for the verified output file. |
-| `allowAccel` | Reserved flag for API compatibility. |
+| `allowAccel` | True on clients to allow hardware SHA-NI; false on host. |
 
 **Returns:** True once all chunks have arrived, SHA-256 verified, and the file was written cleanly.
 
@@ -5995,13 +6151,14 @@ Zero-allocation fast path sending a UTF-8 chat/agent message in a v2 ChaCha20-Po
 
 **Returns:** True if transmitted cleanly.
 
-#### `sendBinFileChunk`
+#### `sendE2eeFileChunk`
 
 ```up
-func sendBinFileChunk(fromPeer: str, toPeer: str, channel: str, transferId: str, chunkIdx: int, chunkTotal: int, rawData: Ptr, rawLen: int) -> bool
+func sendE2eeFileChunk(fromPeer: str, toPeer: str, channel: str, transferId: str, chunkIdx: int, chunkTotal: int, rawData: Ptr, rawLen: int) -> bool
 ```
 
-Sends a raw binary file chunk directly in a v2 ChaCha20-Poly1305 AEAD frame with zero hex encoding and zero intermediate string copies.
+Sends a true end-to-end encrypted (`kindCode == 12`) raw binary file chunk: encrypted once with `roomDataKey` (RFC 8439 ChaCha20-Poly1305) and link-authenticated with `c2s` Poly1305 + monotonic `seq`.
+Host relays verify and re-tag the link Poly1305 MAC without touching file plaintext.
 
 | Parameter | Description |
 | --- | --- |

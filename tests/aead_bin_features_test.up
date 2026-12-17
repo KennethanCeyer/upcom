@@ -10,7 +10,7 @@ import bytes
 import atomic
 import crypto
 import aeadFrameMagic, aeadHeaderBytes, aeadTagBytes, aeadMaxFrameBody, aeadHexVal, aeadHexToBytes32, aeadBytesToHex, aeadConstEqPtr, aeadChacha20Block, aeadChacha20Xor, aeadPoly1305Tag, aeadSealRaw, aeadOpenRaw from core.aead_bin
-import sha256RawPure, sha256RawHex from core.sha256_raw
+import sha256RawPure, sha256RawHex, sha256WarmAccel, sha256RawHexAccel from core.sha256_raw
 import E2eeSession from core.crypto_e2ee
 import WireEnvelope, protoSanitizeChannel, protoMakeMsgOnChannel, protoMakeFileResume, protoMakeClip, protoMakePeers, protoMakePresence, protoBinKindCode, protoBinKindName, protoBinPayloadSize, protoEncodeBinEnvelope, protoDecodeBinEnvelope, protoEncodeBinFileChunk, protoBinPeekTarget, protoBinPeekFrom from core.protocol
 import rawPlatformKind, rawIoSupported, rawIsWouldBlock, rawIsIntr, rawWriteAll, rawRecvOnce, RawByteBuf, RawTxBuf from transport.raw_io
@@ -112,16 +112,50 @@ test "rfc8439 chacha20-poly1305 aead vectors, in-place seal/open, tamper rejecti
     frameM.writeU8(1, 2)
     assertFalse(srvS.openBinFrame(frameM.ptr(), 12, outM.ptr()))
 
-    # Pure-up FIPS 180-4 SHA-256 vectors (empty, "abc", 56-byte two-block pad, binary with NULs)
+    # True E2EE chunk seal/open + per-link Poly1305 sealLinkAuthFrame/openLinkAuthFrame
+    assertFalse(idleSess.sealE2eeChunk("tx-0", 0, aad.ptr(), 8, msgM.ptr(), 12, outM.ptr(), tag.ptr()))
+    assertFalse(idleSess.openE2eeChunk("tx-0", 0, aad.ptr(), 8, outM.ptr(), 12, tag.ptr(), outM.ptr()))
+    assertEq(idleSess.sealLinkAuthFrame(12, 12, frameM.ptr()), 0)
+    assertFalse(idleSess.openLinkAuthFrame(frameM.ptr(), 12))
+
+    e2ePt = c.alloc(64)
+    _ = e2ePt.ptr().writeStr(0, "true-e2ee-chunk-bytes")
+    e2eCt = c.alloc(64)
+    e2eTag = c.alloc(16)
+    e2eDec = c.alloc(64)
+    assertTrue(cliS.sealE2eeChunk("tx-e2e-1", 0, aad.ptr(), 14, e2ePt.ptr(), 21, e2eCt.ptr(), e2eTag.ptr()))
+    assertTrue(srvS.openE2eeChunk("tx-e2e-1", 0, aad.ptr(), 14, e2eCt.ptr(), 21, e2eTag.ptr(), e2eDec.ptr()))
+    assertEq(e2eDec.ptr().readStrN(21), "true-e2ee-chunk-bytes")
+    # Tampered E2EE tag rejected
+    e2eTag.writeU8(0, (int(e2eTag.readU8(0)) ^ 255) & 255)
+    assertFalse(srvS.openE2eeChunk("tx-e2e-1", 0, aad.ptr(), 14, e2eCt.ptr(), 21, e2eTag.ptr(), e2eDec.ptr()))
+
+    linkFrame = c.alloc(128)
+    linkFrame.ptr().offset(14).copyFrom(e2eCt.ptr(), 21)
+    lLen = cliS.sealLinkAuthFrame(12, 21, linkFrame.ptr())
+    assertEq(lLen, 14 + 21 + 16)
+    assertTrue(srvS.openLinkAuthFrame(linkFrame.ptr(), 21))
+    # Replay rejected on link-auth frame
+    assertFalse(srvS.openLinkAuthFrame(linkFrame.ptr(), 21))
+    # Unencrypted flag rejected on link-auth frame
+    linkFrame.writeU8(1, 24)
+    assertFalse(srvS.openLinkAuthFrame(linkFrame.ptr(), 21))
+
+    # Pure-up FIPS 180-4 SHA-256 vectors + sha256WarmAccel / sha256RawHexAccel parity
+    sha256WarmAccel()
     emptyB = c.alloc(4)
     assertEq(sha256RawHex(emptyB.ptr(), 0), crypto.sha256(""))
     abcB = c.alloc(4)
     _ = abcB.ptr().writeStr(0, "abc")
     assertEq(sha256RawHex(abcB.ptr(), 3), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    assertEq(sha256RawHexAccel(abcB.ptr(), 3), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
     pad56 = c.alloc(64)
     s56 = "a".repeat(56)
     _ = pad56.ptr().writeStr(0, s56)
     assertEq(sha256RawHex(pad56.ptr(), 56), crypto.sha256(s56))
+    big32 = bytes.alloc(32768)
+    for bi in range(32768) { big32.ptr().writeU8(bi, (bi * 19 + 5) & 255) }
+    assertEq(sha256RawHexAccel(big32.ptr(), 32768), sha256RawHex(big32.ptr(), 32768))
     binNul = bytes.alloc(128)
     binNul.ptr().writeU8(0, 0)
     binNul.ptr().writeU8(63, 255)
@@ -415,22 +449,22 @@ test "live tcp v2 binary aead p2p relay, multiplexed channels, streaming 140KiB 
     }
     assertTrue(gotAll)
 
-    # Also test shaMode == 1 eager-digest binary file directly to host (covers routeBinFileChunk completion path on hub!)
-    hMeta = WireEnvelope()
-    hMeta.kind = "file_meta"
-    hMeta.fromPeer = "peer-a"
-    hMeta.toPeer = "bin-host"
-    hMeta.channel = "ops"
-    hMeta.msgId = "tx-host-eager"
-    hMeta.fileName = "host_eager.bin"
-    hMeta.fileSize = 256
-    hMeta.fileSha256 = sha256RawHex(sBytes.ptr(), 256)
-    hMeta.chunkTotal = 1
-    hMeta.chunkBytes = 256
-    hMeta.shaMode = 1
-    assertTrue(c1.channel.sendEnvelope(hMeta))
-    assertTrue(c1.channel.sendBinFileChunk("peer-a", "bin-host", "ops", "tx-host-eager", 0, 1, sBytes.ptr(), 256))
-    time.sleepMs(40)
+    # Also test shaMode == 1 eager-digest true E2EE file directly to host!
+    hMeta2 = WireEnvelope()
+    hMeta2.kind = "file_meta"
+    hMeta2.fromPeer = "peer-a"
+    hMeta2.toPeer = "bin-host"
+    hMeta2.channel = "ops"
+    hMeta2.msgId = "tx-host-e2ee"
+    hMeta2.fileName = "host_e2ee.bin"
+    hMeta2.fileSize = 256
+    hMeta2.fileSha256 = sha256RawHex(sBytes.ptr(), 256)
+    hMeta2.chunkTotal = 1
+    hMeta2.chunkBytes = 256
+    hMeta2.shaMode = 1
+    assertTrue(c1.channel.sendEnvelope(hMeta2))
+    assertTrue(c1.channel.sendE2eeFileChunk("peer-a", "bin-host", "ops", "tx-host-e2ee", 0, 1, sBytes.ptr(), 256))
+    time.sleepMs(50)
 
     # Exercise PeerChannel.recvEnvelope() decoding a v1 text E| frame while useBinV2 == true AND while useBinV2 == false
     c1V1 = GroupClient()
@@ -516,8 +550,27 @@ test "live tcp v2 binary aead p2p relay, multiplexed channels, streaming 140KiB 
 
     c1.channel.useBinV2 = false
     assertTrue(c1.sendMessageOnChannel("peer-b", "legacy", "v1-compat-msg"))
+    assertTrue(c1.sendFileOnChannel("all", "legacy", smallPath) >= 2)
     assertEq(c1.resumeFile("peer-b", resPath, "tx-v1-res", [0], 256), 1)
     c1.channel.useBinV2 = true
+    gotV1File = false
+    for t in range(80) {
+        c2.waitReactive(20)
+        for ii in range(len(c2.inbox)) {
+            if c2.inbox[ii].kind == "file" && c2.inbox[ii].channel == "legacy" { gotV1File = true }
+        }
+        if gotV1File { break }
+    }
+    assertTrue(gotV1File)
+    # Exercise applyE2eeFileChunk short-body and bad-tag rejection paths directly
+    badBody = c.alloc(64)
+    badBody.zero()
+    assertFalse(c2.applyE2eeFileChunk(badBody.ptr(), 8))
+    badBody.writeU8(0, 1)
+    badBody.writeU8(1, 1)
+    badBody.writeU8(2, 0)
+    badBody.writeU8(3, 2)
+    assertFalse(c2.applyE2eeFileChunk(badBody.ptr(), 40))
 
     # Exercise PeerChannel.recvEnvelope() directly on a v1 E| frame buffered in rxBuf (both useBinV2=true and useBinV2=false)
     simS = E2eeSession("test-rk-v1", "cn1", "sn1", false)
@@ -549,7 +602,56 @@ test "live tcp v2 binary aead p2p relay, multiplexed channels, streaming 140KiB 
     assertEq(cmdDispatch(["file", "peer-b", smallPath, "--code", code, "--channel", "ops"]), 0)
     assertEq(cmdDispatch(["file", "peer-b", resPath, "--code", code, "--resume-id", "tx-cli-res", "--chunks", "0"]), 0)
     assertEq(cmdDispatch(["join", code, "--name", "ch-listener", "--channel", "ops", "--listen", "--serve-ms", "60"]), 0)
+    # Exercise cmdHost 2FA branches (disabled totp.json + enabled totp.json auto/--2fa)
+    totpJsonPath = path.join(tmpBase, "totp.json")
+    file.writeAll(totpJsonPath, "{\"enabled\":false}\n")
     assertEq(cmdDispatch(["host", "--2fa", "--bind", "127.0.0.1", "--serve-ms", "10"]), 1)
+    file.writeAll(totpJsonPath, "{\"enabled\":true,\"secret\":\"JBSWY3DPEHPK3PXP\",\"issuer\":\"upcom\",\"account\":\"a\",\"label\":\"l\"}\n")
+    assertEq(cmdDispatch(["host", "--2fa", "--bind", "127.0.0.1", "--ip", "127.0.0.1", "--serve-ms", "15"]), 0)
+    assertEq(cmdDispatch(["host", "--bind", "127.0.0.1", "--ip", "127.0.0.1", "--serve-ms", "15"]), 0)
+    _ = file.remove(totpJsonPath)
+
+    # Exercise client drainReadable security rejections on tampered kc=12, tampered kc=1, and oversized bodyLen
+    tamper12 = c.alloc(64)
+    tamper12.zero()
+    tamper12.writeU8(0, 2)
+    tamper12.writeU8(1, (12 << 1) | 1)
+    tamper12.writeU32(2, 16)
+    tamper12.writeI64(6, 999999)
+    cTamper = GroupClient()
+    assertTrue(cTamper.connect(code, "tamper-a", "", 2500))
+    cTamper.channel.rxRaw.ensureWritable(46)
+    cTamper.channel.rxRaw.mem.ptr().offset(cTamper.channel.rxRaw.tail).copyFrom(tamper12.ptr(), 46)
+    cTamper.channel.rxRaw.tail += 46
+    _ = cTamper.drainReadable()
+    assertFalse(cTamper.isConnected())
+
+    cTamper2 = GroupClient()
+    assertTrue(cTamper2.connect(code, "tamper-b", "", 2500))
+    tamper12.writeU8(1, (1 << 1) | 1)
+    cTamper2.channel.rxRaw.ensureWritable(46)
+    cTamper2.channel.rxRaw.mem.ptr().offset(cTamper2.channel.rxRaw.tail).copyFrom(tamper12.ptr(), 46)
+    cTamper2.channel.rxRaw.tail += 46
+    _ = cTamper2.drainReadable()
+    assertFalse(cTamper2.isConnected())
+
+    cOver = GroupClient()
+    assertTrue(cOver.connect(code, "tamper-c", "", 2500))
+    tamper12.writeU32(2, 9999999)
+    cOver.channel.rxRaw.ensureWritable(46)
+    cOver.channel.rxRaw.mem.ptr().offset(cOver.channel.rxRaw.tail).copyFrom(tamper12.ptr(), 46)
+    cOver.channel.rxRaw.tail += 46
+    _ = cOver.drainReadable()
+    assertFalse(cOver.isConnected())
+
+    # Send a forged kc=12 frame to the live hub so hub drops the misbehaving peer
+    cBadHost = GroupClient()
+    assertTrue(cBadHost.connect(code, "bad-host-12", "", 2500))
+    tamper12.writeU8(1, (12 << 1) | 1)
+    tamper12.writeU32(2, 16)
+    assertTrue(rawWriteAll(cBadHost.channel.fd, tamper12.ptr(), 46))
+    time.sleepMs(40)
+    cBadHost.disconnect()
 
     # Lazy MCP initialize + upcom_doctor protocolVersion check
     mcpSt = McpSessionState()

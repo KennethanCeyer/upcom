@@ -8,7 +8,7 @@ import time
 import JoinCode, codeDecode, codeIsIpv6, codeFormatHostPort from core.code
 import aeadFrameMagic, aeadHeaderBytes, aeadTagBytes, aeadMaxFrameBody from core.aead_bin
 import E2eeSession, RateLimiter, e2eeDeriveRoomKey, e2eeKnockTag, e2eeVerifyKnock, e2eeWelcomeTag, e2eeVerifyWelcome from core.crypto_e2ee
-import WireEnvelope, protoSanitizePeerName, protoBuildKnockLine, protoBuildWelcomeLine, protoSealEnvelope, protoOpenEnvelope, protoEncodeFastEnvelope, protoDecodeFastEnvelope, protoBinKindCode, protoBinPayloadSize, protoEncodeBinEnvelope, protoDecodeBinEnvelope, protoEncodeBinFileChunk, protoEnvelopeToJson from core.protocol
+import WireEnvelope, protoSanitizePeerName, protoBuildKnockLine, protoBuildWelcomeLine, protoSealEnvelope, protoOpenEnvelope, protoEncodeFastEnvelope, protoDecodeFastEnvelope, protoBinKindCode, protoBinPayloadSize, protoEncodeBinEnvelope, protoDecodeBinEnvelope, protoEnvelopeToJson from core.protocol
 import rawIoSupported, rawWriteAll, rawRecvOnce, RawByteBuf, RawTxBuf from transport.raw_io
 import ipcSocketPath, ipcConnect, ipcTuneBuffers from transport.ipc_peer
 import net6ConnectTimeout, net6PeerHost, net6PeerPort, net6IsBsd, net6SetIntOpt from transport.net6
@@ -168,7 +168,8 @@ class PeerChannel {
         return true
     }
 
-    ## Sends a raw binary file chunk directly in a v2 ChaCha20-Poly1305 AEAD frame with zero hex encoding and zero intermediate string copies.
+    ## Sends a true end-to-end encrypted (`kindCode == 12`) raw binary file chunk: encrypted once with `roomDataKey` (RFC 8439 ChaCha20-Poly1305) and link-authenticated with `c2s` Poly1305 + monotonic `seq`.
+    ## Host relays verify and re-tag the link Poly1305 MAC without touching file plaintext.
     ## @param fromPeer Sender handle.
     ## @param toPeer Target handle or `"all"`.
     ## @param channel Optional multiplexed channel name.
@@ -178,16 +179,34 @@ class PeerChannel {
     ## @param rawData Pointer to raw binary chunk bytes.
     ## @param rawLen Number of raw bytes in this chunk.
     ## @returns True if transmitted cleanly.
-    func sendBinFileChunk(fromPeer: str, toPeer: str, channel: str, transferId: str, chunkIdx: int, chunkTotal: int, rawData: Ptr, rawLen: int) -> bool {
+    func sendE2eeFileChunk(fromPeer: str, toPeer: str, channel: str, transferId: str, chunkIdx: int, chunkTotal: int, rawData: Ptr, rawLen: int) -> bool {
         if !this.ok || this.fd < 0 || !this.useBinV2 || !this.sess.hasRawKeys { return false }
+        fl = len(fromPeer)
+        tl = len(toPeer)
+        cl = len(channel)
+        il = len(transferId)
+        if fl > 255 || tl > 255 || cl > 255 || il > 255 || rawLen < 0 { return false }
         hdrLen = aeadHeaderBytes()
         tagLen = aeadTagBytes()
-        hdrEst = 12 + len(fromPeer) + len(toPeer) + len(channel) + len(transferId) + rawLen
-        outPtr = this.txRaw.ensure(hdrLen + hdrEst + tagLen + 1)
-        ptPtr = outPtr.offset(hdrLen)
-        ptLen = protoEncodeBinFileChunk(fromPeer, toPeer, channel, transferId, chunkIdx, chunkTotal, rawData, rawLen, ptPtr)
-        if ptLen < 0 { return false }
-        frameLen = this.sess.sealBinFrame(4, ptPtr, ptLen, outPtr)
+        metaLen = 12 + fl + tl + cl + il
+        bodyLen = metaLen + rawLen + tagLen
+        outPtr = this.txRaw.ensure(hdrLen + bodyLen + tagLen + 1)
+        bodyPtr = outPtr.offset(hdrLen)
+        bodyPtr.writeU8(0, fl)
+        bodyPtr.writeU8(1, tl)
+        bodyPtr.writeU8(2, cl)
+        bodyPtr.writeU8(3, il)
+        bodyPtr.writeU32(4, chunkIdx & 4294967295)
+        bodyPtr.writeU32(8, chunkTotal & 4294967295)
+        off = 12
+        if fl > 0 { _ = bodyPtr.writeStr(off, fromPeer); off += fl }
+        if tl > 0 { _ = bodyPtr.writeStr(off, toPeer); off += tl }
+        if cl > 0 { _ = bodyPtr.writeStr(off, channel); off += cl }
+        if il > 0 { _ = bodyPtr.writeStr(off, transferId); off += il }
+        if !this.sess.sealE2eeChunk(transferId, chunkIdx, bodyPtr, metaLen, rawData, rawLen, bodyPtr.offset(metaLen), bodyPtr.offset(metaLen + rawLen)) {
+            return false
+        }
+        frameLen = this.sess.sealLinkAuthFrame(12, bodyLen, outPtr)
         if frameLen <= 0 { return false }
         if !rawWriteAll(this.fd, outPtr, frameLen) { return false }
         this.txFrames += 1

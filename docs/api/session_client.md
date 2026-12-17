@@ -247,18 +247,20 @@ Processes a received decoded `WireEnvelope` and updates peers, presence, transfe
 | --- | --- |
 | `env` | Decoded WireEnvelope. |
 
-#### `applyBinFileChunk`
+#### `applyE2eeFileChunk`
 
 ```up
-func applyBinFileChunk(ptPtr: Ptr, ptLen: int)
+func applyE2eeFileChunk(bodyPtr: Ptr, bodyLen: int) -> bool
 ```
 
-Processes a raw binary v2 `file_chunk` (kindCode == 4) directly into the contiguous `Bytes` reassembly buffer.
+Decrypts and applies a true E2EE (`kindCode == 12`) file chunk directly into the contiguous `Bytes` reassembly buffer.
 
 | Parameter | Description |
 | --- | --- |
-| `ptPtr` | Decrypted binary chunk payload pointer. |
-| `ptLen` | Decrypted payload byte length. |
+| `bodyPtr` | Pointer to link-authenticated E2EE body (`meta + e2eeCiphertext + 16B e2eeTag`). |
+| `bodyLen` | Total E2EE body byte length. |
+
+**Returns:** True if the inner end-to-end Poly1305 tag verified cleanly.
 
 #### `drainReadable`
 

@@ -147,13 +147,29 @@ Starts a new FileTransferState from a received `file_meta` envelope (automatical
 
 **Returns:** Initialized FileTransferState.
 
+### `fileFinalizeRawAccel`
+
+```up
+func fileFinalizeRawAccel(state: FileTransferState, destDir: str, allowAccel: bool) -> bool
+```
+
+Finalizes a binary-mode FileTransferState once all chunks and its expected SHA-256 digest are present, verifying integrity in constant time and writing directly to `destDir`.
+
+| Parameter | Description |
+| --- | --- |
+| `state` | Binary-mode FileTransferState with all chunks received. |
+| `destDir` | Destination directory for the verified output file. |
+| `allowAccel` | True on client connections to allow hardware SHA-NI; false on host to keep host RSS minimal. |
+
+**Returns:** True if SHA-256 verification and disk write succeeded.
+
 ### `fileFinalizeRaw`
 
 ```up
 func fileFinalizeRaw(state: FileTransferState, destDir: str) -> bool
 ```
 
-Finalizes a binary-mode FileTransferState once all chunks and its expected SHA-256 digest are present, verifying integrity in constant time and writing directly to `destDir`.
+Finalizes a binary-mode FileTransferState using pure-up SHA-256.
 
 | Parameter | Description |
 | --- | --- |
@@ -178,6 +194,23 @@ Supplies the trailing SHA-256 commit digest for a streaming `shaMode == 2` binar
 
 **Returns:** True once verified and written to disk.
 
+### `fileApplyCommitRawAccel`
+
+```up
+func fileApplyCommitRawAccel(state: FileTransferState, sha256Hex: str, destDir: str, allowAccel: bool) -> bool
+```
+
+Supplies the trailing SHA-256 commit digest with optional client hardware SHA-NI acceleration.
+
+| Parameter | Description |
+| --- | --- |
+| `state` | Active binary-mode FileTransferState. |
+| `sha256Hex` | 64-character lowercase hex SHA-256 digest from `file_commit`. |
+| `destDir` | Destination directory for the verified output file. |
+| `allowAccel` | True on clients to use hardware SHA-NI when available; false on host. |
+
+**Returns:** True once verified and written to disk.
+
 ### `fileAcceptChunkRaw`
 
 ```up
@@ -193,7 +226,7 @@ Records an incoming raw binary v2 chunk directly into `state.rawBuf` with zero h
 | `dataPtr` | Pointer to raw binary chunk bytes. |
 | `dataLen` | Number of raw binary bytes in this chunk. |
 | `destDir` | Destination directory for the verified output file. |
-| `allowAccel` | Reserved flag for API compatibility. |
+| `allowAccel` | True on clients to allow hardware SHA-NI; false on host. |
 
 **Returns:** True once all chunks have arrived, SHA-256 verified, and the file was written cleanly.
 

@@ -96,13 +96,14 @@ Zero-allocation fast path sending a UTF-8 chat/agent message in a v2 ChaCha20-Po
 
 **Returns:** True if transmitted cleanly.
 
-#### `sendBinFileChunk`
+#### `sendE2eeFileChunk`
 
 ```up
-func sendBinFileChunk(fromPeer: str, toPeer: str, channel: str, transferId: str, chunkIdx: int, chunkTotal: int, rawData: Ptr, rawLen: int) -> bool
+func sendE2eeFileChunk(fromPeer: str, toPeer: str, channel: str, transferId: str, chunkIdx: int, chunkTotal: int, rawData: Ptr, rawLen: int) -> bool
 ```
 
-Sends a raw binary file chunk directly in a v2 ChaCha20-Poly1305 AEAD frame with zero hex encoding and zero intermediate string copies.
+Sends a true end-to-end encrypted (`kindCode == 12`) raw binary file chunk: encrypted once with `roomDataKey` (RFC 8439 ChaCha20-Poly1305) and link-authenticated with `c2s` Poly1305 + monotonic `seq`.
+Host relays verify and re-tag the link Poly1305 MAC without touching file plaintext.
 
 | Parameter | Description |
 | --- | --- |

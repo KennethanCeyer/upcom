@@ -11,7 +11,7 @@ import path
 import codeEncode, codeIsIpv6 from core.code
 import aeadFrameMagic, aeadHeaderBytes, aeadTagBytes, aeadMaxFrameBody, aeadBytesToHex from core.aead_bin
 import E2eeSession, RateLimiter, e2eeDeriveRoomKey from core.crypto_e2ee
-import WireEnvelope, protoSanitizePeerName, protoSanitizeChannel, protoOpenEnvelope, protoSealEnvelope, protoEncodeFastEnvelope, protoDecodeFastEnvelope, protoMakePeers, protoMakeMsg, protoMakeClip, protoMakePresence, protoFormatPresenceSnapshot, protoEnvelopeFromJson, protoEnvelopeToJson, protoBinKindCode, protoBinPayloadSize, protoEncodeBinEnvelope, protoDecodeBinEnvelope, protoEncodeBinFileChunk, protoBinPeekTarget, protoBinPeekFrom from core.protocol
+import WireEnvelope, protoSanitizePeerName, protoSanitizeChannel, protoOpenEnvelope, protoSealEnvelope, protoEncodeFastEnvelope, protoDecodeFastEnvelope, protoMakePeers, protoMakeMsg, protoMakeClip, protoMakePresence, protoFormatPresenceSnapshot, protoEnvelopeFromJson, protoEnvelopeToJson, protoBinKindCode, protoBinPayloadSize, protoEncodeBinEnvelope, protoDecodeBinEnvelope, protoBinPeekTarget, protoBinPeekFrom from core.protocol
 import rawIoSupported, rawWriteAll, RawByteBuf, RawTxBuf from transport.raw_io
 import PeerChannel, peerAcceptAuth, peerAcceptIpcAuth from transport.tcp_peer
 import ipcSupported, ipcSocketPath, ipcListen, ipcUnlink from transport.ipc_peer
@@ -87,7 +87,7 @@ class GroupHub {
     transfers: Map<str, FileTransferState>
     hostInbox: List<WireEnvelope>
     receivedDir: str
-    webRouter: Router
+    webRouters: List<Router>
     webState: WebBridgeState
     workBuf: RawTxBuf
     txBuf: RawTxBuf
@@ -139,7 +139,7 @@ class GroupHub {
         this.transfers = Map<str, FileTransferState>()
         this.hostInbox = List<WireEnvelope>()
         this.receivedDir = ""
-        this.webRouter = Router()
+        this.webRouters = List<Router>()
         this.webState = WebBridgeState(this.roomKey, passphrase, this.hostName, "")
         this.workBuf = RawTxBuf(512)
         this.txBuf = RawTxBuf(512)
@@ -166,13 +166,15 @@ class GroupHub {
         return this.receivedDir
     }
 
-    ## Lazily builds the uplift HTTP router only when the first browser request arrives.
-    func ensureWebRouter() -> nil {
+    ## Lazily builds and returns the uplift HTTP router only when the first browser request arrives.
+    ## @returns Configured uplift Router instance.
+    func ensureWebRouter() -> Router {
         if !this.webRouterReady {
-            this.webRouter = webBuildRouter()
+            this.webRouters.push(webBuildRouter())
             this.webRouterReady = true
             _ = this.ensureReceivedDir()
         }
+        return this.webRouters[0]
     }
 
     ## Reconfigures this GroupHub in place before calling `start()`, preserving handle ownership.
@@ -352,7 +354,7 @@ class GroupHub {
             this.joinCode = codeEncode(adv, this.port, this.secretHex, this.webEnabled, false, this.passphrase != "")
         }
 
-        lp = asyncio.loopNew(128)
+        lp = asyncio.loopNew(32)
         if lp == 0 {
             this.stop()
             return false
@@ -807,75 +809,89 @@ class GroupHub {
         this.pruneDeadFds(dead)
     }
 
-    ## Processes a raw binary v2 `file_chunk` payload (kindCode == 4) for host delivery and/or broadcast relay without hex bloat.
-    ## @param senderName Verified sender handle.
-    ## @param ptPtr Decrypted v2 `file_chunk` payload pointer.
-    ## @param ptLen Decrypted payload byte length.
-    func routeBinFileChunk(senderName: str, ptPtr: Ptr, ptLen: int) -> nil {
+    ## Processes a true E2EE (`kindCode == 12`) file chunk for host delivery and/or hybrid IPC/TCP broadcast without touching plaintext for TCP v2 relays.
+    ## @param p Sender HubPeer.
+    ## @param framePtr Start of verified wire frame (`0x02` magic header).
+    ## @param bodyLen Byte length of the E2EE body (`meta + e2eeCiphertext + 16B e2eeTag`).
+    func routeE2eeFileChunk(p: HubPeer, framePtr: Ptr, bodyLen: int) -> nil {
+        senderName = p.name
         if this.paused && senderName != this.hostName { return }
         if this.bannedPeers.has(protoSanitizePeerName(senderName)) { return }
-        if ptLen < 12 { return }
-        fl = int(ptPtr.readU8(0)) & 255
-        tl = int(ptPtr.readU8(1)) & 255
-        cl = int(ptPtr.readU8(2)) & 255
-        il = int(ptPtr.readU8(3)) & 255
-        chunkIdx = int(ptPtr.readU32(4)) & 4294967295
-        chunkTotal = int(ptPtr.readU32(8)) & 4294967295
-        off = 12
-        if off + fl + tl + cl + il > ptLen { return }
-        off += fl
+        hdrLen = aeadHeaderBytes()
+        tagLen = aeadTagBytes()
+        bodyPtr = framePtr.offset(hdrLen)
+        if bodyLen < 12 + tagLen { return }
+        fl = int(bodyPtr.readU8(0)) & 255
+        tl = int(bodyPtr.readU8(1)) & 255
+        cl = int(bodyPtr.readU8(2)) & 255
+        il = int(bodyPtr.readU8(3)) & 255
+        chunkIdx = int(bodyPtr.readU32(4)) & 4294967295
+        chunkTotal = int(bodyPtr.readU32(8)) & 4294967295
+        metaLen = 12 + fl + tl + cl + il
+        if metaLen + tagLen > bodyLen { return }
         toPeer = "all"
-        if tl > 0 { toPeer = ptPtr.offset(off).readStrN(tl) }
-        off += tl
+        if tl > 0 { toPeer = bodyPtr.offset(12 + fl).readStrN(tl) }
         chanName = ""
-        if cl > 0 { chanName = ptPtr.offset(off).readStrN(cl) }
-        off += cl
+        if cl > 0 { chanName = bodyPtr.offset(12 + fl + tl).readStrN(cl) }
         tid = ""
-        if il > 0 { tid = ptPtr.offset(off).readStrN(il) }
-        off += il
-        rawPtr = ptPtr.offset(off)
-        rawLen = ptLen - off
+        if il > 0 { tid = bodyPtr.offset(12 + fl + tl + cl).readStrN(il) }
+        ctLen = bodyLen - metaLen - tagLen
 
-        forHost = toPeer == "all" || toPeer == this.hostName
-        if forHost && this.transfers.has(tid) {
-            st = this.transfers[tid]
-            done = fileAcceptChunkRaw(st, chunkIdx, rawPtr, rawLen, this.ensureReceivedDir(), false)
-            if done {
-                doneEnv = WireEnvelope()
-                doneEnv.kind = "file"
-                doneEnv.fromPeer = senderName
-                doneEnv.toPeer = toPeer
-                doneEnv.channel = st.channel
-                doneEnv.fileName = st.fileName
-                doneEnv.fileSize = st.expectedSize
-                doneEnv.fileSha256 = st.expectedSha256
-                doneEnv.body = st.savedPath
-                doneEnv.timestampMs = time.nowMs()
-                this.hostInbox.push(doneEnv)
-                storeAppendInbox(doneEnv)
-                if this.webEnabled && len(this.webState.webPeers) > 0 {
-                    this.webState.recordMessage(doneEnv)
-                }
-            }
-        }
-
-        hdrTag = aeadHeaderBytes() + aeadTagBytes()
+        # First relay unchanged E2EE ciphertext to all matching TCP v2 peers (Poly1305 re-tag only!)
         dead = List<int>()
+        needPlain = (toPeer == "all" || toPeer == this.hostName)
         for i in range(len(this.peers)) {
             dst = this.peers[i]
             if dst.name == senderName { continue }
             if toPeer == "all" || toPeer == dst.name {
                 if !dst.fastPlain && dst.useBinV2 && dst.sess.hasRawKeys {
-                    outPtr = this.txBuf.ensure(ptLen + hdrTag + 1)
-                    frameLen = dst.sess.sealBinFrame(4, ptPtr, ptLen, outPtr)
-                    if frameLen > 0 && rawWriteAll(dst.fd, outPtr, frameLen) {
+                    flen = dst.sess.sealLinkAuthFrame(12, bodyLen, framePtr)
+                    if flen > 0 && rawWriteAll(dst.fd, framePtr, flen) {
                         this.txFrames += 1
-                        this.txBytes += frameLen
+                        this.txBytes += flen
                     } else {
                         dead.push(dst.fd)
                     }
                 } else {
-                    # Convert raw binary chunk to v1 hex envelope for legacy/IPC peers
+                    needPlain = true
+                }
+            }
+        }
+
+        # Decrypt E2EE chunk ONLY if addressed to the host or bridging to a legacy/IPC peer
+        if needPlain {
+            ctPtr = bodyPtr.offset(metaLen)
+            e2eeTagPtr = bodyPtr.offset(metaLen + ctLen)
+            if !p.sess.openE2eeChunk(tid, chunkIdx, bodyPtr, metaLen, ctPtr, ctLen, e2eeTagPtr, ctPtr) {
+                this.pruneDeadFds(dead)
+                return
+            }
+            forHost = toPeer == "all" || toPeer == this.hostName
+            if forHost && this.transfers.has(tid) {
+                st = this.transfers[tid]
+                done = fileAcceptChunkRaw(st, chunkIdx, ctPtr, ctLen, this.ensureReceivedDir(), false)
+                if done {
+                    doneEnv = WireEnvelope()
+                    doneEnv.kind = "file"
+                    doneEnv.fromPeer = senderName
+                    doneEnv.toPeer = toPeer
+                    doneEnv.channel = st.channel
+                    doneEnv.fileName = st.fileName
+                    doneEnv.fileSize = st.expectedSize
+                    doneEnv.fileSha256 = st.expectedSha256
+                    doneEnv.body = st.savedPath
+                    doneEnv.timestampMs = time.nowMs()
+                    this.hostInbox.push(doneEnv)
+                    storeAppendInbox(doneEnv)
+                    if this.webEnabled && len(this.webState.webPeers) > 0 {
+                        this.webState.recordMessage(doneEnv)
+                    }
+                }
+            }
+            for i in range(len(this.peers)) {
+                dst = this.peers[i]
+                if dst.name == senderName { continue }
+                if (toPeer == "all" || toPeer == dst.name) && (dst.fastPlain || !dst.useBinV2 || !dst.sess.hasRawKeys) {
                     env = WireEnvelope()
                     env.kind = "file_chunk"
                     env.fromPeer = senderName
@@ -884,7 +900,7 @@ class GroupHub {
                     env.msgId = tid
                     env.chunkIdx = chunkIdx
                     env.chunkTotal = chunkTotal
-                    env.dataHex = aeadBytesToHex(rawPtr, rawLen)
+                    env.dataHex = aeadBytesToHex(ctPtr, ctLen)
                     if !this.sendEnvelopeToPeer(dst, env) {
                         dead.push(dst.fd)
                     }
@@ -1000,7 +1016,7 @@ class GroupHub {
     func handleWebAccept() -> nil {
         wfd = net.acceptNb(this.webListenFd)
         if wfd < 0 { return }
-        this.ensureWebRouter()
+        wRouter = this.ensureWebRouter()
         net.setNonBlocking(wfd, false)
         net.setTimeout(wfd, 1500, 1500)
         raw = net.readFd(wfd, 65536)
@@ -1008,7 +1024,7 @@ class GroupHub {
             hEnd = raw.indexOf("\r\n\r\n")
             if hEnd > 0 {
                 while len(raw) < 4194304 {
-                    parsed = webServeRawRequest(wfd, raw, this.webRouter, this.webState)
+                    parsed = webServeRawRequest(wfd, raw, wRouter, this.webState)
                     if parsed { break }
                     more = net.readFd(wfd, 65536)
                     if more == "" { break }
@@ -1090,6 +1106,49 @@ class GroupHub {
                     }
                     totalLen = hdrLen + bodyLen + tagLen
                     if p.rxRaw.readable() < totalLen { break }
+                    kc = flags >> 1
+
+                    # True E2EE file chunk (kindCode == 12): verify c2s Poly1305 tag & seq, re-tag s2c in-place without decrypting file plaintext!
+                    if kc == 12 {
+                        if !p.sess.openLinkAuthFrame(rp, bodyLen) {
+                            this.dropPeerFd(fd)
+                            return
+                        }
+                        this.rxFrames += 1
+                        this.rxBytes += totalLen
+                        ptPtr12 = rp.offset(hdrLen)
+                        if !this.paused && !this.bannedPeers.has(protoSanitizePeerName(p.name)) {
+                            toPeer12 = protoBinPeekTarget(4, ptPtr12, bodyLen)
+                            fromPeer12 = protoBinPeekFrom(4, ptPtr12, bodyLen)
+                            if fromPeer12 == p.name && toPeer12 != "" && toPeer12 != "all" && toPeer12 != this.hostName {
+                                relayed12 = false
+                                dead12 = List<int>()
+                                for di in range(len(this.peers)) {
+                                    dst = this.peers[di]
+                                    if dst.name == toPeer12 && dst.name != p.name && !dst.fastPlain && dst.useBinV2 && dst.sess.hasRawKeys {
+                                        flen12 = dst.sess.sealLinkAuthFrame(12, bodyLen, rp)
+                                        if flen12 > 0 && rawWriteAll(dst.fd, rp, flen12) {
+                                            this.txFrames += 1
+                                            this.txBytes += flen12
+                                        } else {
+                                            dead12.push(dst.fd)
+                                        }
+                                        relayed12 = true
+                                        break
+                                    }
+                                }
+                                if len(dead12) > 0 { this.pruneDeadFds(dead12) }
+                                if relayed12 {
+                                    p.rxRaw.consume(totalLen)
+                                    continue
+                                }
+                            }
+                        }
+                        this.routeE2eeFileChunk(p, rp, bodyLen)
+                        p.rxRaw.consume(totalLen)
+                        continue
+                    }
+
                     # In-place zero-copy AEAD verification + decryption directly inside p.rxRaw
                     ptPtr = rp.offset(hdrLen)
                     if !p.sess.openBinFrame(rp, bodyLen, ptPtr) {
@@ -1098,7 +1157,6 @@ class GroupHub {
                     }
                     this.rxFrames += 1
                     this.rxBytes += totalLen
-                    kc = flags >> 1
 
                     # Fast in-place zero-allocation direct peer-to-peer relay (c2s verified -> s2c re-sealed in-place!)
                     if (kc == 1 || kc == 2 || kc == 3 || kc == 4 || kc == 5 || kc == 11) && !this.paused && !this.bannedPeers.has(protoSanitizePeerName(p.name)) && !(this.webEnabled && len(this.webState.webPeers) > 0) {
@@ -1129,11 +1187,6 @@ class GroupHub {
                         }
                     }
 
-                    if kc == 4 {
-                        this.routeBinFileChunk(p.name, ptPtr, bodyLen)
-                        p.rxRaw.consume(totalLen)
-                        continue
-                    }
                     env = protoDecodeBinEnvelope(kc, ptPtr, bodyLen)
                     p.rxRaw.consume(totalLen)
                     if env.kind == "" || env.kind == "leave" {
