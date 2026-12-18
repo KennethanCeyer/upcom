@@ -241,22 +241,23 @@ class GroupHub {
         }
         io.flush()
 
+        endMs = 0
         if onceMs > 0 {
             endMs = time.nowMs() + onceMs
-            while time.nowMs() < endMs {
-                this.step(20)
-            }
-            this.stop()
-            return 0
+        } else {
+            signal.watch(signal.sigInt())
+            signal.watch(signal.sigTerm())
         }
-
-        signal.watch(signal.sigInt())
-        signal.watch(signal.sigTerm())
         while this.running {
-            if signal.received(signal.sigInt()) || signal.received(signal.sigTerm()) {
-                break
+            if onceMs > 0 {
+                if time.nowMs() >= endMs { break }
+                this.step(20)
+            } else {
+                if signal.received(signal.sigInt()) || signal.received(signal.sigTerm()) {
+                    break
+                }
+                this.step(100)
             }
-            this.step(100)
             if len(this.hostInbox) > 0 {
                 for hi in range(len(this.hostInbox)) {
                     m = this.hostInbox[hi]
@@ -514,7 +515,7 @@ class GroupHub {
                 if bPeek <= aeadMaxFrameBody() {
                     remNeed = (hdrLen + bPeek + tagLen) - p.rxRaw.readable()
                     if remNeed > 0 { wantRead = remNeed }
-                    if wantRead > 69632 { wantRead = 69632 }
+                    if wantRead > 135168 { wantRead = 135168 }
                 }
             } else if p.rxRaw.cap >= 32768 && p.rxRaw.readable() == 0 {
                 wantRead = p.rxRaw.cap

@@ -214,10 +214,13 @@ test "raw_io buffers and protocol v2 binary envelope codec with multiplexed chan
     assertEq(rawFileRead(-1, c.alloc(4).ptr(), 4), -1)
     assertFalse(rawFileWriteAll(-1, c.alloc(4).ptr(), 4))
     rawFileClose(-1)
-    assertTrue(mcpTryFastInit("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}").contains("\"id\":1"))
+    assertEq(mcpTryFastInit("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}").contains("\"id\":1"), true)
+    assertEq(mcpTryFastInit("{\"jsonrpc\":\"2.0\",\"id\" : \t 42 ,\"method\":\"initialize\"}").contains("\"id\":42"), true)
     assertEq(mcpTryFastInit("{\"jsonrpc\":\"2.0\",\"id\":\"s1\",\"method\":\"initialize\"}"), "")
+    assertEq(mcpTryFastInit("{\"jsonrpc\":\"2.0\",\"method\":\"initialize\"}"), "")
     assertEq(mcpTryFastInit("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}"), "")
     assertEq(mcpTryFastInit("invalid"), "")
+    assertEq(rawFileOpenRead("/nonexistent-upcom-file-path-999"), -1)
     emptyUdp = rawUdpRecvFrom(-1, 64)
     assertEq(emptyUdp.data, "")
     uSrv = net.udpBind("127.0.0.1", 0)
@@ -411,6 +414,10 @@ test "resumable chunked binary file transfer save/load partial state and streami
     assertFalse(fileSavePartialState(stNonBin, tmpDir))
     assertFalse(fileLoadPartialState("does-not-exist", tmpDir).binaryMode)
 
+    # Streaming direct-to-file receive fallback when useStreamSha=false or unwritable path
+    assertEq(fileBeginReceiveStream(meta, tmpDir, false).streamFd, -1)
+    assertEq(fileBeginReceiveStream(meta, "/nonexistent-dir-999/sub", true).streamFd, -1)
+
     # Streaming direct-to-file receive + tampered SHA-256 rejection deletes output file
     if sha256AccelAvailable() {
         sm = WireEnvelope()
@@ -432,8 +439,10 @@ test "resumable chunked binary file transfer save/load partial state and streami
         stS2 = fileBeginReceiveStream(sm, tmpDir, true)
         assertFalse(fileAcceptStreamChunk(stS2, 1, raw.ptr().offset(512), 512))
         stS3 = fileBeginReceiveStream(sm, tmpDir, true)
-        fileCloseStream(stS3)
-        assertEq(stS3.streamFd, -1)
+        assertFalse(fileApplyCommitRawAccel(stS3, expectedSha, tmpDir, true))
+        stS4 = fileBeginReceiveStream(sm, tmpDir, true)
+        fileCloseStream(stS4)
+        assertEq(stS4.streamFd, -1)
     }
 
     # filePrepareEnvelopesFrom subset
@@ -497,7 +506,7 @@ test "live tcp v2 binary aead p2p relay, multiplexed channels, streaming 140KiB 
     expHash = sha256RawHex(fBytes.ptr(), 143360)
 
     sentN = c1.sendFileOnChannel("peer-b", "releases", binPath)
-    assertEq(sentN, 4) # 1 meta + 3 chunks (64K + 64K + 12K)
+    assertEq(sentN, 3) # 1 meta + 2 chunks (128K + 12K)
     gotFile = false
     for t in range(200) {
         c2.waitReactive(20)
@@ -647,6 +656,12 @@ test "live tcp v2 binary aead p2p relay, multiplexed channels, streaming 140KiB 
     assertTrue(gotCust)
     c2.inbox.clear()
 
+    # Empty 0-byte file transfer exercises 0-byte fallback path cleanly
+    zeroPath = path.join(tmpBase, "empty_zero.bin")
+    assertEq(file.writeBytes(zeroPath, bytes.alloc(0)), 0)
+    assertEq(c1.sendFileOnChannel("peer-b", "ops", zeroPath), 2)
+    c2.inbox.clear()
+
     assertEq(c1.sendFileOnChannel("peer-b", "ops", path.join(tmpBase, "missing.bin")), 0)
     assertFalse(c2.requestFileResume("peer-a", "no-such-transfer"))
 
@@ -719,11 +734,21 @@ test "live tcp v2 binary aead p2p relay, multiplexed channels, streaming 140KiB 
     cliHub = GroupHub("cli-h0", "127.0.0.1", "127.0.0.1", 0, "", false, 0)
     assertEq(cliHub.runHeadlessCli(["--chat"]), -99)
     assertEq(cliHub.runHeadlessCli(["--2fa"]), -99)
-    assertEq(cliHub.runHeadlessCli(["--no-color", "--no-2fa", "--name", "cli-h", "--bind", "127.0.0.1", "--ip", "127.0.0.1", "--port", "0", "--pass", "p1", "--no-web", "--serve-ms", "15"]), 0)
+    cliHub.hostInbox.push(protoMakeMsgOnChannel("a", "cli-h", "", "m1", 1))
+    cliHub.hostInbox.push(protoMakeClip("a", "all", "c1", 2))
+    fNote = WireEnvelope(); fNote.kind = "file"; fNote.fromPeer = "a"; fNote.toPeer = "cli-h"; fNote.fileName = "f.bin"; fNote.fileSize = 10; fNote.body = "/tmp/f.bin"
+    cliHub.hostInbox.push(fNote)
+    assertEq(cliHub.runHeadlessCli(["--no-color", "--no-2fa", "--name", "cli-h", "--bind", "127.0.0.1", "--ip", "127.0.0.1", "--port", "0", "--pass", "p1", "--no-web", "--serve-ms", "25"]), 0)
+    assertEq(len(cliHub.hostInbox), 0)
     assertEq(cliHub.runHeadlessCli(["--no-color", "--no-2fa", "--bind", "127.0.0.1", "--ip", "127.0.0.1", "--web", "--web-port", "0", "--serve-ms", "15"]), 0)
     assertEq(cliHub.runHeadlessCli(["--no-color", "--no-2fa", "--local", "--serve-ms", "15"]), 0)
     assertEq(cliHub.runHeadlessCli(["--no-color", "--no-2fa", "--ipv6", "--bind", "2001:db8::1", "--port", "44998"]), 1)
     assertEq(cliHub.runHeadlessCli(["--no-color", "--no-2fa", "--ip", "::1", "--bind", "2001:db8::1", "--port", "44998"]), 1)
+    # Also exercise runHeadlessCli auto-2FA delegation when totp.json exists
+    totpStub = path.join(tmpBase, "totp.json")
+    file.writeAll(totpStub, "{}\n")
+    assertEq(cliHub.runHeadlessCli(["--no-color", "--bind", "127.0.0.1"]), -99)
+    _ = file.remove(totpStub)
     unitHub = GroupHub("u-host", "127.0.0.1", "127.0.0.1", 0, "", false, 0)
     unitHub.receivedDir = path.join(tmpBase, "uh_recv")
     v1f = filePrepareEnvelopesFrom(smallPath, "sender-x", "u-host", "tx-uh-v1", 256, List<int>(), 100)

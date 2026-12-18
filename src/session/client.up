@@ -227,12 +227,11 @@ class GroupClient {
         tid = "f-" + crypto.randomHex(6)
 
         if !this.channel.fastPlain && this.channel.useBinV2 && this.channel.sess.hasRawKeys {
-            if !file.exists(localPath) || file.isDir(localPath) { return 0 }
             safeName = fileSanitizeName(localPath)
             cb = fileDefaultBinChunkBytes()
 
-            # O(1)-RAM 64 KiB streaming send with L1/L2-hot incremental SHA-256 on POSIX clients with OpenSSL SHA-NI
-            if this.shaAccel {
+            # O(1)-RAM 128 KiB streaming send with L1/L2-hot incremental SHA-256 on POSIX clients with OpenSSL SHA-NI
+            if this.shaAccel && !file.isDir(localPath) {
                 rfd = rawFileOpenRead(localPath)
                 if rfd >= 0 {
                     byteSize = rawFileSize(rfd)
@@ -289,6 +288,7 @@ class GroupClient {
                 }
             }
 
+            if !file.exists(localPath) || file.isDir(localPath) { return 0 }
             raw = file.readBytes(localPath)
             byteSize = raw.len()
             totalChunks = 1
@@ -564,14 +564,14 @@ class GroupClient {
         count = 0
         for drainIter in range(16) {
             gotEagain = false
-            wantRead = 131072
+            wantRead = 270336
             if this.channel.rxRaw.readable() >= hdrLen && this.channel.rxRaw.byteAt(0) == aeadFrameMagic() {
                 rpPeek = this.channel.rxRaw.readPtr()
                 bPeek = int(rpPeek.readU32(2)) & 4294967295
                 if bPeek <= aeadMaxFrameBody() {
                     remNeed = (hdrLen + bPeek + tagLen) - this.channel.rxRaw.readable()
                     if remNeed > 0 { wantRead = remNeed }
-                    if wantRead < 65536 { wantRead = 65536 }
+                    if wantRead < 135168 { wantRead = 135168 }
                 }
             }
             nRead = this.channel.rxRaw.recvFromFd(this.channel.fd, wantRead)

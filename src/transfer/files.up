@@ -11,8 +11,8 @@ import sha256RawHex, sha256RawHexFast, sha256StreamInit, sha256StreamUpdate, sha
 import rawFileOpenWrite, rawFileWriteAll, rawFileClose from transport.raw_io
 import WireEnvelope from core.protocol
 
-## Default streaming binary chunk size for protocol v2 (64 KiB).
-func fileDefaultBinChunkBytes() -> int { return 65536 }
+## Default streaming binary chunk size for protocol v2 (128 KiB for optimal throughput and low host relay RSS).
+func fileDefaultBinChunkBytes() -> int { return 131072 }
 
 ## Represents an in-flight chunked binary file reassembly buffer (supporting both v1 hex chunks and v2 zero-copy raw binary chunks with chunk-level resume).
 class FileTransferState {

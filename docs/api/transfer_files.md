@@ -69,7 +69,7 @@ Initializes a new file reassembly buffer.
 func fileDefaultBinChunkBytes() -> int
 ```
 
-Default streaming binary chunk size for protocol v2 (64 KiB).
+Default streaming binary chunk size for protocol v2 (128 KiB for optimal throughput and low host relay RSS).
 
 ### `fileSanitizeName`
 
