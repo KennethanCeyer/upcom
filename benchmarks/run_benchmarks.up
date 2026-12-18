@@ -268,7 +268,7 @@ func benchUpcom(repoDir: str, benchDir: str, work: str, initReqPath: str) -> str
     if file.exists(repoDir + "/upcom") {
         mustExec("cp -f '" + repoDir + "/upcom' '" + upcomBin + "'")
     } else {
-        mustExec("cd '" + repoDir + "' && up build -O3 -o '" + upcomBin + "' '" + repoDir + "/src/main.up' >/dev/null")
+        mustExec("cd '" + repoDir + "' && up build -O2 -o '" + upcomBin + "' '" + repoDir + "/src/main.up' >/dev/null")
     }
     startupMs = benchMcpStartup("'" + upcomBin + "' mcp", initReqPath, 20)
 

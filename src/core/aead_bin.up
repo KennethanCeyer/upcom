@@ -2,6 +2,27 @@
 
 import c
 
+## Reusable 192-byte scratch buffer for zero-allocation RFC 8439 ChaCha20-Poly1305 seal/open operations.
+class AeadScratch {
+    mem: CMem
+
+    ## Allocates an idle 1-byte placeholder or full 192-byte AEAD scratch buffer.
+    ## @param active True to allocate 192 bytes immediately; false for a 1-byte idle placeholder.
+    func init(active: bool) {
+        if active {
+            this.mem = c.alloc(192)
+        } else {
+            this.mem = c.alloc(1)
+        }
+    }
+
+    ## Returns the raw pointer to the scratch buffer.
+    ## @returns Scratch buffer pointer.
+    func ptr() -> Ptr {
+        return this.mem.ptr()
+    }
+}
+
 ## Protocol v2 binary frame magic byte (`0x02`), distinct from v1 ASCII frames (`E`, `P`, `K`, `W`).
 func aeadFrameMagic() -> int { return 2 }
 
@@ -174,6 +195,10 @@ func aeadChacha20Xor(k: Ptr, nonce12: Ptr, ctr0: int, src: Ptr, dst: Ptr, n: int
             bp.writeI64(48, ((x12 + ctr) & M) | (((x13 + n0) & M) << 32))
             bp.writeI64(56, ((x14 + n1) & M) | (((x15 + n2) & M) << 32))
             i = 0
+            while i + 8 <= rem {
+                dst.writeI64(off + i, src.readI64(off + i) ^ bp.readI64(i))
+                i += 8
+            }
             while i < rem {
                 dst.writeU8(off + i, (int(src.readU8(off + i)) ^ int(bp.readU8(i))) & 255)
                 i += 1
@@ -184,21 +209,78 @@ func aeadChacha20Xor(k: Ptr, nonce12: Ptr, ctr0: int, src: Ptr, dst: Ptr, n: int
     }
 }
 
-## Generates a single 64-byte RFC 8439 ChaCha20 keystream block at `out64` using `aeadChacha20Xor` (eliminates duplicate round code).
+## Generates a single 64-byte RFC 8439 ChaCha20 keystream block at `out64` directly with zero memory reads.
 ## @param k 32-byte key pointer.
 ## @param nonce12 12-byte nonce pointer.
 ## @param ctr 32-bit block counter.
 ## @param out64 64-byte output pointer.
 func aeadChacha20Block(k: Ptr, nonce12: Ptr, ctr: int, out64: Ptr) -> nil {
-    out64.writeI64(0, 0)
-    out64.writeI64(8, 0)
-    out64.writeI64(16, 0)
-    out64.writeI64(24, 0)
-    out64.writeI64(32, 0)
-    out64.writeI64(40, 0)
-    out64.writeI64(48, 0)
-    out64.writeI64(56, 0)
-    aeadChacha20Xor(k, nonce12, ctr, out64, out64, 64, out64)
+    M = 4294967295
+    c0 = 1634760805; c1 = 857760878; c2 = 2036477234; c3 = 1797285236
+    k0 = int(k.readU32(0)) & M; k1 = int(k.readU32(4)) & M
+    k2 = int(k.readU32(8)) & M; k3 = int(k.readU32(12)) & M
+    k4 = int(k.readU32(16)) & M; k5 = int(k.readU32(20)) & M
+    k6 = int(k.readU32(24)) & M; k7 = int(k.readU32(28)) & M
+    n0 = int(nonce12.readU32(0)) & M; n1 = int(nonce12.readU32(4)) & M; n2 = int(nonce12.readU32(8)) & M
+    cCtr = ctr & M
+
+    x0 = c0; x1 = c1; x2 = c2; x3 = c3
+    x4 = k0; x5 = k1; x6 = k2; x7 = k3
+    x8 = k4; x9 = k5; x10 = k6; x11 = k7
+    x12 = cCtr; x13 = n0; x14 = n1; x15 = n2
+
+    r = 0
+    while r < 10 {
+        x0 = (x0 + x4) & M; t = x12 ^ x0; x12 = ((t << 16) | (t >> 16)) & M
+        x8 = (x8 + x12) & M; t = x4 ^ x8; x4 = ((t << 12) | (t >> 20)) & M
+        x0 = (x0 + x4) & M; t = x12 ^ x0; x12 = ((t << 8) | (t >> 24)) & M
+        x8 = (x8 + x12) & M; t = x4 ^ x8; x4 = ((t << 7) | (t >> 25)) & M
+
+        x1 = (x1 + x5) & M; t = x13 ^ x1; x13 = ((t << 16) | (t >> 16)) & M
+        x9 = (x9 + x13) & M; t = x5 ^ x9; x5 = ((t << 12) | (t >> 20)) & M
+        x1 = (x1 + x5) & M; t = x13 ^ x1; x13 = ((t << 8) | (t >> 24)) & M
+        x9 = (x9 + x13) & M; t = x5 ^ x9; x5 = ((t << 7) | (t >> 25)) & M
+
+        x2 = (x2 + x6) & M; t = x14 ^ x2; x14 = ((t << 16) | (t >> 16)) & M
+        x10 = (x10 + x14) & M; t = x6 ^ x10; x6 = ((t << 12) | (t >> 20)) & M
+        x2 = (x2 + x6) & M; t = x14 ^ x2; x14 = ((t << 8) | (t >> 24)) & M
+        x10 = (x10 + x14) & M; t = x6 ^ x10; x6 = ((t << 7) | (t >> 25)) & M
+
+        x3 = (x3 + x7) & M; t = x15 ^ x3; x15 = ((t << 16) | (t >> 16)) & M
+        x11 = (x11 + x15) & M; t = x7 ^ x11; x7 = ((t << 12) | (t >> 20)) & M
+        x3 = (x3 + x7) & M; t = x15 ^ x3; x15 = ((t << 8) | (t >> 24)) & M
+        x11 = (x11 + x15) & M; t = x7 ^ x11; x7 = ((t << 7) | (t >> 25)) & M
+
+        x0 = (x0 + x5) & M; t = x15 ^ x0; x15 = ((t << 16) | (t >> 16)) & M
+        x10 = (x10 + x15) & M; t = x5 ^ x10; x5 = ((t << 12) | (t >> 20)) & M
+        x0 = (x0 + x5) & M; t = x15 ^ x0; x15 = ((t << 8) | (t >> 24)) & M
+        x10 = (x10 + x15) & M; t = x5 ^ x10; x5 = ((t << 7) | (t >> 25)) & M
+
+        x1 = (x1 + x6) & M; t = x12 ^ x1; x12 = ((t << 16) | (t >> 16)) & M
+        x11 = (x11 + x12) & M; t = x6 ^ x11; x6 = ((t << 12) | (t >> 20)) & M
+        x1 = (x1 + x6) & M; t = x12 ^ x1; x12 = ((t << 8) | (t >> 24)) & M
+        x11 = (x11 + x12) & M; t = x6 ^ x11; x6 = ((t << 7) | (t >> 25)) & M
+
+        x2 = (x2 + x7) & M; t = x13 ^ x2; x13 = ((t << 16) | (t >> 16)) & M
+        x8 = (x8 + x13) & M; t = x7 ^ x8; x7 = ((t << 12) | (t >> 20)) & M
+        x2 = (x2 + x7) & M; t = x13 ^ x2; x13 = ((t << 8) | (t >> 24)) & M
+        x8 = (x8 + x13) & M; t = x7 ^ x8; x7 = ((t << 7) | (t >> 25)) & M
+
+        x3 = (x3 + x4) & M; t = x14 ^ x3; x14 = ((t << 16) | (t >> 16)) & M
+        x9 = (x9 + x14) & M; t = x4 ^ x9; x4 = ((t << 12) | (t >> 20)) & M
+        x3 = (x3 + x4) & M; t = x14 ^ x3; x14 = ((t << 8) | (t >> 24)) & M
+        x9 = (x9 + x14) & M; t = x4 ^ x9; x4 = ((t << 7) | (t >> 25)) & M
+        r += 1
+    }
+
+    out64.writeI64(0, ((x0 + c0) & M) | (((x1 + c1) & M) << 32))
+    out64.writeI64(8, ((x2 + c2) & M) | (((x3 + c3) & M) << 32))
+    out64.writeI64(16, ((x4 + k0) & M) | (((x5 + k1) & M) << 32))
+    out64.writeI64(24, ((x6 + k2) & M) | (((x7 + k3) & M) << 32))
+    out64.writeI64(32, ((x8 + k4) & M) | (((x9 + k5) & M) << 32))
+    out64.writeI64(40, ((x10 + k6) & M) | (((x11 + k7) & M) << 32))
+    out64.writeI64(48, ((x12 + cCtr) & M) | (((x13 + n0) & M) << 32))
+    out64.writeI64(56, ((x14 + n1) & M) | (((x15 + n2) & M) << 32))
 }
 
 ## Computes the RFC 8439 Section 2.8 AEAD Poly1305 tag over `AAD || pad16 || CT || pad16 || le64(aadLen) || le64(ctLen)` with zero heap allocations.

@@ -32,6 +32,7 @@ Represents an in-flight chunked binary file reassembly buffer (supporting both v
 | `receivedChunks` | `receivedChunks: Map<int,int>` |
 | `binaryMode` | `binaryMode: bool` |
 | `awaitCommit` | `awaitCommit: bool` |
+| `fromPartial` | `fromPartial: bool` |
 | `rawBuf` | `rawBuf: Bytes` |
 | `complete` | `complete: bool` |
 | `savedPath` | `savedPath: str` |
@@ -63,7 +64,7 @@ Initializes a new file reassembly buffer.
 func fileDefaultBinChunkBytes() -> int
 ```
 
-Default streaming binary chunk size for protocol v2 (64 KiB).
+Default streaming binary chunk size for protocol v2 (32 KiB for optimal pipelining and minimal host relay RSS).
 
 ### `fileSanitizeName`
 
@@ -210,6 +211,24 @@ Supplies the trailing SHA-256 commit digest with optional client hardware SHA-NI
 | `allowAccel` | True on clients to use hardware SHA-NI when available; false on host. |
 
 **Returns:** True once verified and written to disk.
+
+### `fileMarkChunkRaw`
+
+```up
+func fileMarkChunkRaw(state: FileTransferState, chunkIdx: int, dataLen: int, destDir: str, allowAccel: bool) -> bool
+```
+
+Marks a zero-copy in-place decrypted raw binary chunk as received (after caller already verified and decrypted directly into `state.rawBuf`) and finalizes once complete.
+
+| Parameter | Description |
+| --- | --- |
+| `state` | Active binary-mode FileTransferState. |
+| `chunkIdx` | Zero-based chunk index. |
+| `dataLen` | Number of raw binary bytes written into `state.rawBuf`. |
+| `destDir` | Destination directory for the verified output file. |
+| `allowAccel` | True on clients to allow hardware SHA-NI; false on host. |
+
+**Returns:** True once all chunks have arrived, SHA-256 verified, and the file was written cleanly.
 
 ### `fileAcceptChunkRaw`
 

@@ -1,10 +1,10 @@
 ##! Authenticated UDP reachability probe and NAT keepalive responder built on up's first-class `udp` module.
 
-import udp
 import net
 import crypto
 import codeIsIpv6 from core.code
 import net6UdpBind, net6UdpSendTo, net6UdpRecvFrom from transport.net6
+import rawUdpRecvFrom from transport.raw_io
 
 ## Builds an authenticated UDP probe packet (`UP1|<nonce>|<tag>`) that cannot be answered without `roomKey`.
 ## @param roomKey Master room key.
@@ -74,11 +74,15 @@ func udpProbeHost(host: str, port: int, roomKey: str, timeoutMs: int) -> bool {
         return udpVerifyProbeReply(roomKey, nonce, res.data)
     }
 
-    sock = udp.new()
-    if !sock.isValid() { return false }
-    sock.setTimeout(toMs, toMs)
-    sent = sock.sendTo(host, port, pkt)
-    if sent <= 0 { return false }
-    reply = sock.recv(512)
-    return udpVerifyProbeReply(roomKey, nonce, reply)
+    ufd = net.udpNew()
+    if ufd < 0 { return false }
+    net.setTimeout(ufd, toMs, toMs)
+    sent = net.udpSendTo(ufd, host, port, pkt)
+    if sent <= 0 {
+        net.closeFd(ufd)
+        return false
+    }
+    res4 = rawUdpRecvFrom(ufd, 512)
+    net.closeFd(ufd)
+    return udpVerifyProbeReply(roomKey, nonce, res4.data)
 }

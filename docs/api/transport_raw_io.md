@@ -6,6 +6,30 @@ Cross-platform zero-copy raw binary socket I/O (`send`/`recv` directly on `Ptr`/
 
 ## Classes
 
+### `RawUdpPacket`
+
+```up
+class RawUdpPacket
+```
+
+Decoded IPv4 UDP datagram and sender address returned by `rawUdpRecvFrom`.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `data` | `data: str` |
+| `peerHost` | `peerHost: str` |
+| `peerPort` | `peerPort: int` |
+
+#### `init`
+
+```up
+func init()
+```
+
+Initializes an empty RawUdpPacket.
+
 ### `RawByteBuf`
 
 ```up
@@ -22,6 +46,7 @@ Reusable linear byte buffer eliminating per-frame string concatenations and heap
 | `cap` | `cap: int` |
 | `head` | `head: int` |
 | `tail` | `tail: int` |
+| `pk` | `pk: int` |
 
 #### `init`
 
@@ -29,7 +54,7 @@ Reusable linear byte buffer eliminating per-frame string concatenations and heap
 func init(initCap: int)
 ```
 
-Initializes a RawByteBuf with initial capacity `initCap` (minimum 256 bytes).
+Initializes a RawByteBuf with initial capacity `initCap` (minimum 256 bytes) and caches the host OS kind.
 
 | Parameter | Description |
 | --- | --- |
@@ -161,7 +186,7 @@ Reusable growable transmit byte buffer ensuring zero per-frame heap allocation o
 func init(initCap: int)
 ```
 
-Initializes a RawTxBuf with initial capacity `initCap`.
+Initializes a RawTxBuf with initial capacity `initCap` (`0` defers allocation until first `ensure`).
 
 | Parameter | Description |
 | --- | --- |
@@ -199,6 +224,14 @@ func rawPosixRecv(fd: int32, buf: Ptr, buflen: int64, flags: int32) -> int64
 
 POSIX `recv(2)` binding for Linux and macOS.
 
+### `rawPosixRecvfrom`
+
+```up
+func rawPosixRecvfrom(fd: int32, buf: Ptr, buflen: int64, flags: int32, addr: Ptr, addrlen: Ptr) -> int64
+```
+
+POSIX `recvfrom(2)` binding for Linux and macOS IPv4 UDP packets without static runtime TLS buffers.
+
 ### `rawLinuxErrnoPtr`
 
 ```up
@@ -231,6 +264,14 @@ func rawWinRecv(fd: int64, buf: Ptr, buflen: int32, flags: int32) -> int32
 
 Windows Winsock `recv` binding.
 
+### `rawWinRecvfrom`
+
+```up
+func rawWinRecvfrom(fd: int64, buf: Ptr, buflen: int32, flags: int32, addr: Ptr, addrlen: Ptr) -> int32
+```
+
+Windows Winsock `recvfrom` binding.
+
 ### `rawWinLastError`
 
 ```up
@@ -245,7 +286,7 @@ Windows Winsock `WSAGetLastError` binding.
 func rawPlatformKind() -> int
 ```
 
-Cached OS kind identifier (`1 = linux`, `2 = darwin/bsd`, `3 = windows`, `0 = unknown`).
+Detects the host OS kind identifier (`1 = linux`, `2 = darwin/bsd`, `3 = windows`, `0 = unknown`).
 
 ### `rawIoSupported`
 
@@ -261,7 +302,7 @@ Returns true when raw binary socket I/O (`send`/`recv`) is available on this pla
 func rawLastErrno(pk: int) -> int
 ```
 
-Returns the platform-specific socket error code after a negative `send`/`recv` call.
+Returns the platform-specific socket error code after a negative `send`/`recv` call (fast path without repeated `c.has_sym` lookups).
 
 | Parameter | Description |
 | --- | --- |
@@ -299,6 +340,23 @@ Returns true if `errCode` represents an interrupted syscall (`EINTR`/`WSAEINTR`)
 
 **Returns:** True for `EINTR`/`WSAEINTR`.
 
+### `rawWriteAllFast`
+
+```up
+func rawWriteAllFast(fd: int, buf: Ptr, n: int, pk: int) -> bool
+```
+
+Sends all `n` raw bytes at `buf` onto socket `fd` using a pre-cached platform kind `pk` (zero string allocations per send).
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Connected socket descriptor. |
+| `buf` | Pointer to contiguous raw bytes. |
+| `n` | Byte count to transmit. |
+| `pk` | Pre-cached platform kind (`1 = linux`, `2 = darwin/bsd`, `3 = windows`). |
+
+**Returns:** True if all `n` bytes were transmitted cleanly.
+
 ### `rawWriteAll`
 
 ```up
@@ -315,6 +373,23 @@ Sends all `n` raw bytes at `buf` onto socket `fd` using write-coalesced syscalls
 
 **Returns:** True if all `n` bytes were transmitted cleanly.
 
+### `rawRecvOnceFast`
+
+```up
+func rawRecvOnceFast(fd: int, buf: Ptr, maxLen: int, pk: int) -> int
+```
+
+Performs a single non-blocking or blocking raw `recv` directly into `buf` using pre-cached platform kind `pk`.
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Connected socket descriptor. |
+| `buf` | Destination raw memory pointer. |
+| `maxLen` | Maximum bytes to read. |
+| `pk` | Pre-cached platform kind (`1 = linux`, `2 = darwin/bsd`, `3 = windows`). |
+
+**Returns:** Positive byte count read, `0` on clean peer EOF, `-2` on `EAGAIN`/`EWOULDBLOCK`, or `-1` on fatal error.
+
 ### `rawRecvOnce`
 
 ```up
@@ -330,4 +405,49 @@ Performs a single non-blocking or blocking raw `recv` directly into `buf`.
 | `maxLen` | Maximum bytes to read. |
 
 **Returns:** Positive byte count read, `0` on clean peer EOF, `-2` on `EAGAIN`/`EWOULDBLOCK`, or `-1` on fatal error.
+
+### `rawWriteStr`
+
+```up
+func rawWriteStr(fd: int, s: str) -> int
+```
+
+Writes a UTF-8 string completely to socket `fd` without touching static runtime TLS buffers.
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Connected socket descriptor. |
+| `s` | String payload to write. |
+
+**Returns:** Number of bytes written (`len(s)` on success), or `-1` on error.
+
+### `rawReadStr`
+
+```up
+func rawReadStr(fd: int, maxBytes: int) -> str
+```
+
+Reads up to `maxBytes` from socket `fd` into a freshly allocated string without touching static runtime TLS buffers.
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Connected socket descriptor. |
+| `maxBytes` | Maximum byte count to read. |
+
+**Returns:** Received string bytes, or empty string on EOF/would-block/error.
+
+### `rawUdpRecvFrom`
+
+```up
+func rawUdpRecvFrom(fd: int, maxBytes: int) -> RawUdpPacket
+```
+
+Receives one IPv4 UDP datagram and extracts sender IPv4 host and port across Linux, macOS, and Windows without static runtime TLS buffers.
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Bound IPv4 UDP socket descriptor. |
+| `maxBytes` | Maximum payload bytes to receive. |
+
+**Returns:** Decoded RawUdpPacket (empty `data` on EAGAIN/timeout/error).
 

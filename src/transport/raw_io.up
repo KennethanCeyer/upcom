@@ -12,6 +12,10 @@ func rawPosixSend(fd: int32, buf: Ptr, buflen: int64, flags: int32) -> int64
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "recv")
 func rawPosixRecv(fd: int32, buf: Ptr, buflen: int64, flags: int32) -> int64
 
+## POSIX `recvfrom(2)` binding for Linux and macOS IPv4 UDP packets without static runtime TLS buffers.
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "recvfrom")
+func rawPosixRecvfrom(fd: int32, buf: Ptr, buflen: int64, flags: int32, addr: Ptr, addrlen: Ptr) -> int64
+
 ## Linux glibc `__errno_location` binding for non-blocking `EAGAIN`/`EINTR` detection.
 @c.extern(lib = "libc.so.6", sym = "__errno_location")
 func rawLinuxErrnoPtr() -> Ptr
@@ -28,11 +32,15 @@ func rawWinSend(fd: int64, buf: Ptr, buflen: int32, flags: int32) -> int32
 @c.extern(lib = "ws2_32.dll", sym = "recv")
 func rawWinRecv(fd: int64, buf: Ptr, buflen: int32, flags: int32) -> int32
 
+## Windows Winsock `recvfrom` binding.
+@c.extern(lib = "ws2_32.dll", sym = "recvfrom")
+func rawWinRecvfrom(fd: int64, buf: Ptr, buflen: int32, flags: int32, addr: Ptr, addrlen: Ptr) -> int32
+
 ## Windows Winsock `WSAGetLastError` binding.
 @c.extern(lib = "ws2_32.dll", sym = "WSAGetLastError")
 func rawWinLastError() -> int32
 
-## Cached OS kind identifier (`1 = linux`, `2 = darwin/bsd`, `3 = windows`, `0 = unknown`).
+## Detects the host OS kind identifier (`1 = linux`, `2 = darwin/bsd`, `3 = windows`, `0 = unknown`).
 func rawPlatformKind() -> int {
     p = os.platform().toLower()
     if p.contains("linux") { return 1 }
@@ -50,19 +58,21 @@ func rawIoSupported() -> bool {
     return false
 }
 
-## Returns the platform-specific socket error code after a negative `send`/`recv` call.
+## Returns the platform-specific socket error code after a negative `send`/`recv` call (fast path without repeated `c.has_sym` lookups).
 ## @param pk Platform kind from `rawPlatformKind()`.
 ## @returns Integer errno / WSA error code.
 func rawLastErrno(pk: int) -> int {
-    if pk == 1 && c.has_sym("libc.so.6", "__errno_location") {
+    if pk == 1 {
         ep = rawLinuxErrnoPtr()
         if !ep.isNull() { return int(ep.readI32(0)) }
+        return 0
     }
-    if pk == 2 && c.has_sym("libSystem.B.dylib", "__error") {
+    if pk == 2 {
         ep = rawBsdErrnoPtr()
         if !ep.isNull() { return int(ep.readI32(0)) }
+        return 0
     }
-    if pk == 3 && c.has_sym("ws2_32.dll", "WSAGetLastError") {
+    if pk == 3 {
         return int(rawWinLastError())
     }
     return 0
@@ -88,15 +98,15 @@ func rawIsIntr(pk: int, errCode: int) -> bool {
     return errCode == 4
 }
 
-## Sends all `n` raw bytes at `buf` onto socket `fd` using write-coalesced syscalls with `EAGAIN`/`EINTR` handling.
+## Sends all `n` raw bytes at `buf` onto socket `fd` using a pre-cached platform kind `pk` (zero string allocations per send).
 ## @param fd Connected socket descriptor.
 ## @param buf Pointer to contiguous raw bytes.
 ## @param n Byte count to transmit.
+## @param pk Pre-cached platform kind (`1 = linux`, `2 = darwin/bsd`, `3 = windows`).
 ## @returns True if all `n` bytes were transmitted cleanly.
-func rawWriteAll(fd: int, buf: Ptr, n: int) -> bool {
+func rawWriteAllFast(fd: int, buf: Ptr, n: int, pk: int) -> bool {
     if fd < 0 || n < 0 { return false }
     if n == 0 { return true }
-    pk = rawPlatformKind()
     flags = 0
     if pk == 1 { flags = 16384 } # MSG_NOSIGNAL on Linux
     off = 0
@@ -128,14 +138,23 @@ func rawWriteAll(fd: int, buf: Ptr, n: int) -> bool {
     return true
 }
 
-## Performs a single non-blocking or blocking raw `recv` directly into `buf`.
+## Sends all `n` raw bytes at `buf` onto socket `fd` using write-coalesced syscalls with `EAGAIN`/`EINTR` handling.
+## @param fd Connected socket descriptor.
+## @param buf Pointer to contiguous raw bytes.
+## @param n Byte count to transmit.
+## @returns True if all `n` bytes were transmitted cleanly.
+func rawWriteAll(fd: int, buf: Ptr, n: int) -> bool {
+    return rawWriteAllFast(fd, buf, n, rawPlatformKind())
+}
+
+## Performs a single non-blocking or blocking raw `recv` directly into `buf` using pre-cached platform kind `pk`.
 ## @param fd Connected socket descriptor.
 ## @param buf Destination raw memory pointer.
 ## @param maxLen Maximum bytes to read.
+## @param pk Pre-cached platform kind (`1 = linux`, `2 = darwin/bsd`, `3 = windows`).
 ## @returns Positive byte count read, `0` on clean peer EOF, `-2` on `EAGAIN`/`EWOULDBLOCK`, or `-1` on fatal error.
-func rawRecvOnce(fd: int, buf: Ptr, maxLen: int) -> int {
+func rawRecvOnceFast(fd: int, buf: Ptr, maxLen: int, pk: int) -> int {
     if fd < 0 || maxLen <= 0 { return -1 }
-    pk = rawPlatformKind()
     while true {
         r = -1
         if pk == 3 {
@@ -152,14 +171,104 @@ func rawRecvOnce(fd: int, buf: Ptr, maxLen: int) -> int {
     return -1
 }
 
+## Performs a single non-blocking or blocking raw `recv` directly into `buf`.
+## @param fd Connected socket descriptor.
+## @param buf Destination raw memory pointer.
+## @param maxLen Maximum bytes to read.
+## @returns Positive byte count read, `0` on clean peer EOF, `-2` on `EAGAIN`/`EWOULDBLOCK`, or `-1` on fatal error.
+func rawRecvOnce(fd: int, buf: Ptr, maxLen: int) -> int {
+    return rawRecvOnceFast(fd, buf, maxLen, rawPlatformKind())
+}
+
+## Writes a UTF-8 string completely to socket `fd` without touching static runtime TLS buffers.
+## @param fd Connected socket descriptor.
+## @param s String payload to write.
+## @returns Number of bytes written (`len(s)` on success), or `-1` on error.
+func rawWriteStr(fd: int, s: str) -> int {
+    n = len(s)
+    if n == 0 { return 0 }
+    if fd < 0 { return -1 }
+    buf = c.alloc(n + 1)
+    _ = buf.ptr().writeStr(0, s)
+    if rawWriteAll(fd, buf.ptr(), n) { return n }
+    return -1
+}
+
+## Reads up to `maxBytes` from socket `fd` into a freshly allocated string without touching static runtime TLS buffers.
+## @param fd Connected socket descriptor.
+## @param maxBytes Maximum byte count to read.
+## @returns Received string bytes, or empty string on EOF/would-block/error.
+func rawReadStr(fd: int, maxBytes: int) -> str {
+    if fd < 0 || maxBytes <= 0 { return "" }
+    cap = maxBytes
+    if cap > 65536 { cap = 65536 }
+    buf = c.alloc(cap + 1)
+    n = rawRecvOnce(fd, buf.ptr(), cap)
+    if n <= 0 { return "" }
+    return buf.ptr().readStrN(n)
+}
+
+## Decoded IPv4 UDP datagram and sender address returned by `rawUdpRecvFrom`.
+class RawUdpPacket {
+    data: str
+    peerHost: str
+    peerPort: int
+
+    ## Initializes an empty RawUdpPacket.
+    func init() {
+        this.data = ""
+        this.peerHost = ""
+        this.peerPort = 0
+    }
+}
+
+## Receives one IPv4 UDP datagram and extracts sender IPv4 host and port across Linux, macOS, and Windows without static runtime TLS buffers.
+## @param fd Bound IPv4 UDP socket descriptor.
+## @param maxBytes Maximum payload bytes to receive.
+## @returns Decoded RawUdpPacket (empty `data` on EAGAIN/timeout/error).
+func rawUdpRecvFrom(fd: int, maxBytes: int) -> RawUdpPacket {
+    pkt = RawUdpPacket()
+    if fd < 0 || maxBytes <= 0 { return pkt }
+    cap = maxBytes
+    if cap > 65536 { cap = 65536 }
+    pk = rawPlatformKind()
+    buf = c.alloc(cap + 1)
+    sa = c.alloc(32)
+    sa.zero()
+    lenMem = c.alloc(4)
+    lenMem.writeI32(0, 32)
+    n = -1
+    if pk == 3 {
+        n = int(rawWinRecvfrom(fd, buf.ptr(), cap, 0, sa.ptr(), lenMem.ptr()))
+    } else {
+        n = int(rawPosixRecvfrom(fd, buf.ptr(), cap, 0, sa.ptr(), lenMem.ptr()))
+    }
+    if n <= 0 { return pkt }
+    pkt.data = buf.ptr().readStrN(n)
+    fam = int(sa.readU16(0)) & 65535
+    if pk == 2 { fam = int(sa.readU8(1)) & 255 }
+    if fam == 2 {
+        pHi = int(sa.readU8(2)) & 255
+        pLo = int(sa.readU8(3)) & 255
+        pkt.peerPort = (pHi << 8) | pLo
+        a0 = int(sa.readU8(4)) & 255
+        a1 = int(sa.readU8(5)) & 255
+        a2 = int(sa.readU8(6)) & 255
+        a3 = int(sa.readU8(7)) & 255
+        pkt.peerHost = str(a0) + "." + str(a1) + "." + str(a2) + "." + str(a3)
+    }
+    return pkt
+}
+
 ## Reusable linear byte buffer eliminating per-frame string concatenations and heap churn.
 class RawByteBuf {
     mem: CMem
     cap: int
     head: int
     tail: int
+    pk: int
 
-    ## Initializes a RawByteBuf with initial capacity `initCap` (minimum 256 bytes).
+    ## Initializes a RawByteBuf with initial capacity `initCap` (minimum 256 bytes) and caches the host OS kind.
     ## @param initCap Initial allocation capacity in bytes.
     func init(initCap: int) {
         c0 = initCap
@@ -168,6 +277,7 @@ class RawByteBuf {
         this.cap = c0
         this.head = 0
         this.tail = 0
+        this.pk = rawPlatformKind()
     }
 
     ## Returns the number of unread bytes currently buffered.
@@ -254,7 +364,7 @@ class RawByteBuf {
         mr = maxRead
         if mr <= 0 { mr = 65536 }
         this.ensureWritable(mr)
-        n = rawRecvOnce(fd, this.mem.ptr().offset(this.tail), mr)
+        n = rawRecvOnceFast(fd, this.mem.ptr().offset(this.tail), mr, this.pk)
         if n > 0 {
             this.tail += n
         }
@@ -292,9 +402,14 @@ class RawTxBuf {
     mem: CMem
     cap: int
 
-    ## Initializes a RawTxBuf with initial capacity `initCap`.
+    ## Initializes a RawTxBuf with initial capacity `initCap` (`0` defers allocation until first `ensure`).
     ## @param initCap Initial capacity in bytes.
     func init(initCap: int) {
+        if initCap <= 0 {
+            this.mem = c.alloc(1)
+            this.cap = 0
+            return
+        }
         c0 = initCap
         if c0 < 256 { c0 = 256 }
         this.mem = c.alloc(c0)
@@ -307,6 +422,7 @@ class RawTxBuf {
     func ensure(need: int) -> Ptr {
         if this.cap < need {
             nc = this.cap * 2
+            if nc < 256 { nc = 256 }
             if need > 16384 {
                 nc = ((need + 4095) / 4096) * 4096
             } else {

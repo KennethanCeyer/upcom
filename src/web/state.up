@@ -1,0 +1,86 @@
+##! Lightweight shared in-memory bridge state connecting GroupHub with the optional uplift Mobile Web UI (decoupled from uplift HTTP/TOTP handlers for minimal host RSS).
+
+import WireEnvelope, protoEnvelopeToJson from core.protocol
+
+## Shared in-memory bridge state connecting the uplift HTTP API with the active group session.
+class WebBridgeState {
+    roomKey: str
+    passphrase: str
+    hostPeer: str
+    receivedDir: str
+    peers: List<str>
+    webPeers: List<str>
+    messages: List<str>
+    outboundQueue: List<str>
+    bannedPeers: Map<str, int>
+    paused: bool
+    twoFactorRequired: bool
+    totpFilePath: str
+
+    ## Initializes a WebBridgeState bound to `roomKey` and `hostPeer`.
+    ## @param roomKey Master room key derived from the host join code.
+    ## @param passphrase Optional shared passphrase.
+    ## @param hostPeer Host peer handle.
+    ## @param receivedDir Directory storing received files for browser download.
+    func init(roomKey: str, passphrase: str, hostPeer: str, receivedDir: str) {
+        this.roomKey = roomKey
+        this.passphrase = passphrase
+        this.hostPeer = hostPeer
+        this.receivedDir = receivedDir
+        this.peers = List<str>()
+        this.peers.push(hostPeer)
+        this.webPeers = List<str>()
+        this.messages = List<str>()
+        this.outboundQueue = List<str>()
+        this.bannedPeers = Map<str, int>()
+        this.paused = false
+        this.twoFactorRequired = false
+        this.totpFilePath = ""
+    }
+
+    ## Removes a web peer handle from `webPeers` and `peers` when kicked or banned.
+    ## @param peerHandle Sanitized peer handle to evict.
+    ## @returns True if the web peer existed and was removed.
+    func removeWebPeer(peerHandle: str) -> bool {
+        removed = false
+        i = 0
+        while i < len(this.webPeers) {
+            if this.webPeers[i] == peerHandle {
+                this.webPeers.remove(i)
+                removed = true
+            } else {
+                i += 1
+            }
+        }
+        j = 0
+        while j < len(this.peers) {
+            if this.peers[j] == peerHandle {
+                this.peers.remove(j)
+            } else {
+                j += 1
+            }
+        }
+        return removed
+    }
+
+    ## Records an envelope into the visible message feed (bounded to last 100 items, ignoring raw binary `file_chunk`/`file_meta` frames).
+    ## @param env WireEnvelope to append.
+    func recordMessage(env: WireEnvelope) -> nil {
+        if env.kind == "file_chunk" || env.kind == "file_meta" || env.kind == "file_resume" || env.kind == "file_commit" {
+            return
+        }
+        this.messages.push(protoEnvelopeToJson(env))
+        if len(this.messages) > 100 {
+            this.messages.remove(0)
+        }
+    }
+
+    ## Replaces the active peer roster displayed to connected web clients.
+    ## @param listPeers Current peer handles.
+    func setPeers(listPeers: List<str>) -> nil {
+        this.peers = List<str>()
+        for i in range(len(listPeers)) {
+            this.peers.push(listPeers[i])
+        }
+    }
+}

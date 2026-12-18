@@ -1188,6 +1188,44 @@ Source: `src/core/aead_bin.up`
 
 High-performance zero-allocation RFC 8439 ChaCha20-Poly1305 AEAD (upcom protocol v2).
 
+## Classes
+
+### `AeadScratch`
+
+```up
+class AeadScratch
+```
+
+Reusable 192-byte scratch buffer for zero-allocation RFC 8439 ChaCha20-Poly1305 seal/open operations.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `mem` | `mem: CMem` |
+
+#### `init`
+
+```up
+func init(active: bool)
+```
+
+Allocates an idle 1-byte placeholder or full 192-byte AEAD scratch buffer.
+
+| Parameter | Description |
+| --- | --- |
+| `active` | True to allocate 192 bytes immediately; false for a 1-byte idle placeholder. |
+
+#### `ptr`
+
+```up
+func ptr() -> Ptr
+```
+
+Returns the raw pointer to the scratch buffer.
+
+**Returns:** Scratch buffer pointer.
+
 ## Functions
 
 ### `aeadFrameMagic`
@@ -1307,7 +1345,7 @@ Supports full in-place operation (`src == dst`).
 func aeadChacha20Block(k: Ptr, nonce12: Ptr, ctr: int, out64: Ptr)
 ```
 
-Generates a single 64-byte RFC 8439 ChaCha20 keystream block at `out64` using `aeadChacha20Xor` (eliminates duplicate round code).
+Generates a single 64-byte RFC 8439 ChaCha20 keystream block at `out64` directly with zero memory reads.
 
 | Parameter | Description |
 | --- | --- |
@@ -1688,7 +1726,10 @@ Stateful directional E2EE session cipher with monotonic anti-replay sequence cou
 | `sendKeyRaw` | `sendKeyRaw: CMem` |
 | `recvKeyRaw` | `recvKeyRaw: CMem` |
 | `roomDataKey` | `roomDataKey: CMem` |
-| `scratch` | `scratch: CMem` |
+| `scratch` | `scratch: AeadScratch` |
+| `evpCtx` | `evpCtx: Ptr` |
+| `evpCipher` | `evpCipher: Ptr` |
+| `evpChecked` | `evpChecked: bool` |
 
 #### `init`
 
@@ -1705,6 +1746,22 @@ Passing an empty `roomKey` creates a zero-cost idle placeholder without hashing 
 | `clientNonce` | 32-char client handshake nonce. |
 | `serverNonce` | 32-char server handshake nonce. |
 | `isServer` | True on the host side, false on the joining client side. |
+
+#### `ensureClientEvp`
+
+```up
+func ensureClientEvp() -> bool
+```
+
+Lazily initializes a reusable client-side OpenSSL `EVP_CIPHER_CTX` once per session (never invoked on host relays).
+
+#### `close`
+
+```up
+func close()
+```
+
+Releases any cached native cipher context held by this session.
 
 #### `tidNonceSalt`
 
@@ -1768,7 +1825,7 @@ Verifies the 16-byte end-to-end Poly1305 tag and decrypts a raw file chunk with 
 func sealLinkAuthFrame(kindCode: int, bodyLen: int, outFrame: Ptr) -> int
 ```
 
-Authenticates an already-E2EE-encrypted payload (`outFrame + 14`) with a per-link monotonic Poly1305 transport tag (zero redundant ChaCha20 re-encryption on host relay).
+Authenticates an already-E2EE-encrypted payload (`outFrame + 14`) with a per-link monotonic Poly1305 transport tag binding header, sequence, routing metadata, and the 16-byte E2EE Poly1305 tag.
 
 | Parameter | Description |
 | --- | --- |
@@ -2721,6 +2778,30 @@ func sha256WarmAccel()
 
 Pre-resolves the optional Linux `libcrypto` SHA-256 and EVP ChaCha20-Poly1305 symbols on client connections (never runs on macOS/Windows or host).
 
+### `sha256AccelAvailable`
+
+```up
+func sha256AccelAvailable() -> bool
+```
+
+Returns true when hardware-accelerated Linux OpenSSL `SHA256` is available on the client OS.
+
+### `sha256RawHexFast`
+
+```up
+func sha256RawHexFast(data: Ptr, dataLen: int, useAccel: bool) -> str
+```
+
+Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes using pre-checked `useAccel` (avoids repeated platform/symbol lookups).
+
+| Parameter | Description |
+| --- | --- |
+| `data` | Raw binary input pointer. |
+| `dataLen` | Number of input bytes. |
+| `useAccel` | Pre-checked result of `sha256AccelAvailable()`. |
+
+**Returns:** 64-character lowercase hex SHA-256 digest.
+
 ### `sha256RawHexAccel`
 
 ```up
@@ -2743,6 +2824,84 @@ func evpChachaAccelAvailable() -> bool
 ```
 
 Returns true when hardware-accelerated Linux OpenSSL `EVP_chacha20_poly1305` is available on the client OS.
+
+### `evpCtxNew`
+
+```up
+func evpCtxNew() -> Ptr
+```
+
+Allocates a reusable OpenSSL `EVP_CIPHER_CTX` handle when hardware acceleration is available (caller must release via `evpCtxFree`).
+
+**Returns:** Non-null `EVP_CIPHER_CTX` pointer on Linux with OpenSSL, or `c.null()` otherwise.
+
+### `evpCipherChacha`
+
+```up
+func evpCipherChacha() -> Ptr
+```
+
+Returns the cached `EVP_chacha20_poly1305` cipher descriptor pointer when available (or `c.null()`).
+
+### `evpCtxFree`
+
+```up
+func evpCtxFree(ctx: Ptr)
+```
+
+Releases a reusable OpenSSL `EVP_CIPHER_CTX` handle safely (no-op if null).
+
+| Parameter | Description |
+| --- | --- |
+| `ctx` | Handle allocated by `evpCtxNew`. |
+
+### `evpCtxSeal`
+
+```up
+func evpCtxSeal(ctx: Ptr, cipher: Ptr, outl4: Ptr, key32: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: int, pt: Ptr, ptLen: int, ctOut: Ptr, tagOut: Ptr) -> bool
+```
+
+Seals raw bytes with RFC 8439 ChaCha20-Poly1305 using a pre-allocated reusable `EVP_CIPHER_CTX` (zero per-chunk allocations or symbol lookups).
+
+| Parameter | Description |
+| --- | --- |
+| `ctx` | Reusable `EVP_CIPHER_CTX` pointer. |
+| `cipher` | Cached `EVP_chacha20_poly1305()` pointer. |
+| `outl4` | 4-byte caller-provided scratch pointer for output length. |
+| `key32` | 32-byte key pointer. |
+| `nonce12` | 12-byte RFC 8439 nonce pointer. |
+| `aadPtr` | Associated authenticated data pointer. |
+| `aadLen` | Byte length of AAD. |
+| `pt` | Plaintext input pointer. |
+| `ptLen` | Plaintext byte count. |
+| `ctOut` | Ciphertext output pointer (may alias `pt`). |
+| `tagOut` | 16-byte Poly1305 tag output pointer. |
+
+**Returns:** True on success.
+
+### `evpCtxOpen`
+
+```up
+func evpCtxOpen(ctx: Ptr, cipher: Ptr, outl4: Ptr, key32: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: int, ct: Ptr, ctLen: int, tagIn: Ptr, ptOut: Ptr) -> int
+```
+
+Opens and verifies raw bytes with RFC 8439 ChaCha20-Poly1305 using a pre-allocated reusable `EVP_CIPHER_CTX` (zero per-chunk allocations).
+
+| Parameter | Description |
+| --- | --- |
+| `ctx` | Reusable `EVP_CIPHER_CTX` pointer. |
+| `cipher` | Cached `EVP_chacha20_poly1305()` pointer. |
+| `outl4` | 4-byte caller-provided scratch pointer for output length. |
+| `key32` | 32-byte key pointer. |
+| `nonce12` | 12-byte RFC 8439 nonce pointer. |
+| `aadPtr` | Associated authenticated data pointer. |
+| `aadLen` | Byte length of AAD. |
+| `ct` | Ciphertext input pointer. |
+| `ctLen` | Ciphertext byte count. |
+| `tagIn` | Expected 16-byte Poly1305 tag pointer. |
+| `ptOut` | Plaintext output pointer (may alias `ct`). |
+
+**Returns:** `1` if verified and decrypted, `0` if authentication failed, `-1` if ctx unavailable.
 
 ### `evpChacha20Poly1305Seal`
 
@@ -3839,7 +3998,7 @@ Runs the `upcom upgrade` subcommand (with arguments starting after `upgrade`).
 
 Source: `src/main.up`
 
-Thin command-line entrypoint for the upcom native binary.
+Thin command-line entrypoint for the upcom native binary with localized fast paths for `upcom host` and `upcom mcp`.
 
 ---
 
@@ -4067,6 +4226,7 @@ Connected peer client supporting reactive event-driven waits, multiplexed channe
 | `transfers` | `transfers: Map<str,FileTransferState>` |
 | `receivedDir` | `receivedDir: str` |
 | `autoClip` | `autoClip: bool` |
+| `shaAccel` | `shaAccel: bool` |
 | `code` | `code: str` |
 | `passphrase` | `passphrase: str` |
 
@@ -4407,6 +4567,7 @@ Multi-peer encrypted group host driven by a single non-blocking `asyncio` event 
 | `webRouterReady` | `webRouterReady: bool` |
 | `localOnly` | `localOnly: bool` |
 | `ipcPath` | `ipcPath: str` |
+| `ipcEp` | `ipcEp: IpcEndpoint` |
 | `tcpListenFd` | `tcpListenFd: int` |
 | `tcpIsV6` | `tcpIsV6: bool` |
 | `ipcListenFd` | `ipcListenFd: int` |
@@ -4453,6 +4614,170 @@ Constructs a GroupHub with lazy web router and directory initialization for mini
 | `passphrase` | Optional extra passphrase. |
 | `webEnabled` | True to start the uplift Mobile Web Bridge. |
 | `webPort` | Requested Web Bridge HTTP port (0 picks a free port). |
+
+#### `runHeadlessCli`
+
+```up
+func runHeadlessCli(args: List<str>) -> int
+```
+
+Runs headless `upcom host` CLI directly on this GroupHub instance to keep host execution tightly localized with minimal binary RSS.
+Returns `-99` to delegate `--chat` or active 2FA sessions to `cmdDispatch`.
+
+| Parameter | Description |
+| --- | --- |
+| `args` | Arguments following `host`. |
+
+**Returns:** Process exit code, or `-99` to fall back to `cmdDispatch`.
+
+#### `start`
+
+```up
+func start() -> bool
+```
+
+Binds local Unix Domain Socket IPC (plus TCP, UDP, and optional uplift Web Bridge unless `localOnly` is set) and registers them on the `asyncio` event loop.
+
+**Returns:** True on successful startup.
+
+#### `step`
+
+```up
+func step(timeoutMs: int) -> int
+```
+
+Runs one non-blocking iteration of the `asyncio` event loop bounded by `timeoutMs`.
+
+| Parameter | Description |
+| --- | --- |
+| `timeoutMs` | Maximum wait time in milliseconds (0 returns immediately). |
+
+**Returns:** Number of I/O events dispatched.
+
+#### `handleTcpAccept`
+
+```up
+func handleTcpAccept()
+```
+
+Accepts one incoming TCP connection, enforces zero-banner knock auth, pause state, and deny list.
+
+#### `handlePeerReadable`
+
+```up
+func handlePeerReadable(fd: int)
+```
+
+Reads and processes all complete v2 binary AEAD or v1 text frames ready on a connected peer socket.
+Uses a zero-allocation direct relay path for peer-to-peer v2 frames (verifying c2s Poly1305 tag & seq, re-sealing s2c with target peer's key & seq).
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Ready peer socket descriptor. |
+
+#### `sendEnvelopeToPeer`
+
+```up
+func sendEnvelopeToPeer(p: HubPeer, env: WireEnvelope) -> bool
+```
+
+Sends a WireEnvelope to a single HubPeer using v2 binary AEAD on TCP (zero-copy) or fast local IPC.
+
+| Parameter | Description |
+| --- | --- |
+| `p` | Target HubPeer. |
+| `env` | WireEnvelope to transmit. |
+
+**Returns:** True if all bytes were written cleanly.
+
+#### `peerNames`
+
+```up
+func peerNames() -> List<str>
+```
+
+Returns the current ordered list of active peer handles (host + TCP peers + web peers).
+
+**Returns:** List of peer handles.
+
+#### `broadcastPeers`
+
+```up
+func broadcastPeers()
+```
+
+Broadcasts the updated peer roster to all connected TCP and IPC peers and updates the Web Bridge state.
+
+#### `isDenied`
+
+```up
+func isDenied(peerName: str, remoteIp: str) -> bool
+```
+
+Checks whether `peerName` or `remoteIp` is currently blocked by `/ban` or `/deny`.
+
+| Parameter | Description |
+| --- | --- |
+| `peerName` | Peer handle to check. |
+| `remoteIp` | Remote IPv4 string to check. |
+
+**Returns:** True if denied.
+
+#### `pruneStalePeers`
+
+```up
+func pruneStalePeers() -> bool
+```
+
+Probes connected peer sockets for EOF/closed state and evicts dead peers before accepting reconnects.
+
+**Returns:** True if any stale peer was evicted.
+
+#### `syncPresenceToPeer`
+
+```up
+func syncPresenceToPeer(p: HubPeer)
+```
+
+Sends all currently cached peer presence snapshots to a newly connected peer.
+
+| Parameter | Description |
+| --- | --- |
+| `p` | Newly authenticated HubPeer. |
+
+#### `removeDeadFds`
+
+```up
+func removeDeadFds(deadFds: List<int>) -> bool
+```
+
+Closes and removes dead peer descriptors from the roster without rebroadcasting.
+
+| Parameter | Description |
+| --- | --- |
+| `deadFds` | List of dead socket descriptors. |
+
+**Returns:** True if at least one peer was removed.
+
+#### `dropPeerFd`
+
+```up
+func dropPeerFd(fd: int)
+```
+
+Removes and closes a disconnected or misbehaving TCP peer by descriptor.
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Peer socket descriptor. |
+
+#### `stop`
+
+```up
+func stop()
+```
+
+Cleanly shuts down all peer sockets, listeners, and the `asyncio` event loop.
 
 #### `ensureReceivedDir`
 
@@ -4517,26 +4842,6 @@ Enables or disables optional TOTP two-factor verification on the Mobile Web Brid
 | `enabled` | True to require a valid TOTP or single-use recovery code on `/api/auth`. |
 | `totpPath` | Path to `totp.json` (e.g. `~/.upcom/totp.json`). |
 
-#### `start`
-
-```up
-func start() -> bool
-```
-
-Binds local Unix Domain Socket IPC (plus TCP, UDP, and optional uplift Web Bridge unless `localOnly` is set) and registers them on the `asyncio` event loop.
-
-**Returns:** True on successful startup.
-
-#### `peerNames`
-
-```up
-func peerNames() -> List<str>
-```
-
-Returns the current ordered list of active peer handles (host + TCP peers + web peers).
-
-**Returns:** List of peer handles.
-
 #### `encodeForPeer`
 
 ```up
@@ -4552,35 +4857,6 @@ Formats a v1 wire frame using the zero-crypto fast path for local IPC peers and 
 
 **Returns:** Encoded newline-terminated wire frame.
 
-#### `sendEnvelopeToPeer`
-
-```up
-func sendEnvelopeToPeer(p: HubPeer, env: WireEnvelope) -> bool
-```
-
-Sends a WireEnvelope to a single HubPeer using v2 binary AEAD on TCP (zero-copy) or fast local IPC.
-
-| Parameter | Description |
-| --- | --- |
-| `p` | Target HubPeer. |
-| `env` | WireEnvelope to transmit. |
-
-**Returns:** True if all bytes were written cleanly.
-
-#### `removeDeadFds`
-
-```up
-func removeDeadFds(deadFds: List<int>) -> bool
-```
-
-Closes and removes dead peer descriptors from the roster without rebroadcasting.
-
-| Parameter | Description |
-| --- | --- |
-| `deadFds` | List of dead socket descriptors. |
-
-**Returns:** True if at least one peer was removed.
-
 #### `pruneDeadFds`
 
 ```up
@@ -4593,16 +4869,6 @@ Removes dead peer descriptors that failed socket writes, broadcasting updated ro
 | --- | --- |
 | `deadFds` | List of dead socket descriptors. |
 
-#### `pruneStalePeers`
-
-```up
-func pruneStalePeers() -> bool
-```
-
-Probes connected peer sockets for EOF/closed state and evicts dead peers before accepting reconnects.
-
-**Returns:** True if any stale peer was evicted.
-
 #### `setHostStatus`
 
 ```up
@@ -4614,18 +4880,6 @@ Updates the host's structured presence snapshot and broadcasts it out-of-band wi
 | Parameter | Description |
 | --- | --- |
 | `statusJson` | Compact presence JSON string. |
-
-#### `syncPresenceToPeer`
-
-```up
-func syncPresenceToPeer(p: HubPeer)
-```
-
-Sends all currently cached peer presence snapshots to a newly connected peer.
-
-| Parameter | Description |
-| --- | --- |
-| `p` | Newly authenticated HubPeer. |
 
 #### `statusSnapshotJson`
 
@@ -4641,14 +4895,6 @@ Returns a compact JSON presence snapshot and optional file/worktree conflict che
 
 **Returns:** JSON snapshot string.
 
-#### `broadcastPeers`
-
-```up
-func broadcastPeers()
-```
-
-Broadcasts the updated peer roster to all connected TCP and IPC peers and updates the Web Bridge state.
-
 #### `sendFromHost`
 
 ```up
@@ -4662,21 +4908,6 @@ Sends an envelope from the host to a specific peer or broadcasts to all connecte
 | `env` | WireEnvelope to deliver. |
 
 **Returns:** Number of connected peers written to.
-
-#### `isDenied`
-
-```up
-func isDenied(peerName: str, remoteIp: str) -> bool
-```
-
-Checks whether `peerName` or `remoteIp` is currently blocked by `/ban` or `/deny`.
-
-| Parameter | Description |
-| --- | --- |
-| `peerName` | Peer handle to check. |
-| `remoteIp` | Remote IPv4 string to check. |
-
-**Returns:** True if denied.
 
 #### `setPaused`
 
@@ -4769,26 +5000,6 @@ Processes a true E2EE (`kindCode == 12`) file chunk for host delivery and/or hyb
 | `framePtr` | Start of verified wire frame (`0x02` magic header). |
 | `bodyLen` | Byte length of the E2EE body (`meta + e2eeCiphertext + 16B e2eeTag`). |
 
-#### `dropPeerFd`
-
-```up
-func dropPeerFd(fd: int)
-```
-
-Removes and closes a disconnected or misbehaving TCP peer by descriptor.
-
-| Parameter | Description |
-| --- | --- |
-| `fd` | Peer socket descriptor. |
-
-#### `handleTcpAccept`
-
-```up
-func handleTcpAccept()
-```
-
-Accepts one incoming TCP connection, enforces zero-banner knock auth, pause state, and deny list.
-
 #### `handleIpcAccept`
 
 ```up
@@ -4812,41 +5023,6 @@ func handleWebAccept()
 ```
 
 Accepts and serves one HTTP request on the lazily-initialized uplift Mobile Web Bridge socket.
-
-#### `handlePeerReadable`
-
-```up
-func handlePeerReadable(fd: int)
-```
-
-Reads and processes all complete v2 binary AEAD or v1 text frames ready on a connected peer socket.
-Uses a zero-allocation direct relay path for peer-to-peer v2 frames (verifying c2s Poly1305 tag & seq, re-sealing s2c with target peer's key & seq).
-
-| Parameter | Description |
-| --- | --- |
-| `fd` | Ready peer socket descriptor. |
-
-#### `step`
-
-```up
-func step(timeoutMs: int) -> int
-```
-
-Runs one non-blocking iteration of the `asyncio` event loop bounded by `timeoutMs`.
-
-| Parameter | Description |
-| --- | --- |
-| `timeoutMs` | Maximum wait time in milliseconds (0 returns immediately). |
-
-**Returns:** Number of I/O events dispatched.
-
-#### `stop`
-
-```up
-func stop()
-```
-
-Cleanly shuts down all peer sockets, listeners, and the `asyncio` event loop.
 
 ---
 
@@ -5082,6 +5258,7 @@ Represents an in-flight chunked binary file reassembly buffer (supporting both v
 | `receivedChunks` | `receivedChunks: Map<int,int>` |
 | `binaryMode` | `binaryMode: bool` |
 | `awaitCommit` | `awaitCommit: bool` |
+| `fromPartial` | `fromPartial: bool` |
 | `rawBuf` | `rawBuf: Bytes` |
 | `complete` | `complete: bool` |
 | `savedPath` | `savedPath: str` |
@@ -5113,7 +5290,7 @@ Initializes a new file reassembly buffer.
 func fileDefaultBinChunkBytes() -> int
 ```
 
-Default streaming binary chunk size for protocol v2 (64 KiB).
+Default streaming binary chunk size for protocol v2 (32 KiB for optimal pipelining and minimal host relay RSS).
 
 ### `fileSanitizeName`
 
@@ -5261,6 +5438,24 @@ Supplies the trailing SHA-256 commit digest with optional client hardware SHA-NI
 
 **Returns:** True once verified and written to disk.
 
+### `fileMarkChunkRaw`
+
+```up
+func fileMarkChunkRaw(state: FileTransferState, chunkIdx: int, dataLen: int, destDir: str, allowAccel: bool) -> bool
+```
+
+Marks a zero-copy in-place decrypted raw binary chunk as received (after caller already verified and decrypted directly into `state.rawBuf`) and finalizes once complete.
+
+| Parameter | Description |
+| --- | --- |
+| `state` | Active binary-mode FileTransferState. |
+| `chunkIdx` | Zero-based chunk index. |
+| `dataLen` | Number of raw binary bytes written into `state.rawBuf`. |
+| `destDir` | Destination directory for the verified output file. |
+| `allowAccel` | True on clients to allow hardware SHA-NI; false on host. |
+
+**Returns:** True once all chunks have arrived, SHA-256 verified, and the file was written cleanly.
+
 ### `fileAcceptChunkRaw`
 
 ```up
@@ -5375,6 +5570,31 @@ Reloads a previously saved partial binary transfer state from `destDir` for chun
 Source: `src/transport/ipc_peer.up`
 
 Near-zero-cost same-machine IPC transport using OS-native Unix Domain Sockets (`AF_UNIX`, `SOCK_STREAM`) with `0600` owner-only permissions and zero-CPU `asyncio` epoll/kqueue readiness.
+
+## Classes
+
+### `IpcEndpoint`
+
+```up
+class IpcEndpoint
+```
+
+Lightweight descriptor pair representing a bound Unix Domain Socket IPC endpoint.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `fd` | `fd: int` |
+| `sockPath` | `sockPath: str` |
+
+#### `init`
+
+```up
+func init()
+```
+
+Initializes an unbound IpcEndpoint.
 
 ## Functions
 
@@ -5873,6 +6093,30 @@ Cross-platform zero-copy raw binary socket I/O (`send`/`recv` directly on `Ptr`/
 
 ## Classes
 
+### `RawUdpPacket`
+
+```up
+class RawUdpPacket
+```
+
+Decoded IPv4 UDP datagram and sender address returned by `rawUdpRecvFrom`.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `data` | `data: str` |
+| `peerHost` | `peerHost: str` |
+| `peerPort` | `peerPort: int` |
+
+#### `init`
+
+```up
+func init()
+```
+
+Initializes an empty RawUdpPacket.
+
 ### `RawByteBuf`
 
 ```up
@@ -5889,6 +6133,7 @@ Reusable linear byte buffer eliminating per-frame string concatenations and heap
 | `cap` | `cap: int` |
 | `head` | `head: int` |
 | `tail` | `tail: int` |
+| `pk` | `pk: int` |
 
 #### `init`
 
@@ -5896,7 +6141,7 @@ Reusable linear byte buffer eliminating per-frame string concatenations and heap
 func init(initCap: int)
 ```
 
-Initializes a RawByteBuf with initial capacity `initCap` (minimum 256 bytes).
+Initializes a RawByteBuf with initial capacity `initCap` (minimum 256 bytes) and caches the host OS kind.
 
 | Parameter | Description |
 | --- | --- |
@@ -6028,7 +6273,7 @@ Reusable growable transmit byte buffer ensuring zero per-frame heap allocation o
 func init(initCap: int)
 ```
 
-Initializes a RawTxBuf with initial capacity `initCap`.
+Initializes a RawTxBuf with initial capacity `initCap` (`0` defers allocation until first `ensure`).
 
 | Parameter | Description |
 | --- | --- |
@@ -6066,6 +6311,14 @@ func rawPosixRecv(fd: int32, buf: Ptr, buflen: int64, flags: int32) -> int64
 
 POSIX `recv(2)` binding for Linux and macOS.
 
+### `rawPosixRecvfrom`
+
+```up
+func rawPosixRecvfrom(fd: int32, buf: Ptr, buflen: int64, flags: int32, addr: Ptr, addrlen: Ptr) -> int64
+```
+
+POSIX `recvfrom(2)` binding for Linux and macOS IPv4 UDP packets without static runtime TLS buffers.
+
 ### `rawLinuxErrnoPtr`
 
 ```up
@@ -6098,6 +6351,14 @@ func rawWinRecv(fd: int64, buf: Ptr, buflen: int32, flags: int32) -> int32
 
 Windows Winsock `recv` binding.
 
+### `rawWinRecvfrom`
+
+```up
+func rawWinRecvfrom(fd: int64, buf: Ptr, buflen: int32, flags: int32, addr: Ptr, addrlen: Ptr) -> int32
+```
+
+Windows Winsock `recvfrom` binding.
+
 ### `rawWinLastError`
 
 ```up
@@ -6112,7 +6373,7 @@ Windows Winsock `WSAGetLastError` binding.
 func rawPlatformKind() -> int
 ```
 
-Cached OS kind identifier (`1 = linux`, `2 = darwin/bsd`, `3 = windows`, `0 = unknown`).
+Detects the host OS kind identifier (`1 = linux`, `2 = darwin/bsd`, `3 = windows`, `0 = unknown`).
 
 ### `rawIoSupported`
 
@@ -6128,7 +6389,7 @@ Returns true when raw binary socket I/O (`send`/`recv`) is available on this pla
 func rawLastErrno(pk: int) -> int
 ```
 
-Returns the platform-specific socket error code after a negative `send`/`recv` call.
+Returns the platform-specific socket error code after a negative `send`/`recv` call (fast path without repeated `c.has_sym` lookups).
 
 | Parameter | Description |
 | --- | --- |
@@ -6166,6 +6427,23 @@ Returns true if `errCode` represents an interrupted syscall (`EINTR`/`WSAEINTR`)
 
 **Returns:** True for `EINTR`/`WSAEINTR`.
 
+### `rawWriteAllFast`
+
+```up
+func rawWriteAllFast(fd: int, buf: Ptr, n: int, pk: int) -> bool
+```
+
+Sends all `n` raw bytes at `buf` onto socket `fd` using a pre-cached platform kind `pk` (zero string allocations per send).
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Connected socket descriptor. |
+| `buf` | Pointer to contiguous raw bytes. |
+| `n` | Byte count to transmit. |
+| `pk` | Pre-cached platform kind (`1 = linux`, `2 = darwin/bsd`, `3 = windows`). |
+
+**Returns:** True if all `n` bytes were transmitted cleanly.
+
 ### `rawWriteAll`
 
 ```up
@@ -6182,6 +6460,23 @@ Sends all `n` raw bytes at `buf` onto socket `fd` using write-coalesced syscalls
 
 **Returns:** True if all `n` bytes were transmitted cleanly.
 
+### `rawRecvOnceFast`
+
+```up
+func rawRecvOnceFast(fd: int, buf: Ptr, maxLen: int, pk: int) -> int
+```
+
+Performs a single non-blocking or blocking raw `recv` directly into `buf` using pre-cached platform kind `pk`.
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Connected socket descriptor. |
+| `buf` | Destination raw memory pointer. |
+| `maxLen` | Maximum bytes to read. |
+| `pk` | Pre-cached platform kind (`1 = linux`, `2 = darwin/bsd`, `3 = windows`). |
+
+**Returns:** Positive byte count read, `0` on clean peer EOF, `-2` on `EAGAIN`/`EWOULDBLOCK`, or `-1` on fatal error.
+
 ### `rawRecvOnce`
 
 ```up
@@ -6197,6 +6492,51 @@ Performs a single non-blocking or blocking raw `recv` directly into `buf`.
 | `maxLen` | Maximum bytes to read. |
 
 **Returns:** Positive byte count read, `0` on clean peer EOF, `-2` on `EAGAIN`/`EWOULDBLOCK`, or `-1` on fatal error.
+
+### `rawWriteStr`
+
+```up
+func rawWriteStr(fd: int, s: str) -> int
+```
+
+Writes a UTF-8 string completely to socket `fd` without touching static runtime TLS buffers.
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Connected socket descriptor. |
+| `s` | String payload to write. |
+
+**Returns:** Number of bytes written (`len(s)` on success), or `-1` on error.
+
+### `rawReadStr`
+
+```up
+func rawReadStr(fd: int, maxBytes: int) -> str
+```
+
+Reads up to `maxBytes` from socket `fd` into a freshly allocated string without touching static runtime TLS buffers.
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Connected socket descriptor. |
+| `maxBytes` | Maximum byte count to read. |
+
+**Returns:** Received string bytes, or empty string on EOF/would-block/error.
+
+### `rawUdpRecvFrom`
+
+```up
+func rawUdpRecvFrom(fd: int, maxBytes: int) -> RawUdpPacket
+```
+
+Receives one IPv4 UDP datagram and extracts sender IPv4 host and port across Linux, macOS, and Windows without static runtime TLS buffers.
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Bound IPv4 UDP socket descriptor. |
+| `maxBytes` | Maximum payload bytes to receive. |
+
+**Returns:** Decoded RawUdpPacket (empty `data` on EAGAIN/timeout/error).
 
 ---
 
@@ -6256,7 +6596,7 @@ Initializes a disconnected PeerChannel with zero crypto hashing until authentica
 func close()
 ```
 
-Closes the underlying socket descriptor idempotently.
+Closes the underlying socket descriptor and any cached cipher context idempotently.
 
 #### `syncLegacyRxBuf`
 
@@ -6527,6 +6867,74 @@ Source: `src/web/server.up`
 
 Uplift-powered authenticated Mobile Web Bridge serving the flat monochrome UI and JSON API for iOS, Android, and desktop browsers.
 
+## Functions
+
+### `webBuildRouter`
+
+```up
+func webBuildRouter() -> Router
+```
+
+Builds the uplift Router table for the upcom Mobile Web UI and authenticated JSON endpoints.
+
+**Returns:** Configured uplift Router instance.
+
+### `webAuthPeer`
+
+```up
+func webAuthPeer(req: HttpRequest, roomKey: str) -> str
+```
+
+Checks whether an incoming uplift HttpRequest carries a valid HMAC web session token.
+
+| Parameter | Description |
+| --- | --- |
+| `req` | Parsed uplift HttpRequest. |
+| `roomKey` | Master room key. |
+
+**Returns:** Authenticated peer handle, or empty string if unauthorized.
+
+### `webHandleRequest`
+
+```up
+func webHandleRequest(req: HttpRequest, router: Router, state: WebBridgeState) -> HttpResponse
+```
+
+Dispatches one parsed uplift HttpRequest against the upcom WebBridgeState and returns an uplift HttpResponse.
+
+| Parameter | Description |
+| --- | --- |
+| `req` | Parsed uplift HttpRequest. |
+| `router` | Configured uplift Router. |
+| `state` | Shared WebBridgeState. |
+
+**Returns:** Configured uplift HttpResponse ready to write to the socket.
+
+### `webServeRawRequest`
+
+```up
+func webServeRawRequest(clientFd: int, rawReq: str, router: Router, state: WebBridgeState) -> bool
+```
+
+Parses raw HTTP bytes using uplift's zero-copy parser and serializes the response back onto `clientFd`.
+
+| Parameter | Description |
+| --- | --- |
+| `clientFd` | Connected browser socket descriptor. |
+| `rawReq` | Complete raw HTTP request string. |
+| `router` | Configured uplift Router. |
+| `state` | Shared WebBridgeState. |
+
+**Returns:** True if the HTTP request was valid and handled.
+
+---
+
+# Module `web.state`
+
+Source: `src/web/state.up`
+
+Lightweight shared in-memory bridge state connecting GroupHub with the optional uplift Mobile Web UI (decoupled from uplift HTTP/TOTP handlers for minimal host RSS).
+
 ## Classes
 
 ### `WebBridgeState`
@@ -6606,66 +7014,6 @@ Replaces the active peer roster displayed to connected web clients.
 | Parameter | Description |
 | --- | --- |
 | `listPeers` | Current peer handles. |
-
-## Functions
-
-### `webBuildRouter`
-
-```up
-func webBuildRouter() -> Router
-```
-
-Builds the uplift Router table for the upcom Mobile Web UI and authenticated JSON endpoints.
-
-**Returns:** Configured uplift Router instance.
-
-### `webAuthPeer`
-
-```up
-func webAuthPeer(req: HttpRequest, roomKey: str) -> str
-```
-
-Checks whether an incoming uplift HttpRequest carries a valid HMAC web session token.
-
-| Parameter | Description |
-| --- | --- |
-| `req` | Parsed uplift HttpRequest. |
-| `roomKey` | Master room key. |
-
-**Returns:** Authenticated peer handle, or empty string if unauthorized.
-
-### `webHandleRequest`
-
-```up
-func webHandleRequest(req: HttpRequest, router: Router, state: WebBridgeState) -> HttpResponse
-```
-
-Dispatches one parsed uplift HttpRequest against the upcom WebBridgeState and returns an uplift HttpResponse.
-
-| Parameter | Description |
-| --- | --- |
-| `req` | Parsed uplift HttpRequest. |
-| `router` | Configured uplift Router. |
-| `state` | Shared WebBridgeState. |
-
-**Returns:** Configured uplift HttpResponse ready to write to the socket.
-
-### `webServeRawRequest`
-
-```up
-func webServeRawRequest(clientFd: int, rawReq: str, router: Router, state: WebBridgeState) -> bool
-```
-
-Parses raw HTTP bytes using uplift's zero-copy parser and serializes the response back onto `clientFd`.
-
-| Parameter | Description |
-| --- | --- |
-| `clientFd` | Connected browser socket descriptor. |
-| `rawReq` | Complete raw HTTP request string. |
-| `router` | Configured uplift Router. |
-| `state` | Shared WebBridgeState. |
-
-**Returns:** True if the HTTP request was valid and handled.
 
 ---
 

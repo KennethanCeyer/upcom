@@ -10,7 +10,8 @@ import HttpRequest from uplift.protocol.http_parser
 import totpHexNibble, totpHexToBytes, totpBytesToHex, totpBase32Encode, totpBase32Decode, totpGenerateSecret, totpFormatSecret, totpComputeHotp, totpGenerateCodeAt, totpBuildOtpAuthUri, totpNormalizeRecoveryCode, totpGenerateRecoveryCodes, totpHashRecoveryCode, totpCleanSixDigits, TotpStore, totpLoadFile, totpSaveFile from core.totp
 import codeEncode from core.code
 import e2eeDeriveRoomKey from core.crypto_e2ee
-import WebBridgeState, webBuildRouter, webHandleRequest from web.server
+import WebBridgeState from web.state
+import webBuildRouter, webHandleRequest from web.server
 import cmdDispatch from cli.commands
 
 test "totp base32 rfc6238 test vectors and otpauth uri" {

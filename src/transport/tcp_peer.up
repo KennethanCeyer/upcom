@@ -1,7 +1,6 @@
 ##! Authenticated E2EE TCP peer channel built on up's first-class `tcp`/`net` modules, RFC 8439 ChaCha20-Poly1305 v2 binary framing, zero-copy raw socket I/O, and silent-drop anti-scanning.
 
 import c
-import tcp
 import net
 import crypto
 import time
@@ -9,7 +8,7 @@ import JoinCode, codeDecode, codeIsIpv6, codeFormatHostPort from core.code
 import aeadFrameMagic, aeadHeaderBytes, aeadTagBytes, aeadMaxFrameBody from core.aead_bin
 import E2eeSession, RateLimiter, e2eeDeriveRoomKey, e2eeKnockTag, e2eeVerifyKnock, e2eeWelcomeTag, e2eeVerifyWelcome from core.crypto_e2ee
 import WireEnvelope, protoSanitizePeerName, protoBuildKnockLine, protoBuildWelcomeLine, protoSealEnvelope, protoOpenEnvelope, protoEncodeFastEnvelope, protoDecodeFastEnvelope, protoBinKindCode, protoBinPayloadSize, protoEncodeBinEnvelope, protoDecodeBinEnvelope, protoEnvelopeToJson from core.protocol
-import rawIoSupported, rawWriteAll, rawRecvOnce, RawByteBuf, RawTxBuf from transport.raw_io
+import rawIoSupported, rawWriteAll, rawWriteAllFast, rawRecvOnce, rawRecvOnceFast, rawWriteStr, rawReadStr, RawByteBuf, RawTxBuf from transport.raw_io
 import ipcSocketPath, ipcConnect, ipcTuneBuffers from transport.ipc_peer
 import net6ConnectTimeout, net6PeerHost, net6PeerPort, net6IsBsd, net6SetIntOpt from transport.net6
 
@@ -53,17 +52,18 @@ class PeerChannel {
         this.useBinV2 = rawIoSupported()
         this.sess = E2eeSession("", "", "", false)
         this.rxBuf = ""
-        this.rxRaw = RawByteBuf(2048)
-        this.txRaw = RawTxBuf(512)
-        this.ptWork = RawTxBuf(512)
+        this.rxRaw = RawByteBuf(512)
+        this.txRaw = RawTxBuf(0)
+        this.ptWork = RawTxBuf(0)
         this.txFrames = 0
         this.rxFrames = 0
         this.txBytes = 0
         this.rxBytes = 0
     }
 
-    ## Closes the underlying socket descriptor idempotently.
+    ## Closes the underlying socket descriptor and any cached cipher context idempotently.
     func close() -> nil {
+        this.sess.close()
         if this.fd >= 0 {
             net.closeFd(this.fd)
             this.fd = -1
@@ -86,7 +86,7 @@ class PeerChannel {
         if !this.ok || this.fd < 0 { return false }
         if this.fastPlain {
             frame = protoEncodeFastEnvelope(env)
-            w = net.writeAllFd(this.fd, frame)
+            w = rawWriteStr(this.fd, frame)
             if w == len(frame) {
                 this.txFrames += 1
                 this.txBytes += w
@@ -116,13 +116,13 @@ class PeerChannel {
             outPtr = this.txRaw.ensure(ptLen + hdrTag + 1)
             frameLen = this.sess.sealBinFrame(kc, this.ptWork.mem.ptr(), ptLen, outPtr)
             if frameLen <= 0 { return false }
-            if !rawWriteAll(this.fd, outPtr, frameLen) { return false }
+            if !rawWriteAllFast(this.fd, outPtr, frameLen, this.rxRaw.pk) { return false }
             this.txFrames += 1
             this.txBytes += frameLen
             return true
         }
         frame = protoSealEnvelope(this.sess, env)
-        w = net.writeAllFd(this.fd, frame)
+        w = rawWriteStr(this.fd, frame)
         if w == len(frame) {
             this.txFrames += 1
             this.txBytes += w
@@ -162,7 +162,7 @@ class PeerChannel {
         if bl > 0 { _ = ptPtr.writeStr(off, body); off += bl }
         frameLen = this.sess.sealBinFrame(1, ptPtr, ptLen, outPtr)
         if frameLen <= 0 { return false }
-        if !rawWriteAll(this.fd, outPtr, frameLen) { return false }
+        if !rawWriteAllFast(this.fd, outPtr, frameLen, this.rxRaw.pk) { return false }
         this.txFrames += 1
         this.txBytes += frameLen
         return true
@@ -208,7 +208,7 @@ class PeerChannel {
         }
         frameLen = this.sess.sealLinkAuthFrame(12, bodyLen, outPtr)
         if frameLen <= 0 { return false }
-        if !rawWriteAll(this.fd, outPtr, frameLen) { return false }
+        if !rawWriteAllFast(this.fd, outPtr, frameLen, this.rxRaw.pk) { return false }
         this.txFrames += 1
         this.txBytes += frameLen
         return true
@@ -279,7 +279,7 @@ class PeerChannel {
                 n = this.rxRaw.recvFromFd(this.fd, 16384)
                 if n <= 0 { return "" }
             } else {
-                chunk = net.readFd(this.fd, 16384)
+                chunk = rawReadStr(this.fd, 16384)
                 if chunk == "" { return "" }
                 this.rxRaw.appendStr(chunk)
             }
@@ -311,7 +311,7 @@ func peerReadHandshakeInto(fd: int, maxBytes: int, ch: PeerChannel) -> str {
     bp = buf.ptr()
     total = 0
     while total < maxBytes {
-        n = rawRecvOnce(fd, bp.offset(total), maxBytes - total)
+        n = rawRecvOnceFast(fd, bp.offset(total), maxBytes - total, ch.rxRaw.pk)
         if n <= 0 { return "" }
         scanStart = total
         total += n
@@ -357,7 +357,7 @@ func peerDialIpcDecoded(jc: JoinCode, peerName: str, passphrase: str, timeoutMs:
     clientNonce = crypto.randomHex(16)
     knockTag = e2eeKnockTag(roomKey, clientNonce, cleanName)
     knockLine = protoBuildKnockLine(clientNonce, cleanName, knockTag)
-    if net.writeAllFd(fd, knockLine) != len(knockLine) {
+    if rawWriteStr(fd, knockLine) != len(knockLine) {
         net.closeFd(fd)
         ch.err = "failed sending ipc knock frame"
         ch.errKind = "connect"
@@ -446,7 +446,7 @@ func peerDialCode(codeStr: str, peerName: str, passphrase: str, timeoutMs: int) 
     clientNonce = crypto.randomHex(16)
     knockTag = e2eeKnockTag(roomKey, clientNonce, cleanName)
     knockLine = protoBuildKnockLine(clientNonce, cleanName, knockTag)
-    if net.writeAllFd(fd, knockLine) != len(knockLine) {
+    if rawWriteStr(fd, knockLine) != len(knockLine) {
         net.closeFd(fd)
         ch.err = "failed sending knock frame"
         ch.errKind = "connect"
@@ -566,7 +566,7 @@ func peerAcceptAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List<st
     serverNonce = crypto.randomHex(16)
     wTag = e2eeWelcomeTag(roomKey, clientNonce, serverNonce, assigned)
     wLine = protoBuildWelcomeLine(serverNonce, assigned, hostPeer, wTag)
-    if net.writeAllFd(fd, wLine) != len(wLine) {
+    if rawWriteStr(fd, wLine) != len(wLine) {
         net.closeFd(fd)
         ch.err = "failed writing welcome"
         ch.errKind = "io"
@@ -657,7 +657,7 @@ func peerAcceptIpcAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List
     serverNonce = crypto.randomHex(16)
     wTag = e2eeWelcomeTag(roomKey, clientNonce, serverNonce, assigned)
     wLine = protoBuildWelcomeLine(serverNonce, assigned, hostPeer, wTag)
-    if net.writeAllFd(fd, wLine) != len(wLine) {
+    if rawWriteStr(fd, wLine) != len(wLine) {
         net.closeFd(fd)
         ch.err = "failed writing ipc welcome"
         ch.errKind = "io"

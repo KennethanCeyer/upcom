@@ -2,8 +2,6 @@
 
 import os
 import net
-import tcp
-import udp
 import JoinCode, codeDecode, codeIsIpv6, codeFormatHostPort from core.code
 import clipDetectBackend from platform.clipboard
 import net6Supported, net6ListenTcp, net6ConnectTimeout, net6LocalIpv6 from transport.net6
@@ -86,10 +84,10 @@ func fwRunDoctor(optionalCode: str, timeoutMs: int) -> DoctorReport {
     rep.localIpv6 = net6LocalIpv6()
     rep.clipBackend = clipDetectBackend()
 
-    tl = tcp.listen("127.0.0.1", 0, 8)
-    if tl.isValid() {
+    tlFd = net.listenReuse("127.0.0.1", 0, 8)
+    if tlFd >= 0 {
         rep.tcpBindOk = true
-        tl.close()
+        net.closeFd(tlFd)
     } else {
         rep.notes.push("Local TCP bind check failed")
     }
@@ -102,10 +100,10 @@ func fwRunDoctor(optionalCode: str, timeoutMs: int) -> DoctorReport {
         }
     }
 
-    us = udp.bind("127.0.0.1", 0)
-    if us.isValid() {
+    usFd = net.udpBind("127.0.0.1", 0)
+    if usFd >= 0 {
         rep.udpBindOk = true
-        us.close()
+        net.closeFd(usFd)
     } else {
         rep.notes.push("Local UDP bind check failed")
     }

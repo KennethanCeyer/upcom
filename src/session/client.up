@@ -6,10 +6,10 @@ import asyncio
 import time
 import crypto
 import aeadFrameMagic, aeadHeaderBytes, aeadTagBytes, aeadMaxFrameBody from core.aead_bin
-import sha256RawHexAccel, sha256WarmAccel from core.sha256_raw
+import sha256AccelAvailable, sha256RawHexFast, sha256WarmAccel from core.sha256_raw
 import WireEnvelope, protoMakeMsg, protoMakeMsgOnChannel, protoMakeClip, protoMakePresence, protoMakeFileResume, protoFormatPresenceSnapshot, protoOpenEnvelope, protoDecodeFastEnvelope, protoDecodeBinEnvelope, protoSanitizeChannel from core.protocol
 import PeerChannel, peerDialCode from transport.tcp_peer
-import FileTransferState, filePrepareEnvelopes, filePrepareEnvelopesFrom, fileBeginReceive, fileAcceptChunk, fileAcceptChunkRaw, fileApplyCommitRawAccel, fileSanitizeName, fileDefaultBinChunkBytes, fileMissingChunks, fileFormatMissingCsv, fileSavePartialState, fileLoadPartialState from transfer.files
+import FileTransferState, filePrepareEnvelopes, filePrepareEnvelopesFrom, fileBeginReceive, fileAcceptChunk, fileAcceptChunkRaw, fileMarkChunkRaw, fileApplyCommitRawAccel, fileSanitizeName, fileDefaultBinChunkBytes, fileMissingChunks, fileFormatMissingCsv, fileSavePartialState, fileLoadPartialState from transfer.files
 import clipWrite from platform.clipboard
 import storeReceivedDir, storeAppendInbox, storeSaveSession, SessionRecord from session.store
 
@@ -24,6 +24,7 @@ class GroupClient {
     transfers: Map<str, FileTransferState>
     receivedDir: str
     autoClip: bool
+    shaAccel: bool
     code: str
     passphrase: str
 
@@ -38,6 +39,7 @@ class GroupClient {
         this.transfers = Map<str, FileTransferState>()
         this.receivedDir = ""
         this.autoClip = true
+        this.shaAccel = false
         this.code = ""
         this.passphrase = ""
     }
@@ -77,7 +79,11 @@ class GroupClient {
         if !ch.fastPlain {
             net.setNoDelay(ch.fd, true)
             _ = net.set_quickack(ch.fd)
-            sha256WarmAccel()
+            this.shaAccel = sha256AccelAvailable()
+            if this.shaAccel {
+                sha256WarmAccel()
+                _ = ch.sess.ensureClientEvp()
+            }
         }
         net.setNonBlocking(ch.fd, true)
         lp = asyncio.loopNew(16)
@@ -248,7 +254,7 @@ class GroupClient {
                 }
             }
 
-            digest = sha256RawHexAccel(rawPtr, byteSize)
+            digest = sha256RawHexFast(rawPtr, byteSize, this.shaAccel)
             commit = WireEnvelope()
             commit.kind = "file_commit"
             commit.fromPeer = this.channel.peerId
@@ -359,7 +365,7 @@ class GroupClient {
         } else if env.kind == "file_commit" {
             if this.transfers.has(env.msgId) {
                 fs = this.transfers[env.msgId]
-                done = fileApplyCommitRawAccel(fs, env.body, this.ensureReceivedDir(), true)
+                done = fileApplyCommitRawAccel(fs, env.body, this.ensureReceivedDir(), this.shaAccel)
                 if done {
                     doneEnv = WireEnvelope()
                     doneEnv.kind = "file"
@@ -426,12 +432,32 @@ class GroupClient {
         ctLen = bodyLen - metaLen - tagLen
         ctPtr = bodyPtr.offset(metaLen)
         e2eeTagPtr = bodyPtr.offset(metaLen + ctLen)
-        if !this.channel.sess.openE2eeChunk(tid, chunkIdx, bodyPtr, metaLen, ctPtr, ctLen, e2eeTagPtr, ctPtr) {
-            return false
+        if !this.transfers.has(tid) {
+            return this.channel.sess.openE2eeChunk(tid, chunkIdx, bodyPtr, metaLen, ctPtr, ctLen, e2eeTagPtr, ctPtr)
         }
-        if !this.transfers.has(tid) { return true }
         fs = this.transfers[tid]
-        done = fileAcceptChunkRaw(fs, chunkIdx, ctPtr, ctLen, this.ensureReceivedDir(), true)
+        done = false
+        if fs.binaryMode && !fs.complete && fs.err == "" && chunkIdx >= 0 && chunkIdx < fs.chunkTotal {
+            off = chunkIdx * fs.chunkBytes
+            if off >= 0 && off + ctLen <= fs.expectedSize {
+                dstPtr = ctPtr
+                if ctLen > 0 { dstPtr = fs.rawBuf.ptr().offset(off) }
+                if !this.channel.sess.openE2eeChunk(tid, chunkIdx, bodyPtr, metaLen, ctPtr, ctLen, e2eeTagPtr, dstPtr) {
+                    return false
+                }
+                done = fileMarkChunkRaw(fs, chunkIdx, ctLen, this.ensureReceivedDir(), this.shaAccel)
+            } else {
+                if !this.channel.sess.openE2eeChunk(tid, chunkIdx, bodyPtr, metaLen, ctPtr, ctLen, e2eeTagPtr, ctPtr) {
+                    return false
+                }
+                done = fileAcceptChunkRaw(fs, chunkIdx, ctPtr, ctLen, this.ensureReceivedDir(), this.shaAccel)
+            }
+        } else {
+            if !this.channel.sess.openE2eeChunk(tid, chunkIdx, bodyPtr, metaLen, ctPtr, ctLen, e2eeTagPtr, ctPtr) {
+                return false
+            }
+            done = fileAcceptChunkRaw(fs, chunkIdx, ctPtr, ctLen, this.ensureReceivedDir(), this.shaAccel)
+        }
         if done {
             doneEnv = WireEnvelope()
             doneEnv.kind = "file"
@@ -547,7 +573,7 @@ class GroupClient {
                     this.applyEnvelope(env)
                 }
             }
-            if closed || gotEagain { break }
+            if closed || gotEagain || (nRead > 0 && nRead < wantRead && this.channel.rxRaw.readable() == 0) { break }
         }
         if closed {
             this.disconnect()

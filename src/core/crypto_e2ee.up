@@ -2,8 +2,8 @@
 
 import c
 import crypto
-import aeadHexToBytes32, aeadChacha20Block, aeadPoly1305Tag, aeadConstEqPtr, aeadSealRaw, aeadOpenRaw, aeadFrameMagic, aeadHeaderBytes, aeadTagBytes from core.aead_bin
-import evpChacha20Poly1305Seal, evpChacha20Poly1305Open from core.sha256_raw
+import AeadScratch, aeadHexToBytes32, aeadChacha20Block, aeadPoly1305Tag, aeadConstEqPtr, aeadSealRaw, aeadOpenRaw, aeadFrameMagic, aeadHeaderBytes, aeadTagBytes from core.aead_bin
+import evpCtxNew, evpCtxFree, evpCipherChacha, evpCtxSeal, evpCtxOpen from core.sha256_raw
 
 ## Derives the master pre-shared room key from the 80-bit code secret and optional passphrase.
 ## @param secretHex 20-char hex room secret from the join code.
@@ -71,7 +71,10 @@ class E2eeSession {
     sendKeyRaw: CMem
     recvKeyRaw: CMem
     roomDataKey: CMem
-    scratch: CMem
+    scratch: AeadScratch
+    evpCtx: Ptr
+    evpCipher: Ptr
+    evpChecked: bool
 
     ## Initializes directional session keys derived from `roomKey`, `clientNonce`, and `serverNonce`.
     ## Passing an empty `roomKey` creates a zero-cost idle placeholder without hashing or allocating crypto scratch buffers.
@@ -83,6 +86,9 @@ class E2eeSession {
         this.sendSeq = 0
         this.recvSeq = 0
         this.hasRawKeys = false
+        this.evpCtx = c.null()
+        this.evpCipher = c.null()
+        this.evpChecked = false
         if roomKey == "" {
             this.sendKey = ""
             this.recvKey = ""
@@ -93,7 +99,7 @@ class E2eeSession {
             this.sendKeyRaw = c.alloc(1)
             this.recvKeyRaw = c.alloc(1)
             this.roomDataKey = c.alloc(1)
-            this.scratch = c.alloc(1)
+            this.scratch = AeadScratch(false)
             return
         }
         c2s = crypto.sha256("upcom-v1-c2s|" + roomKey + "|" + clientNonce + "|" + serverNonce)
@@ -117,11 +123,31 @@ class E2eeSession {
         this.sendKeyRaw = c.alloc(32)
         this.recvKeyRaw = c.alloc(32)
         this.roomDataKey = c.alloc(32)
-        this.scratch = c.alloc(192)
+        this.scratch = AeadScratch(true)
         okS = aeadHexToBytes32(this.sendKey, this.sendKeyRaw.ptr())
         okR = aeadHexToBytes32(this.recvKey, this.recvKeyRaw.ptr())
         okE = aeadHexToBytes32(e2e, this.roomDataKey.ptr())
         this.hasRawKeys = okS && okR && okE
+    }
+
+    ## Lazily initializes a reusable client-side OpenSSL `EVP_CIPHER_CTX` once per session (never invoked on host relays).
+    func ensureClientEvp() -> bool {
+        if !this.evpChecked {
+            this.evpChecked = true
+            this.evpCipher = evpCipherChacha()
+            if !this.evpCipher.isNull() {
+                this.evpCtx = evpCtxNew()
+            }
+        }
+        return !this.evpCtx.isNull()
+    }
+
+    ## Releases any cached native cipher context held by this session.
+    func close() -> nil {
+        if !this.evpCtx.isNull() {
+            evpCtxFree(this.evpCtx)
+            this.evpCtx = c.null()
+        }
     }
 
     ## Computes a deterministic 32-bit FNV-1a nonce salt from a transfer identifier string.
@@ -149,11 +175,11 @@ class E2eeSession {
         if !this.hasRawKeys || ptLen < 0 { return false }
         salt = this.tidNonceSalt(tid)
         nonceSeq = (salt << 32) | (chunkIdx & 4294967295)
-        if this.sendDir == "c2s" && ptLen >= 4096 {
+        if this.sendDir == "c2s" && ptLen >= 4096 && this.ensureClientEvp() {
             sc = this.scratch.ptr()
             sc.writeU32(0, 1160919365)
             sc.writeI64(4, nonceSeq)
-            if evpChacha20Poly1305Seal(this.roomDataKey.ptr(), sc, aadPtr, aadLen, pt, ptLen, ctOut, tagOut) {
+            if evpCtxSeal(this.evpCtx, this.evpCipher, sc.offset(184), this.roomDataKey.ptr(), sc, aadPtr, aadLen, pt, ptLen, ctOut, tagOut) {
                 return true
             }
         }
@@ -175,17 +201,17 @@ class E2eeSession {
         if !this.hasRawKeys || ctLen < 0 { return false }
         salt = this.tidNonceSalt(tid)
         nonceSeq = (salt << 32) | (chunkIdx & 4294967295)
-        if this.sendDir == "c2s" && ctLen >= 4096 {
+        if this.sendDir == "c2s" && ctLen >= 4096 && this.ensureClientEvp() {
             sc = this.scratch.ptr()
             sc.writeU32(0, 1160919365)
             sc.writeI64(4, nonceSeq)
-            rc = evpChacha20Poly1305Open(this.roomDataKey.ptr(), sc, aadPtr, aadLen, ct, ctLen, tagIn, ptOut)
+            rc = evpCtxOpen(this.evpCtx, this.evpCipher, sc.offset(184), this.roomDataKey.ptr(), sc, aadPtr, aadLen, ct, ctLen, tagIn, ptOut)
             if rc >= 0 { return rc == 1 }
         }
         return aeadOpenRaw(this.roomDataKey.ptr(), 1160919365, nonceSeq, aadPtr, aadLen, ct, ctLen, tagIn, ptOut, this.scratch.ptr())
     }
 
-    ## Authenticates an already-E2EE-encrypted payload (`outFrame + 14`) with a per-link monotonic Poly1305 transport tag (zero redundant ChaCha20 re-encryption on host relay).
+    ## Authenticates an already-E2EE-encrypted payload (`outFrame + 14`) with a per-link monotonic Poly1305 transport tag binding header, sequence, routing metadata, and the 16-byte E2EE Poly1305 tag.
     ## @param kindCode Frame kind code (e.g. `12` for `e2ee_file_chunk`).
     ## @param bodyLen Byte length of the already-encrypted body located at `outFrame + 14`.
     ## @param outFrame Output frame buffer pointer (14B header + `bodyLen` body + 16B link Poly1305 tag).
@@ -203,7 +229,23 @@ class E2eeSession {
         sc.writeU32(0, this.sendDirWord & 4294967295)
         sc.writeI64(4, seq)
         aeadChacha20Block(this.sendKeyRaw.ptr(), sc, 0, sc.offset(16))
-        aeadPoly1305Tag(sc.offset(16), outFrame, hdrLen, outFrame.offset(hdrLen), bodyLen, outFrame.offset(hdrLen + bodyLen), sc.offset(144))
+        bodyPtr = outFrame.offset(hdrLen)
+        aadLen = hdrLen
+        macPtr = bodyPtr
+        macLen = bodyLen
+        if kindCode == 12 && bodyLen >= 28 {
+            fl = int(bodyPtr.readU8(0)) & 255
+            tl = int(bodyPtr.readU8(1)) & 255
+            cl = int(bodyPtr.readU8(2)) & 255
+            il = int(bodyPtr.readU8(3)) & 255
+            metaLen = 12 + fl + tl + cl + il
+            if metaLen + 16 <= bodyLen {
+                aadLen = hdrLen + metaLen
+                macPtr = bodyPtr.offset(bodyLen - 16)
+                macLen = 16
+            }
+        }
+        aeadPoly1305Tag(sc.offset(16), outFrame, aadLen, macPtr, macLen, outFrame.offset(hdrLen + bodyLen), sc.offset(144))
         return hdrLen + bodyLen + aeadTagBytes()
     }
 
@@ -222,7 +264,24 @@ class E2eeSession {
         sc.writeU32(0, this.recvDirWord & 4294967295)
         sc.writeI64(4, seq)
         aeadChacha20Block(this.recvKeyRaw.ptr(), sc, 0, sc.offset(16))
-        aeadPoly1305Tag(sc.offset(16), frame, hdrLen, frame.offset(hdrLen), bodyLen, sc.offset(160), sc.offset(144))
+        kc = flags >> 1
+        bodyPtr = frame.offset(hdrLen)
+        aadLen = hdrLen
+        macPtr = bodyPtr
+        macLen = bodyLen
+        if kc == 12 && bodyLen >= 28 {
+            fl = int(bodyPtr.readU8(0)) & 255
+            tl = int(bodyPtr.readU8(1)) & 255
+            cl = int(bodyPtr.readU8(2)) & 255
+            il = int(bodyPtr.readU8(3)) & 255
+            metaLen = 12 + fl + tl + cl + il
+            if metaLen + 16 <= bodyLen {
+                aadLen = hdrLen + metaLen
+                macPtr = bodyPtr.offset(bodyLen - 16)
+                macLen = 16
+            }
+        }
+        aeadPoly1305Tag(sc.offset(16), frame, aadLen, macPtr, macLen, sc.offset(160), sc.offset(144))
         if !aeadConstEqPtr(sc.offset(160), frame.offset(hdrLen + bodyLen), 16) {
             return false
         }

@@ -262,14 +262,20 @@ func sha256WarmAccel() -> nil {
     evpCCtxFree(ctx)
 }
 
-## Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes using hardware-accelerated Linux `libcrypto` SHA-256 when available on clients, falling back transparently to pure-up SHA-256.
+## Returns true when hardware-accelerated Linux OpenSSL `SHA256` is available on the client OS.
+func sha256AccelAvailable() -> bool {
+    return os.platform().toLower().contains("linux") && c.has_sym("libcrypto.so.3|libcrypto.so.1.1", "SHA256")
+}
+
+## Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes using pre-checked `useAccel` (avoids repeated platform/symbol lookups).
 ## @param data Raw binary input pointer.
 ## @param dataLen Number of input bytes.
+## @param useAccel Pre-checked result of `sha256AccelAvailable()`.
 ## @returns 64-character lowercase hex SHA-256 digest.
-func sha256RawHexAccel(data: Ptr, dataLen: int) -> str {
+func sha256RawHexFast(data: Ptr, dataLen: int, useAccel: bool) -> str {
     out = c.alloc(32)
     op = out.ptr()
-    if dataLen >= 16384 && os.platform().toLower().contains("linux") && c.has_sym("libcrypto.so.3|libcrypto.so.1.1", "SHA256") {
+    if useAccel && dataLen >= 16384 {
         _ = sha256CLibCrypto(data, dataLen, op)
     } else {
         sha256RawPure(data, dataLen, op)
@@ -277,9 +283,82 @@ func sha256RawHexAccel(data: Ptr, dataLen: int) -> str {
     return aeadBytesToHex(op, 32)
 }
 
+## Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes using hardware-accelerated Linux `libcrypto` SHA-256 when available on clients, falling back transparently to pure-up SHA-256.
+## @param data Raw binary input pointer.
+## @param dataLen Number of input bytes.
+## @returns 64-character lowercase hex SHA-256 digest.
+func sha256RawHexAccel(data: Ptr, dataLen: int) -> str {
+    return sha256RawHexFast(data, dataLen, sha256AccelAvailable())
+}
+
 ## Returns true when hardware-accelerated Linux OpenSSL `EVP_chacha20_poly1305` is available on the client OS.
 func evpChachaAccelAvailable() -> bool {
     return os.platform().toLower().contains("linux") && c.has_sym("libcrypto.so.3|libcrypto.so.1.1", "EVP_chacha20_poly1305")
+}
+
+## Allocates a reusable OpenSSL `EVP_CIPHER_CTX` handle when hardware acceleration is available (caller must release via `evpCtxFree`).
+## @returns Non-null `EVP_CIPHER_CTX` pointer on Linux with OpenSSL, or `c.null()` otherwise.
+func evpCtxNew() -> Ptr {
+    if !evpChachaAccelAvailable() { return c.null() }
+    return evpCCtxNew()
+}
+
+## Returns the cached `EVP_chacha20_poly1305` cipher descriptor pointer when available (or `c.null()`).
+func evpCipherChacha() -> Ptr {
+    if !evpChachaAccelAvailable() { return c.null() }
+    return evpCChacha20Poly1305()
+}
+
+## Releases a reusable OpenSSL `EVP_CIPHER_CTX` handle safely (no-op if null).
+## @param ctx Handle allocated by `evpCtxNew`.
+func evpCtxFree(ctx: Ptr) -> nil {
+    if !ctx.isNull() { evpCCtxFree(ctx) }
+}
+
+## Seals raw bytes with RFC 8439 ChaCha20-Poly1305 using a pre-allocated reusable `EVP_CIPHER_CTX` (zero per-chunk allocations or symbol lookups).
+## @param ctx Reusable `EVP_CIPHER_CTX` pointer.
+## @param cipher Cached `EVP_chacha20_poly1305()` pointer.
+## @param outl4 4-byte caller-provided scratch pointer for output length.
+## @param key32 32-byte key pointer.
+## @param nonce12 12-byte RFC 8439 nonce pointer.
+## @param aadPtr Associated authenticated data pointer.
+## @param aadLen Byte length of AAD.
+## @param pt Plaintext input pointer.
+## @param ptLen Plaintext byte count.
+## @param ctOut Ciphertext output pointer (may alias `pt`).
+## @param tagOut 16-byte Poly1305 tag output pointer.
+## @returns True on success.
+func evpCtxSeal(ctx: Ptr, cipher: Ptr, outl4: Ptr, key32: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: int, pt: Ptr, ptLen: int, ctOut: Ptr, tagOut: Ptr) -> bool {
+    if ctx.isNull() || cipher.isNull() { return false }
+    ok = evpCEncInit(ctx, cipher, c.null(), key32, nonce12) == 1
+    if ok && aadLen > 0 { ok = evpCEncUpdate(ctx, c.null(), outl4, aadPtr, aadLen) == 1 }
+    if ok && ptLen > 0 { ok = evpCEncUpdate(ctx, ctOut, outl4, pt, ptLen) == 1 }
+    if ok { ok = evpCEncFinal(ctx, ctOut.offset(ptLen), outl4) == 1 && evpCCtxCtrl(ctx, 16, 16, tagOut) == 1 }
+    return ok
+}
+
+## Opens and verifies raw bytes with RFC 8439 ChaCha20-Poly1305 using a pre-allocated reusable `EVP_CIPHER_CTX` (zero per-chunk allocations).
+## @param ctx Reusable `EVP_CIPHER_CTX` pointer.
+## @param cipher Cached `EVP_chacha20_poly1305()` pointer.
+## @param outl4 4-byte caller-provided scratch pointer for output length.
+## @param key32 32-byte key pointer.
+## @param nonce12 12-byte RFC 8439 nonce pointer.
+## @param aadPtr Associated authenticated data pointer.
+## @param aadLen Byte length of AAD.
+## @param ct Ciphertext input pointer.
+## @param ctLen Ciphertext byte count.
+## @param tagIn Expected 16-byte Poly1305 tag pointer.
+## @param ptOut Plaintext output pointer (may alias `ct`).
+## @returns `1` if verified and decrypted, `0` if authentication failed, `-1` if ctx unavailable.
+func evpCtxOpen(ctx: Ptr, cipher: Ptr, outl4: Ptr, key32: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: int, ct: Ptr, ctLen: int, tagIn: Ptr, ptOut: Ptr) -> int {
+    if ctx.isNull() || cipher.isNull() { return -1 }
+    ok = evpCDecInit(ctx, cipher, c.null(), key32, nonce12) == 1
+    if ok && aadLen > 0 { ok = evpCDecUpdate(ctx, c.null(), outl4, aadPtr, aadLen) == 1 }
+    if ok && ctLen > 0 { ok = evpCDecUpdate(ctx, ptOut, outl4, ct, ctLen) == 1 }
+    fin = 0
+    if ok && evpCCtxCtrl(ctx, 17, 16, tagIn) == 1 { fin = int(evpCDecFinal(ctx, ptOut.offset(ctLen), outl4)) }
+    if fin > 0 { return 1 }
+    return 0
 }
 
 ## Hardware-accelerated RFC 8439 ChaCha20-Poly1305 seal via `libcrypto` (bit-for-bit identical to `aeadSealRaw`, used on client large chunks only).
@@ -297,10 +376,7 @@ func evpChacha20Poly1305Seal(key32: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: int,
     ctx = evpCCtxNew()
     if ctx.isNull() { return false }
     outl = c.alloc(4)
-    ok = evpCEncInit(ctx, evpCChacha20Poly1305(), c.null(), key32, nonce12) == 1
-    if ok && aadLen > 0 { ok = evpCEncUpdate(ctx, c.null(), outl.ptr(), aadPtr, aadLen) == 1 }
-    if ok && ptLen > 0 { ok = evpCEncUpdate(ctx, ctOut, outl.ptr(), pt, ptLen) == 1 }
-    if ok { ok = evpCEncFinal(ctx, ctOut.offset(ptLen), outl.ptr()) == 1 && evpCCtxCtrl(ctx, 16, 16, tagOut) == 1 }
+    ok = evpCtxSeal(ctx, evpCChacha20Poly1305(), outl.ptr(), key32, nonce12, aadPtr, aadLen, pt, ptLen, ctOut, tagOut)
     evpCCtxFree(ctx)
     return ok
 }
@@ -320,12 +396,7 @@ func evpChacha20Poly1305Open(key32: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: int,
     ctx = evpCCtxNew()
     if ctx.isNull() { return -1 }
     outl = c.alloc(4)
-    ok = evpCDecInit(ctx, evpCChacha20Poly1305(), c.null(), key32, nonce12) == 1
-    if ok && aadLen > 0 { ok = evpCDecUpdate(ctx, c.null(), outl.ptr(), aadPtr, aadLen) == 1 }
-    if ok && ctLen > 0 { ok = evpCDecUpdate(ctx, ptOut, outl.ptr(), ct, ctLen) == 1 }
-    fin = 0
-    if ok && evpCCtxCtrl(ctx, 17, 16, tagIn) == 1 { fin = int(evpCDecFinal(ctx, ptOut.offset(ctLen), outl.ptr())) }
+    rc = evpCtxOpen(ctx, evpCChacha20Poly1305(), outl.ptr(), key32, nonce12, aadPtr, aadLen, ct, ctLen, tagIn, ptOut)
     evpCCtxFree(ctx)
-    if fin > 0 { return 1 }
-    return 0
+    return rc
 }

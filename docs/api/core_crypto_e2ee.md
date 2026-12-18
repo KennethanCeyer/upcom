@@ -30,7 +30,10 @@ Stateful directional E2EE session cipher with monotonic anti-replay sequence cou
 | `sendKeyRaw` | `sendKeyRaw: CMem` |
 | `recvKeyRaw` | `recvKeyRaw: CMem` |
 | `roomDataKey` | `roomDataKey: CMem` |
-| `scratch` | `scratch: CMem` |
+| `scratch` | `scratch: AeadScratch` |
+| `evpCtx` | `evpCtx: Ptr` |
+| `evpCipher` | `evpCipher: Ptr` |
+| `evpChecked` | `evpChecked: bool` |
 
 #### `init`
 
@@ -47,6 +50,22 @@ Passing an empty `roomKey` creates a zero-cost idle placeholder without hashing 
 | `clientNonce` | 32-char client handshake nonce. |
 | `serverNonce` | 32-char server handshake nonce. |
 | `isServer` | True on the host side, false on the joining client side. |
+
+#### `ensureClientEvp`
+
+```up
+func ensureClientEvp() -> bool
+```
+
+Lazily initializes a reusable client-side OpenSSL `EVP_CIPHER_CTX` once per session (never invoked on host relays).
+
+#### `close`
+
+```up
+func close()
+```
+
+Releases any cached native cipher context held by this session.
 
 #### `tidNonceSalt`
 
@@ -110,7 +129,7 @@ Verifies the 16-byte end-to-end Poly1305 tag and decrypts a raw file chunk with 
 func sealLinkAuthFrame(kindCode: int, bodyLen: int, outFrame: Ptr) -> int
 ```
 
-Authenticates an already-E2EE-encrypted payload (`outFrame + 14`) with a per-link monotonic Poly1305 transport tag (zero redundant ChaCha20 re-encryption on host relay).
+Authenticates an already-E2EE-encrypted payload (`outFrame + 14`) with a per-link monotonic Poly1305 transport tag binding header, sequence, routing metadata, and the 16-byte E2EE Poly1305 tag.
 
 | Parameter | Description |
 | --- | --- |

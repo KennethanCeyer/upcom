@@ -6,11 +6,11 @@ import json
 import bytes
 import crypto
 import aeadHexVal from core.aead_bin
-import sha256RawHex, sha256RawHexAccel from core.sha256_raw
+import sha256RawHex, sha256RawHexFast from core.sha256_raw
 import WireEnvelope from core.protocol
 
-## Default streaming binary chunk size for protocol v2 (64 KiB).
-func fileDefaultBinChunkBytes() -> int { return 65536 }
+## Default streaming binary chunk size for protocol v2 (32 KiB for optimal pipelining and minimal host relay RSS).
+func fileDefaultBinChunkBytes() -> int { return 32768 }
 
 ## Represents an in-flight chunked binary file reassembly buffer (supporting both v1 hex chunks and v2 zero-copy raw binary chunks with chunk-level resume).
 class FileTransferState {
@@ -28,6 +28,7 @@ class FileTransferState {
     receivedChunks: Map<int, int>
     binaryMode: bool
     awaitCommit: bool
+    fromPartial: bool
     rawBuf: Bytes
     complete: bool
     savedPath: str
@@ -56,6 +57,7 @@ class FileTransferState {
         this.receivedChunks = Map<int, int>()
         this.binaryMode = false
         this.awaitCommit = false
+        this.fromPartial = false
         this.rawBuf = bytes.alloc(0)
         this.complete = false
         this.savedPath = ""
@@ -248,7 +250,7 @@ func fileFinalizeRawAccel(state: FileTransferState, destDir: str, allowAccel: bo
 
     actualDigest = ""
     if allowAccel {
-        actualDigest = sha256RawHexAccel(state.rawBuf.ptr(), state.expectedSize)
+        actualDigest = sha256RawHexFast(state.rawBuf.ptr(), state.expectedSize, true)
     } else {
         actualDigest = sha256RawHex(state.rawBuf.ptr(), state.expectedSize)
     }
@@ -264,11 +266,13 @@ func fileFinalizeRawAccel(state: FileTransferState, destDir: str, allowAccel: bo
         state.err = "failed to write received file"
         return false
     }
-    safeTid = fileSanitizeTransferId(state.transferId)
-    partData = path.join(destDir, "." + safeTid + ".part")
-    partMeta = path.join(destDir, "." + safeTid + ".part.json")
-    if file.exists(partData) { _ = file.remove(partData) }
-    if file.exists(partMeta) { _ = file.remove(partMeta) }
+    if state.fromPartial {
+        safeTid = fileSanitizeTransferId(state.transferId)
+        partData = path.join(destDir, "." + safeTid + ".part")
+        partMeta = path.join(destDir, "." + safeTid + ".part.json")
+        if file.exists(partData) { _ = file.remove(partData) }
+        if file.exists(partMeta) { _ = file.remove(partMeta) }
+    }
 
     state.savedPath = outPath
     state.complete = true
@@ -303,6 +307,25 @@ func fileApplyCommitRawAccel(state: FileTransferState, sha256Hex: str, destDir: 
     state.expectedSha256 = sha256Hex
     state.awaitCommit = false
     if state.chunksReceived < state.chunkTotal { return false }
+    return fileFinalizeRawAccel(state, destDir, allowAccel)
+}
+
+## Marks a zero-copy in-place decrypted raw binary chunk as received (after caller already verified and decrypted directly into `state.rawBuf`) and finalizes once complete.
+## @param state Active binary-mode FileTransferState.
+## @param chunkIdx Zero-based chunk index.
+## @param dataLen Number of raw binary bytes written into `state.rawBuf`.
+## @param destDir Destination directory for the verified output file.
+## @param allowAccel True on clients to allow hardware SHA-NI; false on host.
+## @returns True once all chunks have arrived, SHA-256 verified, and the file was written cleanly.
+func fileMarkChunkRaw(state: FileTransferState, chunkIdx: int, dataLen: int, destDir: str, allowAccel: bool) -> bool {
+    if state.complete || state.err != "" { return state.complete }
+    if !state.receivedChunks.has(chunkIdx) {
+        state.receivedChunks[chunkIdx] = dataLen
+        state.chunksReceived += 1
+    }
+    if state.chunksReceived < state.chunkTotal || state.awaitCommit {
+        return false
+    }
     return fileFinalizeRawAccel(state, destDir, allowAccel)
 }
 
@@ -519,6 +542,7 @@ func fileLoadPartialState(transferId: str, destDir: str) -> FileTransferState {
     if raw.len() != st.expectedSize { return empty }
     st.rawBuf = raw
     st.binaryMode = true
+    st.fromPartial = true
     if doc.has("received") && doc.get("received").kind() == "array" {
         arr = doc.get("received")
         for i in range(arr.len()) {

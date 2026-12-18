@@ -131,6 +131,30 @@ func sha256WarmAccel()
 
 Pre-resolves the optional Linux `libcrypto` SHA-256 and EVP ChaCha20-Poly1305 symbols on client connections (never runs on macOS/Windows or host).
 
+### `sha256AccelAvailable`
+
+```up
+func sha256AccelAvailable() -> bool
+```
+
+Returns true when hardware-accelerated Linux OpenSSL `SHA256` is available on the client OS.
+
+### `sha256RawHexFast`
+
+```up
+func sha256RawHexFast(data: Ptr, dataLen: int, useAccel: bool) -> str
+```
+
+Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes using pre-checked `useAccel` (avoids repeated platform/symbol lookups).
+
+| Parameter | Description |
+| --- | --- |
+| `data` | Raw binary input pointer. |
+| `dataLen` | Number of input bytes. |
+| `useAccel` | Pre-checked result of `sha256AccelAvailable()`. |
+
+**Returns:** 64-character lowercase hex SHA-256 digest.
+
 ### `sha256RawHexAccel`
 
 ```up
@@ -153,6 +177,84 @@ func evpChachaAccelAvailable() -> bool
 ```
 
 Returns true when hardware-accelerated Linux OpenSSL `EVP_chacha20_poly1305` is available on the client OS.
+
+### `evpCtxNew`
+
+```up
+func evpCtxNew() -> Ptr
+```
+
+Allocates a reusable OpenSSL `EVP_CIPHER_CTX` handle when hardware acceleration is available (caller must release via `evpCtxFree`).
+
+**Returns:** Non-null `EVP_CIPHER_CTX` pointer on Linux with OpenSSL, or `c.null()` otherwise.
+
+### `evpCipherChacha`
+
+```up
+func evpCipherChacha() -> Ptr
+```
+
+Returns the cached `EVP_chacha20_poly1305` cipher descriptor pointer when available (or `c.null()`).
+
+### `evpCtxFree`
+
+```up
+func evpCtxFree(ctx: Ptr)
+```
+
+Releases a reusable OpenSSL `EVP_CIPHER_CTX` handle safely (no-op if null).
+
+| Parameter | Description |
+| --- | --- |
+| `ctx` | Handle allocated by `evpCtxNew`. |
+
+### `evpCtxSeal`
+
+```up
+func evpCtxSeal(ctx: Ptr, cipher: Ptr, outl4: Ptr, key32: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: int, pt: Ptr, ptLen: int, ctOut: Ptr, tagOut: Ptr) -> bool
+```
+
+Seals raw bytes with RFC 8439 ChaCha20-Poly1305 using a pre-allocated reusable `EVP_CIPHER_CTX` (zero per-chunk allocations or symbol lookups).
+
+| Parameter | Description |
+| --- | --- |
+| `ctx` | Reusable `EVP_CIPHER_CTX` pointer. |
+| `cipher` | Cached `EVP_chacha20_poly1305()` pointer. |
+| `outl4` | 4-byte caller-provided scratch pointer for output length. |
+| `key32` | 32-byte key pointer. |
+| `nonce12` | 12-byte RFC 8439 nonce pointer. |
+| `aadPtr` | Associated authenticated data pointer. |
+| `aadLen` | Byte length of AAD. |
+| `pt` | Plaintext input pointer. |
+| `ptLen` | Plaintext byte count. |
+| `ctOut` | Ciphertext output pointer (may alias `pt`). |
+| `tagOut` | 16-byte Poly1305 tag output pointer. |
+
+**Returns:** True on success.
+
+### `evpCtxOpen`
+
+```up
+func evpCtxOpen(ctx: Ptr, cipher: Ptr, outl4: Ptr, key32: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: int, ct: Ptr, ctLen: int, tagIn: Ptr, ptOut: Ptr) -> int
+```
+
+Opens and verifies raw bytes with RFC 8439 ChaCha20-Poly1305 using a pre-allocated reusable `EVP_CIPHER_CTX` (zero per-chunk allocations).
+
+| Parameter | Description |
+| --- | --- |
+| `ctx` | Reusable `EVP_CIPHER_CTX` pointer. |
+| `cipher` | Cached `EVP_chacha20_poly1305()` pointer. |
+| `outl4` | 4-byte caller-provided scratch pointer for output length. |
+| `key32` | 32-byte key pointer. |
+| `nonce12` | 12-byte RFC 8439 nonce pointer. |
+| `aadPtr` | Associated authenticated data pointer. |
+| `aadLen` | Byte length of AAD. |
+| `ct` | Ciphertext input pointer. |
+| `ctLen` | Ciphertext byte count. |
+| `tagIn` | Expected 16-byte Poly1305 tag pointer. |
+| `ptOut` | Plaintext output pointer (may alias `ct`). |
+
+**Returns:** `1` if verified and decrypted, `0` if authentication failed, `-1` if ctx unavailable.
 
 ### `evpChacha20Poly1305Seal`
 

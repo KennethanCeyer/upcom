@@ -4,6 +4,31 @@ Source: `src/transport/ipc_peer.up`
 
 Near-zero-cost same-machine IPC transport using OS-native Unix Domain Sockets (`AF_UNIX`, `SOCK_STREAM`) with `0600` owner-only permissions and zero-CPU `asyncio` epoll/kqueue readiness.
 
+## Classes
+
+### `IpcEndpoint`
+
+```up
+class IpcEndpoint
+```
+
+Lightweight descriptor pair representing a bound Unix Domain Socket IPC endpoint.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `fd` | `fd: int` |
+| `sockPath` | `sockPath: str` |
+
+#### `init`
+
+```up
+func init()
+```
+
+Initializes an unbound IpcEndpoint.
+
 ## Functions
 
 ### `ipcCSocket`

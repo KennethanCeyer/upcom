@@ -7,6 +7,18 @@ import path
 import net
 import crypto
 
+## Lightweight descriptor pair representing a bound Unix Domain Socket IPC endpoint.
+class IpcEndpoint {
+    fd: int
+    sockPath: str
+
+    ## Initializes an unbound IpcEndpoint.
+    func init() {
+        this.fd = -1
+        this.sockPath = ""
+    }
+}
+
 ## POSIX `socket(2)` binding for creating Unix Domain Sockets.
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "socket")
 func ipcCSocket(domain: int32, ty: int32, proto: int32) -> int32

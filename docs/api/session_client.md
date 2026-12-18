@@ -27,6 +27,7 @@ Connected peer client supporting reactive event-driven waits, multiplexed channe
 | `transfers` | `transfers: Map<str,FileTransferState>` |
 | `receivedDir` | `receivedDir: str` |
 | `autoClip` | `autoClip: bool` |
+| `shaAccel` | `shaAccel: bool` |
 | `code` | `code: str` |
 | `passphrase` | `passphrase: str` |
 

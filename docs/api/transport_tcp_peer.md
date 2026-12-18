@@ -54,7 +54,7 @@ Initializes a disconnected PeerChannel with zero crypto hashing until authentica
 func close()
 ```
 
-Closes the underlying socket descriptor idempotently.
+Closes the underlying socket descriptor and any cached cipher context idempotently.
 
 #### `syncLegacyRxBuf`
 

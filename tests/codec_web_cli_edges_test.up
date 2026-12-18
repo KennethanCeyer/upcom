@@ -10,7 +10,8 @@ import codeB32EncodeGrouped, codeCrc8, codeDecode, codeEncode, codeFormatHostPor
 import e2eeDeriveRoomKey from core.crypto_e2ee
 import WireEnvelope, protoBuildPresenceJson, protoFormatPresenceSnapshot from core.protocol
 import fileAcceptChunk, fileBeginReceive from transfer.files
-import WebBridgeState, webBuildRouter, webHandleRequest from web.server
+import WebBridgeState from web.state
+import webBuildRouter, webHandleRequest from web.server
 import GroupHub from session.hub
 import GroupClient from session.client
 import suggestAnalyze from cli.suggest

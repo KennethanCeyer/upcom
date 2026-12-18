@@ -4,6 +4,44 @@ Source: `src/core/aead_bin.up`
 
 High-performance zero-allocation RFC 8439 ChaCha20-Poly1305 AEAD (upcom protocol v2).
 
+## Classes
+
+### `AeadScratch`
+
+```up
+class AeadScratch
+```
+
+Reusable 192-byte scratch buffer for zero-allocation RFC 8439 ChaCha20-Poly1305 seal/open operations.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `mem` | `mem: CMem` |
+
+#### `init`
+
+```up
+func init(active: bool)
+```
+
+Allocates an idle 1-byte placeholder or full 192-byte AEAD scratch buffer.
+
+| Parameter | Description |
+| --- | --- |
+| `active` | True to allocate 192 bytes immediately; false for a 1-byte idle placeholder. |
+
+#### `ptr`
+
+```up
+func ptr() -> Ptr
+```
+
+Returns the raw pointer to the scratch buffer.
+
+**Returns:** Scratch buffer pointer.
+
 ## Functions
 
 ### `aeadFrameMagic`
@@ -123,7 +161,7 @@ Supports full in-place operation (`src == dst`).
 func aeadChacha20Block(k: Ptr, nonce12: Ptr, ctr: int, out64: Ptr)
 ```
 
-Generates a single 64-byte RFC 8439 ChaCha20 keystream block at `out64` using `aeadChacha20Xor` (eliminates duplicate round code).
+Generates a single 64-byte RFC 8439 ChaCha20 keystream block at `out64` directly with zero memory reads.
 
 | Parameter | Description |
 | --- | --- |
