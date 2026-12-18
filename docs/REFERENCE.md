@@ -4311,6 +4311,7 @@ Connected peer client supporting reactive event-driven waits, multiplexed channe
 | `receivedDir` | `receivedDir: str` |
 | `autoClip` | `autoClip: bool` |
 | `shaAccel` | `shaAccel: bool` |
+| `memStreamBusy` | `memStreamBusy: bool` |
 | `fileIoBuf` | `fileIoBuf: RawTxBuf` |
 | `shaCtx` | `shaCtx: CMem` |
 | `shaOut` | `shaOut: CMem` |
@@ -5365,6 +5366,8 @@ Represents an in-flight chunked binary file reassembly buffer (supporting both v
 | `streamPath` | `streamPath: str` |
 | `streamNextIdx` | `streamNextIdx: int` |
 | `streamWritten` | `streamWritten: int` |
+| `memStream` | `memStream: bool` |
+| `memPtr` | `memPtr: Ptr` |
 | `shaCtx` | `shaCtx: CMem` |
 | `complete` | `complete: bool` |
 | `savedPath` | `savedPath: str` |
@@ -5396,7 +5399,7 @@ Initializes a new file reassembly buffer.
 func fileDefaultBinChunkBytes() -> int
 ```
 
-Default streaming binary chunk size for protocol v2 (128 KiB for optimal throughput and low host relay RSS).
+Default streaming binary chunk size for protocol v2 (64 KiB for optimal pipelining, L2 locality, and low host relay RSS).
 
 ### `fileSanitizeName`
 
@@ -5526,6 +5529,22 @@ Supplies the trailing SHA-256 commit digest for a streaming `shaMode == 2` binar
 | `destDir` | Destination directory for the verified output file. |
 
 **Returns:** True once verified and written to disk.
+
+### `fileBeginReceiveMemStream`
+
+```up
+func fileBeginReceiveMemStream(env: WireEnvelope, destDir: str, bufPtr: Ptr) -> FileTransferState
+```
+
+Starts a zero-mmap in-memory streaming receive into a pre-allocated reusable client buffer (`<= 256 KiB`), verifying incremental SHA-256 before writing once to disk.
+
+| Parameter | Description |
+| --- | --- |
+| `env` | Received `file_meta` WireEnvelope. |
+| `destDir` | Destination directory where the verified output file will be written on commit. |
+| `bufPtr` | Caller-owned reusable buffer pointer with capacity >= `env.fileSize`. |
+
+**Returns:** Initialized FileTransferState with `memStream = true`.
 
 ### `fileBeginReceiveStream`
 
@@ -6995,6 +7014,43 @@ Zero-allocation fast path sending a UTF-8 chat/agent message in a v2 ChaCha20-Po
 | `tsMs` | Timestamp in milliseconds. |
 
 **Returns:** True if transmitted cleanly.
+
+#### `sealEnvelopeAt`
+
+```up
+func sealEnvelopeAt(env: WireEnvelope, outPtr: Ptr) -> int
+```
+
+Seals a WireEnvelope into a v2 binary AEAD frame directly at caller-provided `outPtr` (for write-coalesced multi-frame sends).
+
+| Parameter | Description |
+| --- | --- |
+| `env` | Envelope to encode and seal. |
+| `outPtr` | Output buffer pointer with sufficient capacity. |
+
+**Returns:** Encoded wire frame length in bytes, or `0` on failure.
+
+#### `sealE2eeChunkAt`
+
+```up
+func sealE2eeChunkAt(fromPeer: str, toPeer: str, channel: str, transferId: str, chunkIdx: int, chunkTotal: int, rawData: Ptr, rawLen: int, outPtr: Ptr) -> int
+```
+
+Seals a true E2EE (`kindCode == 12`) raw binary file chunk directly at caller-provided `outPtr` (for write-coalesced sends).
+
+| Parameter | Description |
+| --- | --- |
+| `fromPeer` | Sender handle. |
+| `toPeer` | Target handle or `"all"`. |
+| `channel` | Optional multiplexed channel name. |
+| `transferId` | Transfer identifier. |
+| `chunkIdx` | Zero-based chunk index. |
+| `chunkTotal` | Total chunks in transfer. |
+| `rawData` | Pointer to raw binary chunk bytes. |
+| `rawLen` | Number of raw bytes in this chunk. |
+| `outPtr` | Output frame buffer pointer. |
+
+**Returns:** Encoded wire frame length in bytes, or `0` on failure.
 
 #### `sendE2eeFileChunk`
 

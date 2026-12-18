@@ -28,6 +28,7 @@ Connected peer client supporting reactive event-driven waits, multiplexed channe
 | `receivedDir` | `receivedDir: str` |
 | `autoClip` | `autoClip: bool` |
 | `shaAccel` | `shaAccel: bool` |
+| `memStreamBusy` | `memStreamBusy: bool` |
 | `fileIoBuf` | `fileIoBuf: RawTxBuf` |
 | `shaCtx` | `shaCtx: CMem` |
 | `shaOut` | `shaOut: CMem` |

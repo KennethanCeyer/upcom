@@ -15,7 +15,7 @@ import sha256RawPure, sha256RawHex, sha256WarmAccel, sha256AccelAvailable, sha25
 import E2eeSession from core.crypto_e2ee
 import WireEnvelope, protoSanitizeChannel, protoMakeMsgOnChannel, protoMakeFileResume, protoMakeClip, protoMakePeers, protoMakePresence, protoBinKindCode, protoBinKindName, protoBinPayloadSize, protoEncodeBinEnvelope, protoDecodeBinEnvelope, protoEncodeBinFileChunk, protoBinPeekTarget, protoBinPeekFrom from core.protocol
 import rawPlatformKind, rawIoSupported, rawIsWouldBlock, rawIsIntr, rawWriteAll, rawRecvOnce, rawWriteStr, rawReadStr, rawUdpRecvFrom, rawTuneTcpBuffers, rawWaitWritable, rawPeerHost4, rawPeerPort4, rawFileOpenRead, rawFileOpenWrite, rawFileSize, rawFileRead, rawFileWriteAll, rawFileClose, RawByteBuf, RawTxBuf from transport.raw_io
-import FileTransferState, fileBeginReceive, fileBeginReceiveStream, fileAcceptStreamChunk, fileCloseStream, fileAcceptChunkRaw, fileApplyCommitRaw, fileApplyCommitRawAccel, fileFinalizeRaw, fileMissingChunks, fileFormatMissingCsv, fileParseMissingCsv, fileSavePartialState, fileLoadPartialState, filePrepareEnvelopesFrom, fileSanitizeTransferId from transfer.files
+import FileTransferState, fileBeginReceive, fileBeginReceiveStream, fileBeginReceiveMemStream, fileAcceptStreamChunk, fileCloseStream, fileAcceptChunkRaw, fileApplyCommitRaw, fileApplyCommitRawAccel, fileFinalizeRaw, fileMissingChunks, fileFormatMissingCsv, fileParseMissingCsv, fileSavePartialState, fileLoadPartialState, filePrepareEnvelopesFrom, fileSanitizeTransferId from transfer.files
 import GroupHub, HubPeer from session.hub
 import GroupClient from session.client
 import PeerChannel from transport.tcp_peer
@@ -443,6 +443,23 @@ test "resumable chunked binary file transfer save/load partial state and streami
         stS4 = fileBeginReceiveStream(sm, tmpDir, true)
         fileCloseStream(stS4)
         assertEq(stS4.streamFd, -1)
+
+        # In-memory zero-mmap streaming receive (memStream) tamper, size-mismatch, out-of-order, and unwritable-dest checks
+        mBuf = bytes.alloc(1024)
+        mBuf.ptr().copyFrom(raw.ptr(), 1024)
+        stM1 = fileBeginReceiveMemStream(sm, tmpDir, mBuf.ptr())
+        assertTrue(stM1.memStream)
+        assertFalse(fileAcceptStreamChunk(stM1, 1, mBuf.ptr(), 512))
+        stM2 = fileBeginReceiveMemStream(sm, tmpDir, mBuf.ptr())
+        assertFalse(fileApplyCommitRawAccel(stM2, expectedSha, tmpDir, true))
+        stM3 = fileBeginReceiveMemStream(sm, tmpDir, mBuf.ptr())
+        assertTrue(fileAcceptStreamChunk(stM3, 0, mBuf.ptr().offset(0), 512))
+        assertTrue(fileAcceptStreamChunk(stM3, 1, mBuf.ptr().offset(512), 512))
+        assertFalse(fileApplyCommitRawAccel(stM3, "0".repeat(64), tmpDir, true))
+        stM4 = fileBeginReceiveMemStream(sm, "/nonexistent-dir-999/sub", mBuf.ptr())
+        assertTrue(fileAcceptStreamChunk(stM4, 0, mBuf.ptr().offset(0), 512))
+        assertTrue(fileAcceptStreamChunk(stM4, 1, mBuf.ptr().offset(512), 512))
+        assertFalse(fileApplyCommitRawAccel(stM4, expectedSha, "/nonexistent-dir-999/sub", true))
     }
 
     # filePrepareEnvelopesFrom subset
@@ -506,7 +523,7 @@ test "live tcp v2 binary aead p2p relay, multiplexed channels, streaming 140KiB 
     expHash = sha256RawHex(fBytes.ptr(), 143360)
 
     sentN = c1.sendFileOnChannel("peer-b", "releases", binPath)
-    assertEq(sentN, 3) # 1 meta + 2 chunks (128K + 12K)
+    assertEq(sentN, 4) # 1 meta + 3 chunks (64K + 64K + 12K)
     gotFile = false
     for t in range(200) {
         c2.waitReactive(20)
@@ -523,6 +540,28 @@ test "live tcp v2 binary aead p2p relay, multiplexed channels, streaming 140KiB 
     assertTrue(gotFile)
     assertTrue(c1.channel.txFrames >= 5)
     assertTrue(c2.channel.rxFrames >= 5)
+    c2.inbox.clear()
+
+    # Large >256 KiB streaming direct-to-file E2EE transfer (exercises O(1)-RAM streamFd path live)
+    bigPath = path.join(tmpBase, "stream_268k.bin")
+    bigBytes = bytes.alloc(270336)
+    for bi in range(270336) { bigBytes.ptr().writeU8(bi, (bi * 13 + 7) & 255) }
+    assertEq(file.writeBytes(bigPath, bigBytes), 270336)
+    expBigHash = sha256RawHex(bigBytes.ptr(), 270336)
+    assertEq(c1.sendFileOnChannel("peer-b", "releases", bigPath), 6)
+    gotBig = false
+    for t in range(200) {
+        c2.waitReactive(20)
+        for ii in range(len(c2.inbox)) {
+            if c2.inbox[ii].kind == "file" && c2.inbox[ii].fileName == "stream_268k.bin" {
+                gotBig = true
+                assertEq(c2.inbox[ii].fileSize, 270336)
+                assertEq(c2.inbox[ii].fileSha256, expBigHash)
+            }
+        }
+        if gotBig { break }
+    }
+    assertTrue(gotBig)
     c2.inbox.clear()
 
     # Broadcast binary file (delivers to BOTH host and peer-b!)
@@ -756,8 +795,10 @@ test "live tcp v2 binary aead p2p relay, multiplexed channels, streaming 140KiB 
         unitHub.routeEnvelope("sender-x", v1f[vi])
     }
     assertTrue(len(unitHub.hostInbox) >= 1)
-    # Also exercise HubPeer.init preserving legacy rxBuf
+    # Also exercise HubPeer.init preserving legacy rxBuf + idle PeerChannel sealEnvelopeAt/sealE2eeChunkAt guards
     fakeCh = PeerChannel()
+    assertEq(fakeCh.sealEnvelopeAt(WireEnvelope(), c.alloc(64).ptr()), 0)
+    assertEq(fakeCh.sealE2eeChunkAt("a", "b", "", "t", 0, 1, c.alloc(8).ptr(), 8, c.alloc(64).ptr()), 0)
     fakeCh.remotePeer = "coalesced"
     fakeCh.rxBuf = "hello\n"
     hpCo = HubPeer(fakeCh)

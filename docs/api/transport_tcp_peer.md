@@ -96,6 +96,43 @@ Zero-allocation fast path sending a UTF-8 chat/agent message in a v2 ChaCha20-Po
 
 **Returns:** True if transmitted cleanly.
 
+#### `sealEnvelopeAt`
+
+```up
+func sealEnvelopeAt(env: WireEnvelope, outPtr: Ptr) -> int
+```
+
+Seals a WireEnvelope into a v2 binary AEAD frame directly at caller-provided `outPtr` (for write-coalesced multi-frame sends).
+
+| Parameter | Description |
+| --- | --- |
+| `env` | Envelope to encode and seal. |
+| `outPtr` | Output buffer pointer with sufficient capacity. |
+
+**Returns:** Encoded wire frame length in bytes, or `0` on failure.
+
+#### `sealE2eeChunkAt`
+
+```up
+func sealE2eeChunkAt(fromPeer: str, toPeer: str, channel: str, transferId: str, chunkIdx: int, chunkTotal: int, rawData: Ptr, rawLen: int, outPtr: Ptr) -> int
+```
+
+Seals a true E2EE (`kindCode == 12`) raw binary file chunk directly at caller-provided `outPtr` (for write-coalesced sends).
+
+| Parameter | Description |
+| --- | --- |
+| `fromPeer` | Sender handle. |
+| `toPeer` | Target handle or `"all"`. |
+| `channel` | Optional multiplexed channel name. |
+| `transferId` | Transfer identifier. |
+| `chunkIdx` | Zero-based chunk index. |
+| `chunkTotal` | Total chunks in transfer. |
+| `rawData` | Pointer to raw binary chunk bytes. |
+| `rawLen` | Number of raw bytes in this chunk. |
+| `outPtr` | Output frame buffer pointer. |
+
+**Returns:** Encoded wire frame length in bytes, or `0` on failure.
+
 #### `sendE2eeFileChunk`
 
 ```up

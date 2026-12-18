@@ -168,6 +168,71 @@ class PeerChannel {
         return true
     }
 
+    ## Seals a WireEnvelope into a v2 binary AEAD frame directly at caller-provided `outPtr` (for write-coalesced multi-frame sends).
+    ## @param env Envelope to encode and seal.
+    ## @param outPtr Output buffer pointer with sufficient capacity.
+    ## @returns Encoded wire frame length in bytes, or `0` on failure.
+    func sealEnvelopeAt(env: WireEnvelope, outPtr: Ptr) -> int {
+        if !this.ok || !this.useBinV2 || !this.sess.hasRawKeys { return 0 }
+        kc = protoBinKindCode(env.kind)
+        ptLen = -1
+        if kc > 0 && kc != 4 {
+            need = protoBinPayloadSize(env)
+            if need > 0 {
+                ptPtr = this.ptWork.ensure(need + 1)
+                ptLen = protoEncodeBinEnvelope(env, ptPtr)
+            }
+        }
+        if ptLen < 0 {
+            kc = 0
+            rawJson = protoEnvelopeToJson(env)
+            ptLen = len(rawJson)
+            ptPtr = this.ptWork.ensure(ptLen + 1)
+            _ = ptPtr.writeStr(0, rawJson)
+        }
+        return this.sess.sealBinFrame(kc, this.ptWork.mem.ptr(), ptLen, outPtr)
+    }
+
+    ## Seals a true E2EE (`kindCode == 12`) raw binary file chunk directly at caller-provided `outPtr` (for write-coalesced sends).
+    ## @param fromPeer Sender handle.
+    ## @param toPeer Target handle or `"all"`.
+    ## @param channel Optional multiplexed channel name.
+    ## @param transferId Transfer identifier.
+    ## @param chunkIdx Zero-based chunk index.
+    ## @param chunkTotal Total chunks in transfer.
+    ## @param rawData Pointer to raw binary chunk bytes.
+    ## @param rawLen Number of raw bytes in this chunk.
+    ## @param outPtr Output frame buffer pointer.
+    ## @returns Encoded wire frame length in bytes, or `0` on failure.
+    func sealE2eeChunkAt(fromPeer: str, toPeer: str, channel: str, transferId: str, chunkIdx: int, chunkTotal: int, rawData: Ptr, rawLen: int, outPtr: Ptr) -> int {
+        if !this.ok || !this.useBinV2 || !this.sess.hasRawKeys { return 0 }
+        fl = len(fromPeer)
+        tl = len(toPeer)
+        cl = len(channel)
+        il = len(transferId)
+        if fl > 255 || tl > 255 || cl > 255 || il > 255 || rawLen < 0 { return 0 }
+        hdrLen = aeadHeaderBytes()
+        tagLen = aeadTagBytes()
+        metaLen = 12 + fl + tl + cl + il
+        bodyLen = metaLen + rawLen + tagLen
+        bodyPtr = outPtr.offset(hdrLen)
+        bodyPtr.writeU8(0, fl)
+        bodyPtr.writeU8(1, tl)
+        bodyPtr.writeU8(2, cl)
+        bodyPtr.writeU8(3, il)
+        bodyPtr.writeU32(4, chunkIdx & 4294967295)
+        bodyPtr.writeU32(8, chunkTotal & 4294967295)
+        off = 12
+        if fl > 0 { _ = bodyPtr.writeStr(off, fromPeer); off += fl }
+        if tl > 0 { _ = bodyPtr.writeStr(off, toPeer); off += tl }
+        if cl > 0 { _ = bodyPtr.writeStr(off, channel); off += cl }
+        if il > 0 { _ = bodyPtr.writeStr(off, transferId); off += il }
+        if !this.sess.sealE2eeChunk(transferId, chunkIdx, bodyPtr, metaLen, rawData, rawLen, bodyPtr.offset(metaLen), bodyPtr.offset(metaLen + rawLen)) {
+            return 0
+        }
+        return this.sess.sealLinkAuthFrame(12, bodyLen, outPtr)
+    }
+
     ## Sends a true end-to-end encrypted (`kindCode == 12`) raw binary file chunk: encrypted once with `roomDataKey` (RFC 8439 ChaCha20-Poly1305) and link-authenticated with `c2s` Poly1305 + monotonic `seq`.
     ## Host relays verify and re-tag the link Poly1305 MAC without touching file plaintext.
     ## @param fromPeer Sender handle.

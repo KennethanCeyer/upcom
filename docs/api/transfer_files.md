@@ -38,6 +38,8 @@ Represents an in-flight chunked binary file reassembly buffer (supporting both v
 | `streamPath` | `streamPath: str` |
 | `streamNextIdx` | `streamNextIdx: int` |
 | `streamWritten` | `streamWritten: int` |
+| `memStream` | `memStream: bool` |
+| `memPtr` | `memPtr: Ptr` |
 | `shaCtx` | `shaCtx: CMem` |
 | `complete` | `complete: bool` |
 | `savedPath` | `savedPath: str` |
@@ -69,7 +71,7 @@ Initializes a new file reassembly buffer.
 func fileDefaultBinChunkBytes() -> int
 ```
 
-Default streaming binary chunk size for protocol v2 (128 KiB for optimal throughput and low host relay RSS).
+Default streaming binary chunk size for protocol v2 (64 KiB for optimal pipelining, L2 locality, and low host relay RSS).
 
 ### `fileSanitizeName`
 
@@ -199,6 +201,22 @@ Supplies the trailing SHA-256 commit digest for a streaming `shaMode == 2` binar
 | `destDir` | Destination directory for the verified output file. |
 
 **Returns:** True once verified and written to disk.
+
+### `fileBeginReceiveMemStream`
+
+```up
+func fileBeginReceiveMemStream(env: WireEnvelope, destDir: str, bufPtr: Ptr) -> FileTransferState
+```
+
+Starts a zero-mmap in-memory streaming receive into a pre-allocated reusable client buffer (`<= 256 KiB`), verifying incremental SHA-256 before writing once to disk.
+
+| Parameter | Description |
+| --- | --- |
+| `env` | Received `file_meta` WireEnvelope. |
+| `destDir` | Destination directory where the verified output file will be written on commit. |
+| `bufPtr` | Caller-owned reusable buffer pointer with capacity >= `env.fileSize`. |
+
+**Returns:** Initialized FileTransferState with `memStream = true`.
 
 ### `fileBeginReceiveStream`
 
