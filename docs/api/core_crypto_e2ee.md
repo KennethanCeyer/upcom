@@ -32,6 +32,7 @@ Stateful directional E2EE session cipher with monotonic anti-replay sequence cou
 | `roomDataKey` | `roomDataKey: CMem` |
 | `scratch` | `scratch: AeadScratch` |
 | `evpCtx` | `evpCtx: Ptr` |
+| `evpDecCtx` | `evpDecCtx: Ptr` |
 | `evpCipher` | `evpCipher: Ptr` |
 | `evpChecked` | `evpChecked: bool` |
 
@@ -57,7 +58,7 @@ Passing an empty `roomKey` creates a zero-cost idle placeholder without hashing 
 func ensureClientEvp() -> bool
 ```
 
-Lazily initializes a reusable client-side OpenSSL `EVP_CIPHER_CTX` once per session (never invoked on host relays).
+Lazily initializes and pre-keys reusable client-side OpenSSL `EVP_CIPHER_CTX` handles once per session (never invoked on host relays).
 
 #### `close`
 
@@ -65,7 +66,7 @@ Lazily initializes a reusable client-side OpenSSL `EVP_CIPHER_CTX` once per sess
 func close()
 ```
 
-Releases any cached native cipher context held by this session.
+Releases any cached native cipher contexts held by this session.
 
 #### `tidNonceSalt`
 

@@ -3,7 +3,7 @@
 import c
 import crypto
 import AeadScratch, aeadHexToBytes32, aeadChacha20Block, aeadPoly1305Tag, aeadConstEqPtr, aeadSealRaw, aeadOpenRaw, aeadFrameMagic, aeadHeaderBytes, aeadTagBytes from core.aead_bin
-import evpCtxNew, evpCtxFree, evpCipherChacha, evpCtxSeal, evpCtxOpen from core.sha256_raw
+import evpCtxNew, evpCtxFree, evpCipherChacha, evpCtxInitEncKey, evpCtxInitDecKey, evpCtxSealNonce, evpCtxOpenNonce from core.sha256_raw
 
 ## Derives the master pre-shared room key from the 80-bit code secret and optional passphrase.
 ## @param secretHex 20-char hex room secret from the join code.
@@ -73,6 +73,7 @@ class E2eeSession {
     roomDataKey: CMem
     scratch: AeadScratch
     evpCtx: Ptr
+    evpDecCtx: Ptr
     evpCipher: Ptr
     evpChecked: bool
 
@@ -87,6 +88,7 @@ class E2eeSession {
         this.recvSeq = 0
         this.hasRawKeys = false
         this.evpCtx = c.null()
+        this.evpDecCtx = c.null()
         this.evpCipher = c.null()
         this.evpChecked = false
         if roomKey == "" {
@@ -130,23 +132,35 @@ class E2eeSession {
         this.hasRawKeys = okS && okR && okE
     }
 
-    ## Lazily initializes a reusable client-side OpenSSL `EVP_CIPHER_CTX` once per session (never invoked on host relays).
+    ## Lazily initializes and pre-keys reusable client-side OpenSSL `EVP_CIPHER_CTX` handles once per session (never invoked on host relays).
     func ensureClientEvp() -> bool {
         if !this.evpChecked {
             this.evpChecked = true
             this.evpCipher = evpCipherChacha()
             if !this.evpCipher.isNull() {
-                this.evpCtx = evpCtxNew()
+                ec = evpCtxNew()
+                dc = evpCtxNew()
+                if !ec.isNull() && !dc.isNull() && evpCtxInitEncKey(ec, this.evpCipher, this.roomDataKey.ptr()) && evpCtxInitDecKey(dc, this.evpCipher, this.roomDataKey.ptr()) {
+                    this.evpCtx = ec
+                    this.evpDecCtx = dc
+                } else {
+                    evpCtxFree(ec)
+                    evpCtxFree(dc)
+                }
             }
         }
         return !this.evpCtx.isNull()
     }
 
-    ## Releases any cached native cipher context held by this session.
+    ## Releases any cached native cipher contexts held by this session.
     func close() -> nil {
         if !this.evpCtx.isNull() {
             evpCtxFree(this.evpCtx)
             this.evpCtx = c.null()
+        }
+        if !this.evpDecCtx.isNull() {
+            evpCtxFree(this.evpDecCtx)
+            this.evpDecCtx = c.null()
         }
     }
 
@@ -179,7 +193,7 @@ class E2eeSession {
             sc = this.scratch.ptr()
             sc.writeU32(0, 1160919365)
             sc.writeI64(4, nonceSeq)
-            if evpCtxSeal(this.evpCtx, this.evpCipher, sc.offset(184), this.roomDataKey.ptr(), sc, aadPtr, aadLen, pt, ptLen, ctOut, tagOut) {
+            if evpCtxSealNonce(this.evpCtx, sc.offset(184), sc, aadPtr, aadLen, pt, ptLen, ctOut, tagOut) {
                 return true
             }
         }
@@ -205,7 +219,7 @@ class E2eeSession {
             sc = this.scratch.ptr()
             sc.writeU32(0, 1160919365)
             sc.writeI64(4, nonceSeq)
-            rc = evpCtxOpen(this.evpCtx, this.evpCipher, sc.offset(184), this.roomDataKey.ptr(), sc, aadPtr, aadLen, ct, ctLen, tagIn, ptOut)
+            rc = evpCtxOpenNonce(this.evpDecCtx, sc.offset(184), sc, aadPtr, aadLen, ct, ctLen, tagIn, ptOut)
             if rc >= 0 { return rc == 1 }
         }
         return aeadOpenRaw(this.roomDataKey.ptr(), 1160919365, nonceSeq, aadPtr, aadLen, ct, ctLen, tagIn, ptOut, this.scratch.ptr())

@@ -1743,6 +1743,7 @@ Stateful directional E2EE session cipher with monotonic anti-replay sequence cou
 | `roomDataKey` | `roomDataKey: CMem` |
 | `scratch` | `scratch: AeadScratch` |
 | `evpCtx` | `evpCtx: Ptr` |
+| `evpDecCtx` | `evpDecCtx: Ptr` |
 | `evpCipher` | `evpCipher: Ptr` |
 | `evpChecked` | `evpChecked: bool` |
 
@@ -1768,7 +1769,7 @@ Passing an empty `roomKey` creates a zero-cost idle placeholder without hashing 
 func ensureClientEvp() -> bool
 ```
 
-Lazily initializes a reusable client-side OpenSSL `EVP_CIPHER_CTX` once per session (never invoked on host relays).
+Lazily initializes and pre-keys reusable client-side OpenSSL `EVP_CIPHER_CTX` handles once per session (never invoked on host relays).
 
 #### `close`
 
@@ -1776,7 +1777,7 @@ Lazily initializes a reusable client-side OpenSSL `EVP_CIPHER_CTX` once per sess
 func close()
 ```
 
-Releases any cached native cipher context held by this session.
+Releases any cached native cipher contexts held by this session.
 
 #### `tidNonceSalt`
 
@@ -2938,6 +2939,82 @@ Releases a reusable OpenSSL `EVP_CIPHER_CTX` handle safely (no-op if null).
 | Parameter | Description |
 | --- | --- |
 | `ctx` | Handle allocated by `evpCtxNew`. |
+
+### `evpCtxInitEncKey`
+
+```up
+func evpCtxInitEncKey(ctx: Ptr, cipher: Ptr, key32: Ptr) -> bool
+```
+
+Pre-keys a reusable OpenSSL `EVP_CIPHER_CTX` once with `(cipher, key32)` for fast nonce-only per-chunk sealing (`EVP_EncryptInit_ex(ctx, NULL, NULL, NULL, nonce)`).
+
+| Parameter | Description |
+| --- | --- |
+| `ctx` | Reusable `EVP_CIPHER_CTX` pointer. |
+| `cipher` | Cached `EVP_chacha20_poly1305()` pointer. |
+| `key32` | 32-byte key pointer. |
+
+**Returns:** True on success.
+
+### `evpCtxInitDecKey`
+
+```up
+func evpCtxInitDecKey(ctx: Ptr, cipher: Ptr, key32: Ptr) -> bool
+```
+
+Pre-keys a reusable OpenSSL `EVP_CIPHER_CTX` once with `(cipher, key32)` for fast nonce-only per-chunk opening (`EVP_DecryptInit_ex(ctx, NULL, NULL, NULL, nonce)`).
+
+| Parameter | Description |
+| --- | --- |
+| `ctx` | Reusable `EVP_CIPHER_CTX` pointer. |
+| `cipher` | Cached `EVP_chacha20_poly1305()` pointer. |
+| `key32` | 32-byte key pointer. |
+
+**Returns:** True on success.
+
+### `evpCtxSealNonce`
+
+```up
+func evpCtxSealNonce(ctx: Ptr, outl4: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: int, pt: Ptr, ptLen: int, ctOut: Ptr, tagOut: Ptr) -> bool
+```
+
+Seals raw bytes using an already-keyed `EVP_CIPHER_CTX` via fast nonce-only reset (avoids OpenSSL 3 provider re-init overhead per chunk).
+
+| Parameter | Description |
+| --- | --- |
+| `ctx` | Pre-keyed encryption `EVP_CIPHER_CTX` pointer. |
+| `outl4` | 4-byte caller-provided scratch pointer. |
+| `nonce12` | 12-byte RFC 8439 nonce pointer. |
+| `aadPtr` | Associated authenticated data pointer. |
+| `aadLen` | Byte length of AAD. |
+| `pt` | Plaintext input pointer. |
+| `ptLen` | Plaintext byte count. |
+| `ctOut` | Ciphertext output pointer. |
+| `tagOut` | 16-byte Poly1305 tag output pointer. |
+
+**Returns:** True on success.
+
+### `evpCtxOpenNonce`
+
+```up
+func evpCtxOpenNonce(ctx: Ptr, outl4: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: int, ct: Ptr, ctLen: int, tagIn: Ptr, ptOut: Ptr) -> int
+```
+
+Opens and verifies raw bytes using an already-keyed `EVP_CIPHER_CTX` via fast nonce-only reset.
+
+| Parameter | Description |
+| --- | --- |
+| `ctx` | Pre-keyed decryption `EVP_CIPHER_CTX` pointer. |
+| `outl4` | 4-byte caller-provided scratch pointer. |
+| `nonce12` | 12-byte RFC 8439 nonce pointer. |
+| `aadPtr` | Associated authenticated data pointer. |
+| `aadLen` | Byte length of AAD. |
+| `ct` | Ciphertext input pointer. |
+| `ctLen` | Ciphertext byte count. |
+| `tagIn` | Expected 16-byte Poly1305 tag pointer. |
+| `ptOut` | Plaintext output pointer. |
+
+**Returns:** `1` if verified and decrypted, `0` if authentication failed, `-1` if ctx unavailable.
 
 ### `evpCtxSeal`
 

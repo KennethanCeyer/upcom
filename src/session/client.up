@@ -93,9 +93,18 @@ class GroupClient {
             if this.shaAccel {
                 sha256WarmAccel()
                 _ = ch.sess.ensureClientEvp()
-                _ = this.fileIoBuf.ensure(262144)
-                _ = ch.txRaw.ensure(70656)
+                fp = this.fileIoBuf.ensure(262144)
+                tp = ch.txRaw.ensure(70656)
                 ch.rxRaw.ensureWritable(270336)
+                rp = ch.rxRaw.mem.ptr()
+                # Pre-fault client streaming buffers once during connect() so transfers pay zero cold mmap page faults
+                pi = 0
+                while pi < 262144 {
+                    fp.writeU8(pi, 0)
+                    rp.writeU8(pi, 0)
+                    if pi < 70656 { tp.writeU8(pi, 0) }
+                    pi += 4096
+                }
             }
         }
         net.setNonBlocking(ch.fd, true)
