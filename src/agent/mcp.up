@@ -628,24 +628,64 @@ func upcomMcpPumpWhileWaitingStdin(state: McpSessionState) {
     }
 }
 
-## Runs the stdio JSON-RPC 2.0 MCP server loop until stdin closes.
+## Fast-path JSON-RPC 2.0 `initialize` responder avoiding heavy JSON parser and glibc `strtod`/`snprintf` page faults on cold stdio MCP startup.
+## Falls back (returning `""`) for non-`initialize` requests or non-numeric IDs so full `mcpHandleLine` handles every general case.
+## @param line Trimmed JSON-RPC 2.0 request line.
+## @returns JSON-RPC 2.0 `initialize` response line, or empty string to delegate to `mcpHandleLine`.
+func mcpTryFastInit(line: str) -> str {
+    if !line.startsWith("{") || !line.endsWith("}") { return "" }
+    if !line.contains("\"method\"") || !line.contains("\"initialize\"") { return "" }
+    idKey = line.indexOf("\"id\"")
+    if idKey < 0 { return "" }
+    pos = idKey + 4
+    n = len(line)
+    while pos < n && (line.byteAt(pos) == 32 || line.byteAt(pos) == 9 || line.byteAt(pos) == 58) {
+        pos += 1
+    }
+    if pos >= n { return "" }
+    b0 = line.byteAt(pos)
+    if b0 >= 48 && b0 <= 57 {
+        start = pos
+        while pos < n && line.byteAt(pos) >= 48 && line.byteAt(pos) <= 57 { pos += 1 }
+        idTok = line.slice(start, pos)
+        return "{\"jsonrpc\":\"2.0\",\"id\":" + idTok + ",\"result\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"upcom\",\"version\":\"0.1.0\"}}}"
+    }
+    return ""
+}
+
+## Runs the stdio JSON-RPC 2.0 MCP server loop until stdin closes (with zero-allocation lazy state initialization for fast `initialize`).
 ## @returns Process exit code 0.
 func mcpServeStdio() -> int {
-    state = McpSessionState()
+    hasState = false
+    states = List<McpSessionState>()
     while true {
-        upcomMcpPumpWhileWaitingStdin(state)
+        if hasState {
+            upcomMcpPumpWhileWaitingStdin(states[0])
+        }
         line = io.readLine()
         trimmed = line.trim()
         if trimmed == "" {
             if line == "" { break }
             continue
         }
-        out = mcpHandleLine(state, trimmed)
+        fastOut = mcpTryFastInit(trimmed)
+        if fastOut != "" {
+            print(fastOut)
+            io.flush()
+            continue
+        }
+        if !hasState {
+            states.push(McpSessionState())
+            hasState = true
+        }
+        out = mcpHandleLine(states[0], trimmed)
         if out != "" {
             print(out)
             io.flush()
         }
     }
-    state.reset()
+    if hasState {
+        states[0].reset()
+    }
     return 0
 }

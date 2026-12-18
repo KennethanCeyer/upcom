@@ -34,6 +34,11 @@ Represents an in-flight chunked binary file reassembly buffer (supporting both v
 | `awaitCommit` | `awaitCommit: bool` |
 | `fromPartial` | `fromPartial: bool` |
 | `rawBuf` | `rawBuf: Bytes` |
+| `streamFd` | `streamFd: int` |
+| `streamPath` | `streamPath: str` |
+| `streamNextIdx` | `streamNextIdx: int` |
+| `streamWritten` | `streamWritten: int` |
+| `shaCtx` | `shaCtx: CMem` |
 | `complete` | `complete: bool` |
 | `savedPath` | `savedPath: str` |
 | `err` | `err: str` |
@@ -194,6 +199,51 @@ Supplies the trailing SHA-256 commit digest for a streaming `shaMode == 2` binar
 | `destDir` | Destination directory for the verified output file. |
 
 **Returns:** True once verified and written to disk.
+
+### `fileBeginReceiveStream`
+
+```up
+func fileBeginReceiveStream(env: WireEnvelope, destDir: str, useStreamSha: bool) -> FileTransferState
+```
+
+Starts an O(1)-RAM direct-to-file streaming receive with incremental SHA-256 when `shaMode == 2` on POSIX clients (falls back to `fileBeginReceive` if unsupported).
+
+| Parameter | Description |
+| --- | --- |
+| `env` | Received `file_meta` WireEnvelope. |
+| `destDir` | Destination directory where the output file will be streamed. |
+| `useStreamSha` | True when OpenSSL streaming SHA-256 is available on this client. |
+
+**Returns:** Initialized FileTransferState (`streamFd >= 0` on direct streaming, or buffered `rawBuf` fallback).
+
+### `fileAcceptStreamChunk`
+
+```up
+func fileAcceptStreamChunk(state: FileTransferState, chunkIdx: int, dataPtr: Ptr, dataLen: int) -> bool
+```
+
+Writes one in-order decrypted chunk directly to the streaming output file and updates incremental SHA-256 while hot in L1/L2 cache.
+
+| Parameter | Description |
+| --- | --- |
+| `state` | Active streaming FileTransferState (`streamFd >= 0`). |
+| `chunkIdx` | Zero-based chunk index (must equal `state.streamNextIdx`). |
+| `dataPtr` | Pointer to decrypted plaintext chunk bytes. |
+| `dataLen` | Number of plaintext bytes in this chunk. |
+
+**Returns:** True if written cleanly (false on out-of-order or I/O error).
+
+### `fileCloseStream`
+
+```up
+func fileCloseStream(state: FileTransferState)
+```
+
+Closes any open streaming file descriptor held by `state` cleanly.
+
+| Parameter | Description |
+| --- | --- |
+| `state` | FileTransferState to close. |
 
 ### `fileApplyCommitRawAccel`
 

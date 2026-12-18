@@ -28,6 +28,26 @@ func rawPosixSetsockopt(fd: int32, level: int32, optname: int32, optval: Ptr, op
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "getpeername")
 func rawPosixGetpeername(fd: int32, addr: Ptr, addrlen: Ptr) -> int32
 
+## POSIX `open(2)` binding for O(1)-RAM streaming 64 KiB file transfers without 256 KiB+ `mmap`/`munmap` overhead.
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "open")
+func rawPosixOpen(filePath: str, flags: int32, mode: int32) -> int32
+
+## POSIX `read(2)` binding for streaming file chunk reads directly into a reusable buffer.
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "read")
+func rawPosixFileRead(fd: int32, buf: Ptr, count: int64) -> int64
+
+## POSIX `write(2)` binding for streaming file chunk writes directly from a reusable buffer.
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "write")
+func rawPosixFileWrite(fd: int32, buf: Ptr, count: int64) -> int64
+
+## POSIX `lseek(2)` binding for portable file size queries across Linux and macOS without ABI-specific `struct stat`.
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "lseek")
+func rawPosixLseek(fd: int32, offset: int64, whence: int32) -> int64
+
+## POSIX `close(2)` binding for closing streaming file descriptors.
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "close")
+func rawPosixFileClose(fd: int32) -> int32
+
 ## Linux glibc `__errno_location` binding for non-blocking `EAGAIN`/`EINTR` detection.
 @c.extern(lib = "libc.so.6", sym = "__errno_location")
 func rawLinuxErrnoPtr() -> Ptr
@@ -349,6 +369,75 @@ func rawUdpRecvFrom(fd: int, maxBytes: int) -> RawUdpPacket {
         pkt.peerHost = str(a0) + "." + str(a1) + "." + str(a2) + "." + str(a3)
     }
     return pkt
+}
+
+## Opens an existing file read-only via POSIX `open(2)` for O(1)-RAM streaming transfers (returns `-1` on Windows or error).
+## @param filePath Local file path to open.
+## @returns Non-negative file descriptor, or `-1` on failure/unsupported OS.
+func rawFileOpenRead(filePath: str) -> int {
+    pk = rawPlatformKind()
+    if pk != 1 && pk != 2 { return -1 }
+    return int(rawPosixOpen(filePath, 0, 0))
+}
+
+## Opens or truncates a file write-only (`0644`) via POSIX `open(2)` for O(1)-RAM streaming receives (returns `-1` on Windows or error).
+## @param filePath Destination file path.
+## @returns Non-negative file descriptor, or `-1` on failure/unsupported OS.
+func rawFileOpenWrite(filePath: str) -> int {
+    pk = rawPlatformKind()
+    if pk == 1 { return int(rawPosixOpen(filePath, 577, 420)) } # O_WRONLY|O_CREAT|O_TRUNC on Linux
+    if pk == 2 { return int(rawPosixOpen(filePath, 1537, 420)) } # O_WRONLY|O_CREAT|O_TRUNC on macOS
+    return -1
+}
+
+## Returns the byte length of an open POSIX file descriptor and rewinds its offset to 0 (returns `-1` on error).
+## @param fd Open POSIX file descriptor.
+## @returns Byte size, or `-1` on error.
+func rawFileSize(fd: int) -> int {
+    if fd < 0 { return -1 }
+    sz = int(rawPosixLseek(fd, 0, 2)) # SEEK_END
+    if sz < 0 { return -1 }
+    _ = rawPosixLseek(fd, 0, 0) # SEEK_SET
+    return sz
+}
+
+## Reads up to `n` bytes from POSIX file descriptor `fd` into `buf` (looping over short reads).
+## @param fd Open POSIX file descriptor.
+## @param buf Destination buffer pointer.
+## @param n Maximum bytes to read.
+## @returns Total bytes read (`0` on EOF, `-1` on error).
+func rawFileRead(fd: int, buf: Ptr, n: int) -> int {
+    if fd < 0 || n < 0 { return -1 }
+    tot = 0
+    while tot < n {
+        r = int(rawPosixFileRead(fd, buf.offset(tot), n - tot))
+        if r > 0 { tot += r; continue }
+        if r == 0 { break }
+        return -1
+    }
+    return tot
+}
+
+## Writes all `n` bytes at `buf` to POSIX file descriptor `fd`.
+## @param fd Open POSIX file descriptor.
+## @param buf Source buffer pointer.
+## @param n Byte count to write.
+## @returns True if all bytes were written cleanly.
+func rawFileWriteAll(fd: int, buf: Ptr, n: int) -> bool {
+    if fd < 0 || n < 0 { return false }
+    off = 0
+    while off < n {
+        w = int(rawPosixFileWrite(fd, buf.offset(off), n - off))
+        if w <= 0 { return false }
+        off += w
+    }
+    return true
+}
+
+## Closes a POSIX file descriptor safely (no-op when `fd < 0`).
+## @param fd File descriptor to close.
+func rawFileClose(fd: int) -> nil {
+    if fd >= 0 { _ = rawPosixFileClose(fd) }
 }
 
 ## Reusable linear byte buffer eliminating per-frame string concatenations and heap churn.

@@ -1,12 +1,14 @@
 ##! Binary-safe chunked and resumable file byte transfer with SHA-256 end-to-end integrity verification, zero-copy contiguous binary reassembly (v2), and path traversal defense.
 
+import c
 import file
 import path
 import json
 import bytes
 import crypto
 import aeadHexVal from core.aead_bin
-import sha256RawHex, sha256RawHexFast from core.sha256_raw
+import sha256RawHex, sha256RawHexFast, sha256StreamInit, sha256StreamUpdate, sha256StreamFinalHex from core.sha256_raw
+import rawFileOpenWrite, rawFileWriteAll, rawFileClose from transport.raw_io
 import WireEnvelope from core.protocol
 
 ## Default streaming binary chunk size for protocol v2 (64 KiB).
@@ -30,6 +32,11 @@ class FileTransferState {
     awaitCommit: bool
     fromPartial: bool
     rawBuf: Bytes
+    streamFd: int
+    streamPath: str
+    streamNextIdx: int
+    streamWritten: int
+    shaCtx: CMem
     complete: bool
     savedPath: str
     err: str
@@ -59,6 +66,11 @@ class FileTransferState {
         this.awaitCommit = false
         this.fromPartial = false
         this.rawBuf = bytes.alloc(0)
+        this.streamFd = -1
+        this.streamPath = ""
+        this.streamNextIdx = 0
+        this.streamWritten = 0
+        this.shaCtx = c.alloc(1)
         this.complete = false
         this.savedPath = ""
         this.err = ""
@@ -296,6 +308,78 @@ func fileApplyCommitRaw(state: FileTransferState, sha256Hex: str, destDir: str) 
     return fileApplyCommitRawAccel(state, sha256Hex, destDir, false)
 }
 
+## Starts an O(1)-RAM direct-to-file streaming receive with incremental SHA-256 when `shaMode == 2` on POSIX clients (falls back to `fileBeginReceive` if unsupported).
+## @param env Received `file_meta` WireEnvelope.
+## @param destDir Destination directory where the output file will be streamed.
+## @param useStreamSha True when OpenSSL streaming SHA-256 is available on this client.
+## @returns Initialized FileTransferState (`streamFd >= 0` on direct streaming, or buffered `rawBuf` fallback).
+func fileBeginReceiveStream(env: WireEnvelope, destDir: str, useStreamSha: bool) -> FileTransferState {
+    if !useStreamSha || env.shaMode != 2 || env.fileSize <= 0 {
+        return fileBeginReceive(env)
+    }
+    tid = env.msgId
+    if tid == "" { tid = "tx-" + str(env.timestampMs) }
+    safeName = fileSanitizeName(env.fileName)
+    total = env.chunkTotal
+    if total <= 0 { total = 1 }
+    outPath = path.join(destDir, safeName)
+    wfd = rawFileOpenWrite(outPath)
+    if wfd < 0 {
+        return fileBeginReceive(env)
+    }
+    st = FileTransferState(tid, env.fromPeer, env.toPeer, safeName, env.fileSize, env.fileSha256, total)
+    st.channel = env.channel
+    st.chunkBytes = env.chunkBytes
+    if st.chunkBytes <= 0 { st.chunkBytes = fileDefaultBinChunkBytes() }
+    st.binaryMode = true
+    st.awaitCommit = true
+    st.streamFd = wfd
+    st.streamPath = outPath
+    st.shaCtx = c.alloc(256)
+    _ = sha256StreamInit(st.shaCtx.ptr())
+    return st
+}
+
+## Writes one in-order decrypted chunk directly to the streaming output file and updates incremental SHA-256 while hot in L1/L2 cache.
+## @param state Active streaming FileTransferState (`streamFd >= 0`).
+## @param chunkIdx Zero-based chunk index (must equal `state.streamNextIdx`).
+## @param dataPtr Pointer to decrypted plaintext chunk bytes.
+## @param dataLen Number of plaintext bytes in this chunk.
+## @returns True if written cleanly (false on out-of-order or I/O error).
+func fileAcceptStreamChunk(state: FileTransferState, chunkIdx: int, dataPtr: Ptr, dataLen: int) -> bool {
+    if state.streamFd < 0 || state.complete || state.err != "" { return false }
+    if chunkIdx != state.streamNextIdx || dataLen < 0 || state.streamWritten + dataLen > state.expectedSize {
+        rawFileClose(state.streamFd)
+        state.streamFd = -1
+        _ = file.remove(state.streamPath)
+        state.err = "stream chunk order or size mismatch"
+        return false
+    }
+    if dataLen > 0 {
+        _ = sha256StreamUpdate(state.shaCtx.ptr(), dataPtr, dataLen)
+        if !rawFileWriteAll(state.streamFd, dataPtr, dataLen) {
+            rawFileClose(state.streamFd)
+            state.streamFd = -1
+            _ = file.remove(state.streamPath)
+            state.err = "failed writing streamed file chunk"
+            return false
+        }
+    }
+    state.streamNextIdx += 1
+    state.streamWritten += dataLen
+    state.chunksReceived += 1
+    return true
+}
+
+## Closes any open streaming file descriptor held by `state` cleanly.
+## @param state FileTransferState to close.
+func fileCloseStream(state: FileTransferState) -> nil {
+    if state.streamFd >= 0 {
+        rawFileClose(state.streamFd)
+        state.streamFd = -1
+    }
+}
+
 ## Supplies the trailing SHA-256 commit digest with optional client hardware SHA-NI acceleration.
 ## @param state Active binary-mode FileTransferState.
 ## @param sha256Hex 64-character lowercase hex SHA-256 digest from `file_commit`.
@@ -306,6 +390,25 @@ func fileApplyCommitRawAccel(state: FileTransferState, sha256Hex: str, destDir: 
     if state.complete || state.err != "" { return state.complete }
     state.expectedSha256 = sha256Hex
     state.awaitCommit = false
+    if state.streamFd >= 0 {
+        rawFileClose(state.streamFd)
+        state.streamFd = -1
+        if state.chunksReceived != state.chunkTotal || state.streamWritten != state.expectedSize {
+            _ = file.remove(state.streamPath)
+            state.err = "streamed file size mismatch"
+            return false
+        }
+        out32 = c.alloc(32)
+        actualDigest = sha256StreamFinalHex(state.shaCtx.ptr(), out32.ptr())
+        if sha256Hex != "" && !crypto.constEq(actualDigest, sha256Hex) {
+            _ = file.remove(state.streamPath)
+            state.err = "file sha256 verification failed"
+            return false
+        }
+        state.savedPath = state.streamPath
+        state.complete = true
+        return true
+    }
     if state.chunksReceived < state.chunkTotal { return false }
     return fileFinalizeRawAccel(state, destDir, allowAccel)
 }

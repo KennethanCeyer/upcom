@@ -8,6 +8,18 @@ import aeadBytesToHex from core.aead_bin
 @c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "SHA256")
 func sha256CLibCrypto(data: Ptr, n: int64, out32: Ptr) -> Ptr
 
+## Lazy OpenSSL `SHA256_Init` binding for L2-cache-hot streaming chunk SHA-256 on Linux clients.
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "SHA256_Init")
+func sha256CInit(ctx: Ptr) -> int32
+
+## Lazy OpenSSL `SHA256_Update` binding for L2-cache-hot streaming chunk SHA-256 on Linux clients.
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "SHA256_Update")
+func sha256CUpdate(ctx: Ptr, data: Ptr, n: int64) -> int32
+
+## Lazy OpenSSL `SHA256_Final` binding for L2-cache-hot streaming chunk SHA-256 on Linux clients.
+@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "SHA256_Final")
+func sha256CFinal(out32: Ptr, ctx: Ptr) -> int32
+
 ## Lazy OpenSSL `EVP_CIPHER_CTX_new` binding for Linux client AVX2/AVX-512 RFC 8439 ChaCha20-Poly1305 acceleration.
 @c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "EVP_CIPHER_CTX_new")
 func evpCCtxNew() -> Ptr
@@ -246,11 +258,17 @@ func sha256RawHex(data: Ptr, dataLen: int) -> str {
     return aeadBytesToHex(op, 32)
 }
 
-## Pre-resolves the optional Linux `libcrypto` SHA-256 and EVP ChaCha20-Poly1305 symbols on client connections (never runs on macOS/Windows or host).
+## Pre-resolves the optional Linux `libcrypto` SHA-256 (one-shot + streaming) and EVP ChaCha20-Poly1305 symbols on client connections (never runs on macOS/Windows or host).
 func sha256WarmAccel() -> nil {
     if !os.platform().toLower().contains("linux") || !c.has_sym("libcrypto.so.3|libcrypto.so.1.1", "SHA256") { return }
     b = c.alloc(32); b.zero(); out = c.alloc(32)
     _ = sha256CLibCrypto(b.ptr(), 0, out.ptr())
+    if c.has_sym("libcrypto.so.3|libcrypto.so.1.1", "SHA256_Init") {
+        sctx = c.alloc(256)
+        _ = sha256CInit(sctx.ptr())
+        _ = sha256CUpdate(sctx.ptr(), b.ptr(), 0)
+        _ = sha256CFinal(out.ptr(), sctx.ptr())
+    }
     if !c.has_sym("libcrypto.so.3|libcrypto.so.1.1", "EVP_chacha20_poly1305") { return }
     ctx = evpCCtxNew()
     if ctx.isNull() { return }
@@ -260,6 +278,32 @@ func sha256WarmAccel() -> nil {
     _ = evpCDecInit(ctx, ciph, c.null(), b.ptr(), b.ptr()); _ = evpCDecUpdate(ctx, out.ptr(), outl.ptr(), b.ptr(), 0)
     _ = evpCCtxCtrl(ctx, 17, 16, out.ptr()); _ = evpCDecFinal(ctx, out.ptr(), outl.ptr())
     evpCCtxFree(ctx)
+}
+
+## Initializes a streaming OpenSSL `SHA256_CTX` buffer (`>= 256` bytes) for incremental chunk hashing.
+## @param ctx Caller-provided 256-byte `SHA256_CTX` pointer.
+## @returns True on success.
+func sha256StreamInit(ctx: Ptr) -> bool {
+    return int(sha256CInit(ctx)) == 1
+}
+
+## Feeds `n` raw bytes into an active streaming OpenSSL `SHA256_CTX`.
+## @param ctx Active `SHA256_CTX` pointer.
+## @param data Input byte pointer.
+## @param n Byte count.
+## @returns True on success.
+func sha256StreamUpdate(ctx: Ptr, data: Ptr, n: int) -> bool {
+    if n <= 0 { return true }
+    return int(sha256CUpdate(ctx, data, n)) == 1
+}
+
+## Finalizes a streaming OpenSSL `SHA256_CTX` and returns the 64-character lowercase hex digest.
+## @param ctx Active `SHA256_CTX` pointer.
+## @param out32 Caller-provided 32-byte digest output pointer.
+## @returns 64-character lowercase hex SHA-256 digest.
+func sha256StreamFinalHex(ctx: Ptr, out32: Ptr) -> str {
+    _ = sha256CFinal(out32, ctx)
+    return aeadBytesToHex(out32, 32)
 }
 
 ## Returns true when hardware-accelerated Linux OpenSSL `SHA256` is available on the client OS.

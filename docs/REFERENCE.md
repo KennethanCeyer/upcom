@@ -216,13 +216,28 @@ Pumps active host hub or client session events while waiting for the next JSON-R
 | --- | --- |
 | `state` | Active MCP session state container. |
 
+### `mcpTryFastInit`
+
+```up
+func mcpTryFastInit(line: str) -> str
+```
+
+Fast-path JSON-RPC 2.0 `initialize` responder avoiding heavy JSON parser and glibc `strtod`/`snprintf` page faults on cold stdio MCP startup.
+Falls back (returning `""`) for non-`initialize` requests or non-numeric IDs so full `mcpHandleLine` handles every general case.
+
+| Parameter | Description |
+| --- | --- |
+| `line` | Trimmed JSON-RPC 2.0 request line. |
+
+**Returns:** JSON-RPC 2.0 `initialize` response line, or empty string to delegate to `mcpHandleLine`.
+
 ### `mcpServeStdio`
 
 ```up
 func mcpServeStdio() -> int
 ```
 
-Runs the stdio JSON-RPC 2.0 MCP server loop until stdin closes.
+Runs the stdio JSON-RPC 2.0 MCP server loop until stdin closes (with zero-allocation lazy state initialization for fast `initialize`).
 
 **Returns:** Process exit code 0.
 
@@ -2661,6 +2676,30 @@ func sha256CLibCrypto(data: Ptr, n: int64, out32: Ptr) -> Ptr
 
 Lazy OpenSSL `SHA256` binding used optionally on Linux client file verification for hardware SHA-NI (never loaded on host relay, MCP startup, or macOS).
 
+### `sha256CInit`
+
+```up
+func sha256CInit(ctx: Ptr) -> int32
+```
+
+Lazy OpenSSL `SHA256_Init` binding for L2-cache-hot streaming chunk SHA-256 on Linux clients.
+
+### `sha256CUpdate`
+
+```up
+func sha256CUpdate(ctx: Ptr, data: Ptr, n: int64) -> int32
+```
+
+Lazy OpenSSL `SHA256_Update` binding for L2-cache-hot streaming chunk SHA-256 on Linux clients.
+
+### `sha256CFinal`
+
+```up
+func sha256CFinal(out32: Ptr, ctx: Ptr) -> int32
+```
+
+Lazy OpenSSL `SHA256_Final` binding for L2-cache-hot streaming chunk SHA-256 on Linux clients.
+
 ### `evpCCtxNew`
 
 ```up
@@ -2776,7 +2815,52 @@ Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes at `data
 func sha256WarmAccel()
 ```
 
-Pre-resolves the optional Linux `libcrypto` SHA-256 and EVP ChaCha20-Poly1305 symbols on client connections (never runs on macOS/Windows or host).
+Pre-resolves the optional Linux `libcrypto` SHA-256 (one-shot + streaming) and EVP ChaCha20-Poly1305 symbols on client connections (never runs on macOS/Windows or host).
+
+### `sha256StreamInit`
+
+```up
+func sha256StreamInit(ctx: Ptr) -> bool
+```
+
+Initializes a streaming OpenSSL `SHA256_CTX` buffer (`>= 256` bytes) for incremental chunk hashing.
+
+| Parameter | Description |
+| --- | --- |
+| `ctx` | Caller-provided 256-byte `SHA256_CTX` pointer. |
+
+**Returns:** True on success.
+
+### `sha256StreamUpdate`
+
+```up
+func sha256StreamUpdate(ctx: Ptr, data: Ptr, n: int) -> bool
+```
+
+Feeds `n` raw bytes into an active streaming OpenSSL `SHA256_CTX`.
+
+| Parameter | Description |
+| --- | --- |
+| `ctx` | Active `SHA256_CTX` pointer. |
+| `data` | Input byte pointer. |
+| `n` | Byte count. |
+
+**Returns:** True on success.
+
+### `sha256StreamFinalHex`
+
+```up
+func sha256StreamFinalHex(ctx: Ptr, out32: Ptr) -> str
+```
+
+Finalizes a streaming OpenSSL `SHA256_CTX` and returns the 64-character lowercase hex digest.
+
+| Parameter | Description |
+| --- | --- |
+| `ctx` | Active `SHA256_CTX` pointer. |
+| `out32` | Caller-provided 32-byte digest output pointer. |
+
+**Returns:** 64-character lowercase hex SHA-256 digest.
 
 ### `sha256AccelAvailable`
 
@@ -4227,6 +4311,9 @@ Connected peer client supporting reactive event-driven waits, multiplexed channe
 | `receivedDir` | `receivedDir: str` |
 | `autoClip` | `autoClip: bool` |
 | `shaAccel` | `shaAccel: bool` |
+| `fileIoBuf` | `fileIoBuf: RawTxBuf` |
+| `shaCtx` | `shaCtx: CMem` |
+| `shaOut` | `shaOut: CMem` |
 | `code` | `code: str` |
 | `passphrase` | `passphrase: str` |
 
@@ -5274,6 +5361,11 @@ Represents an in-flight chunked binary file reassembly buffer (supporting both v
 | `awaitCommit` | `awaitCommit: bool` |
 | `fromPartial` | `fromPartial: bool` |
 | `rawBuf` | `rawBuf: Bytes` |
+| `streamFd` | `streamFd: int` |
+| `streamPath` | `streamPath: str` |
+| `streamNextIdx` | `streamNextIdx: int` |
+| `streamWritten` | `streamWritten: int` |
+| `shaCtx` | `shaCtx: CMem` |
 | `complete` | `complete: bool` |
 | `savedPath` | `savedPath: str` |
 | `err` | `err: str` |
@@ -5434,6 +5526,51 @@ Supplies the trailing SHA-256 commit digest for a streaming `shaMode == 2` binar
 | `destDir` | Destination directory for the verified output file. |
 
 **Returns:** True once verified and written to disk.
+
+### `fileBeginReceiveStream`
+
+```up
+func fileBeginReceiveStream(env: WireEnvelope, destDir: str, useStreamSha: bool) -> FileTransferState
+```
+
+Starts an O(1)-RAM direct-to-file streaming receive with incremental SHA-256 when `shaMode == 2` on POSIX clients (falls back to `fileBeginReceive` if unsupported).
+
+| Parameter | Description |
+| --- | --- |
+| `env` | Received `file_meta` WireEnvelope. |
+| `destDir` | Destination directory where the output file will be streamed. |
+| `useStreamSha` | True when OpenSSL streaming SHA-256 is available on this client. |
+
+**Returns:** Initialized FileTransferState (`streamFd >= 0` on direct streaming, or buffered `rawBuf` fallback).
+
+### `fileAcceptStreamChunk`
+
+```up
+func fileAcceptStreamChunk(state: FileTransferState, chunkIdx: int, dataPtr: Ptr, dataLen: int) -> bool
+```
+
+Writes one in-order decrypted chunk directly to the streaming output file and updates incremental SHA-256 while hot in L1/L2 cache.
+
+| Parameter | Description |
+| --- | --- |
+| `state` | Active streaming FileTransferState (`streamFd >= 0`). |
+| `chunkIdx` | Zero-based chunk index (must equal `state.streamNextIdx`). |
+| `dataPtr` | Pointer to decrypted plaintext chunk bytes. |
+| `dataLen` | Number of plaintext bytes in this chunk. |
+
+**Returns:** True if written cleanly (false on out-of-order or I/O error).
+
+### `fileCloseStream`
+
+```up
+func fileCloseStream(state: FileTransferState)
+```
+
+Closes any open streaming file descriptor held by `state` cleanly.
+
+| Parameter | Description |
+| --- | --- |
+| `state` | FileTransferState to close. |
 
 ### `fileApplyCommitRawAccel`
 
@@ -6357,6 +6494,46 @@ func rawPosixGetpeername(fd: int32, addr: Ptr, addrlen: Ptr) -> int32
 
 POSIX `getpeername(2)` binding for zero-NSS IPv4 peer address resolution on accepted sockets.
 
+### `rawPosixOpen`
+
+```up
+func rawPosixOpen(filePath: str, flags: int32, mode: int32) -> int32
+```
+
+POSIX `open(2)` binding for O(1)-RAM streaming 64 KiB file transfers without 256 KiB+ `mmap`/`munmap` overhead.
+
+### `rawPosixFileRead`
+
+```up
+func rawPosixFileRead(fd: int32, buf: Ptr, count: int64) -> int64
+```
+
+POSIX `read(2)` binding for streaming file chunk reads directly into a reusable buffer.
+
+### `rawPosixFileWrite`
+
+```up
+func rawPosixFileWrite(fd: int32, buf: Ptr, count: int64) -> int64
+```
+
+POSIX `write(2)` binding for streaming file chunk writes directly from a reusable buffer.
+
+### `rawPosixLseek`
+
+```up
+func rawPosixLseek(fd: int32, offset: int64, whence: int32) -> int64
+```
+
+POSIX `lseek(2)` binding for portable file size queries across Linux and macOS without ABI-specific `struct stat`.
+
+### `rawPosixFileClose`
+
+```up
+func rawPosixFileClose(fd: int32) -> int32
+```
+
+POSIX `close(2)` binding for closing streaming file descriptors.
+
 ### `rawLinuxErrnoPtr`
 
 ```up
@@ -6632,6 +6809,92 @@ Receives one IPv4 UDP datagram and extracts sender IPv4 host and port across Lin
 | `maxBytes` | Maximum payload bytes to receive. |
 
 **Returns:** Decoded RawUdpPacket (empty `data` on EAGAIN/timeout/error).
+
+### `rawFileOpenRead`
+
+```up
+func rawFileOpenRead(filePath: str) -> int
+```
+
+Opens an existing file read-only via POSIX `open(2)` for O(1)-RAM streaming transfers (returns `-1` on Windows or error).
+
+| Parameter | Description |
+| --- | --- |
+| `filePath` | Local file path to open. |
+
+**Returns:** Non-negative file descriptor, or `-1` on failure/unsupported OS.
+
+### `rawFileOpenWrite`
+
+```up
+func rawFileOpenWrite(filePath: str) -> int
+```
+
+Opens or truncates a file write-only (`0644`) via POSIX `open(2)` for O(1)-RAM streaming receives (returns `-1` on Windows or error).
+
+| Parameter | Description |
+| --- | --- |
+| `filePath` | Destination file path. |
+
+**Returns:** Non-negative file descriptor, or `-1` on failure/unsupported OS.
+
+### `rawFileSize`
+
+```up
+func rawFileSize(fd: int) -> int
+```
+
+Returns the byte length of an open POSIX file descriptor and rewinds its offset to 0 (returns `-1` on error).
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Open POSIX file descriptor. |
+
+**Returns:** Byte size, or `-1` on error.
+
+### `rawFileRead`
+
+```up
+func rawFileRead(fd: int, buf: Ptr, n: int) -> int
+```
+
+Reads up to `n` bytes from POSIX file descriptor `fd` into `buf` (looping over short reads).
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Open POSIX file descriptor. |
+| `buf` | Destination buffer pointer. |
+| `n` | Maximum bytes to read. |
+
+**Returns:** Total bytes read (`0` on EOF, `-1` on error).
+
+### `rawFileWriteAll`
+
+```up
+func rawFileWriteAll(fd: int, buf: Ptr, n: int) -> bool
+```
+
+Writes all `n` bytes at `buf` to POSIX file descriptor `fd`.
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Open POSIX file descriptor. |
+| `buf` | Source buffer pointer. |
+| `n` | Byte count to write. |
+
+**Returns:** True if all bytes were written cleanly.
+
+### `rawFileClose`
+
+```up
+func rawFileClose(fd: int)
+```
+
+Closes a POSIX file descriptor safely (no-op when `fd < 0`).
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | File descriptor to close. |
 
 ---
 

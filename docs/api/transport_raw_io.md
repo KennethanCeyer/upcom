@@ -256,6 +256,46 @@ func rawPosixGetpeername(fd: int32, addr: Ptr, addrlen: Ptr) -> int32
 
 POSIX `getpeername(2)` binding for zero-NSS IPv4 peer address resolution on accepted sockets.
 
+### `rawPosixOpen`
+
+```up
+func rawPosixOpen(filePath: str, flags: int32, mode: int32) -> int32
+```
+
+POSIX `open(2)` binding for O(1)-RAM streaming 64 KiB file transfers without 256 KiB+ `mmap`/`munmap` overhead.
+
+### `rawPosixFileRead`
+
+```up
+func rawPosixFileRead(fd: int32, buf: Ptr, count: int64) -> int64
+```
+
+POSIX `read(2)` binding for streaming file chunk reads directly into a reusable buffer.
+
+### `rawPosixFileWrite`
+
+```up
+func rawPosixFileWrite(fd: int32, buf: Ptr, count: int64) -> int64
+```
+
+POSIX `write(2)` binding for streaming file chunk writes directly from a reusable buffer.
+
+### `rawPosixLseek`
+
+```up
+func rawPosixLseek(fd: int32, offset: int64, whence: int32) -> int64
+```
+
+POSIX `lseek(2)` binding for portable file size queries across Linux and macOS without ABI-specific `struct stat`.
+
+### `rawPosixFileClose`
+
+```up
+func rawPosixFileClose(fd: int32) -> int32
+```
+
+POSIX `close(2)` binding for closing streaming file descriptors.
+
 ### `rawLinuxErrnoPtr`
 
 ```up
@@ -531,4 +571,90 @@ Receives one IPv4 UDP datagram and extracts sender IPv4 host and port across Lin
 | `maxBytes` | Maximum payload bytes to receive. |
 
 **Returns:** Decoded RawUdpPacket (empty `data` on EAGAIN/timeout/error).
+
+### `rawFileOpenRead`
+
+```up
+func rawFileOpenRead(filePath: str) -> int
+```
+
+Opens an existing file read-only via POSIX `open(2)` for O(1)-RAM streaming transfers (returns `-1` on Windows or error).
+
+| Parameter | Description |
+| --- | --- |
+| `filePath` | Local file path to open. |
+
+**Returns:** Non-negative file descriptor, or `-1` on failure/unsupported OS.
+
+### `rawFileOpenWrite`
+
+```up
+func rawFileOpenWrite(filePath: str) -> int
+```
+
+Opens or truncates a file write-only (`0644`) via POSIX `open(2)` for O(1)-RAM streaming receives (returns `-1` on Windows or error).
+
+| Parameter | Description |
+| --- | --- |
+| `filePath` | Destination file path. |
+
+**Returns:** Non-negative file descriptor, or `-1` on failure/unsupported OS.
+
+### `rawFileSize`
+
+```up
+func rawFileSize(fd: int) -> int
+```
+
+Returns the byte length of an open POSIX file descriptor and rewinds its offset to 0 (returns `-1` on error).
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Open POSIX file descriptor. |
+
+**Returns:** Byte size, or `-1` on error.
+
+### `rawFileRead`
+
+```up
+func rawFileRead(fd: int, buf: Ptr, n: int) -> int
+```
+
+Reads up to `n` bytes from POSIX file descriptor `fd` into `buf` (looping over short reads).
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Open POSIX file descriptor. |
+| `buf` | Destination buffer pointer. |
+| `n` | Maximum bytes to read. |
+
+**Returns:** Total bytes read (`0` on EOF, `-1` on error).
+
+### `rawFileWriteAll`
+
+```up
+func rawFileWriteAll(fd: int, buf: Ptr, n: int) -> bool
+```
+
+Writes all `n` bytes at `buf` to POSIX file descriptor `fd`.
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Open POSIX file descriptor. |
+| `buf` | Source buffer pointer. |
+| `n` | Byte count to write. |
+
+**Returns:** True if all bytes were written cleanly.
+
+### `rawFileClose`
+
+```up
+func rawFileClose(fd: int)
+```
+
+Closes a POSIX file descriptor safely (no-op when `fd < 0`).
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | File descriptor to close. |
 

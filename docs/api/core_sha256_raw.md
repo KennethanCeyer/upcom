@@ -14,6 +14,30 @@ func sha256CLibCrypto(data: Ptr, n: int64, out32: Ptr) -> Ptr
 
 Lazy OpenSSL `SHA256` binding used optionally on Linux client file verification for hardware SHA-NI (never loaded on host relay, MCP startup, or macOS).
 
+### `sha256CInit`
+
+```up
+func sha256CInit(ctx: Ptr) -> int32
+```
+
+Lazy OpenSSL `SHA256_Init` binding for L2-cache-hot streaming chunk SHA-256 on Linux clients.
+
+### `sha256CUpdate`
+
+```up
+func sha256CUpdate(ctx: Ptr, data: Ptr, n: int64) -> int32
+```
+
+Lazy OpenSSL `SHA256_Update` binding for L2-cache-hot streaming chunk SHA-256 on Linux clients.
+
+### `sha256CFinal`
+
+```up
+func sha256CFinal(out32: Ptr, ctx: Ptr) -> int32
+```
+
+Lazy OpenSSL `SHA256_Final` binding for L2-cache-hot streaming chunk SHA-256 on Linux clients.
+
 ### `evpCCtxNew`
 
 ```up
@@ -129,7 +153,52 @@ Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes at `data
 func sha256WarmAccel()
 ```
 
-Pre-resolves the optional Linux `libcrypto` SHA-256 and EVP ChaCha20-Poly1305 symbols on client connections (never runs on macOS/Windows or host).
+Pre-resolves the optional Linux `libcrypto` SHA-256 (one-shot + streaming) and EVP ChaCha20-Poly1305 symbols on client connections (never runs on macOS/Windows or host).
+
+### `sha256StreamInit`
+
+```up
+func sha256StreamInit(ctx: Ptr) -> bool
+```
+
+Initializes a streaming OpenSSL `SHA256_CTX` buffer (`>= 256` bytes) for incremental chunk hashing.
+
+| Parameter | Description |
+| --- | --- |
+| `ctx` | Caller-provided 256-byte `SHA256_CTX` pointer. |
+
+**Returns:** True on success.
+
+### `sha256StreamUpdate`
+
+```up
+func sha256StreamUpdate(ctx: Ptr, data: Ptr, n: int) -> bool
+```
+
+Feeds `n` raw bytes into an active streaming OpenSSL `SHA256_CTX`.
+
+| Parameter | Description |
+| --- | --- |
+| `ctx` | Active `SHA256_CTX` pointer. |
+| `data` | Input byte pointer. |
+| `n` | Byte count. |
+
+**Returns:** True on success.
+
+### `sha256StreamFinalHex`
+
+```up
+func sha256StreamFinalHex(ctx: Ptr, out32: Ptr) -> str
+```
+
+Finalizes a streaming OpenSSL `SHA256_CTX` and returns the 64-character lowercase hex digest.
+
+| Parameter | Description |
+| --- | --- |
+| `ctx` | Active `SHA256_CTX` pointer. |
+| `out32` | Caller-provided 32-byte digest output pointer. |
+
+**Returns:** 64-character lowercase hex SHA-256 digest.
 
 ### `sha256AccelAvailable`
 

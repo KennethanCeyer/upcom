@@ -212,13 +212,28 @@ Pumps active host hub or client session events while waiting for the next JSON-R
 | --- | --- |
 | `state` | Active MCP session state container. |
 
+### `mcpTryFastInit`
+
+```up
+func mcpTryFastInit(line: str) -> str
+```
+
+Fast-path JSON-RPC 2.0 `initialize` responder avoiding heavy JSON parser and glibc `strtod`/`snprintf` page faults on cold stdio MCP startup.
+Falls back (returning `""`) for non-`initialize` requests or non-numeric IDs so full `mcpHandleLine` handles every general case.
+
+| Parameter | Description |
+| --- | --- |
+| `line` | Trimmed JSON-RPC 2.0 request line. |
+
+**Returns:** JSON-RPC 2.0 `initialize` response line, or empty string to delegate to `mcpHandleLine`.
+
 ### `mcpServeStdio`
 
 ```up
 func mcpServeStdio() -> int
 ```
 
-Runs the stdio JSON-RPC 2.0 MCP server loop until stdin closes.
+Runs the stdio JSON-RPC 2.0 MCP server loop until stdin closes (with zero-allocation lazy state initialization for fast `initialize`).
 
 **Returns:** Process exit code 0.
 

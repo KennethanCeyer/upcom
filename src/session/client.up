@@ -1,15 +1,17 @@
 ##! Reactive event-driven peer client built on `asyncio`, RFC 8439 ChaCha20-Poly1305 v2 binary framing, zero-copy streaming 64 KiB file transfers, multiplexed channels, and resumable chunk recovery.
 
+import c
 import net
 import file
 import asyncio
 import time
 import crypto
 import aeadFrameMagic, aeadHeaderBytes, aeadTagBytes, aeadMaxFrameBody from core.aead_bin
-import sha256AccelAvailable, sha256RawHexFast, sha256WarmAccel from core.sha256_raw
+import sha256AccelAvailable, sha256RawHexFast, sha256WarmAccel, sha256StreamInit, sha256StreamUpdate, sha256StreamFinalHex from core.sha256_raw
+import rawFileOpenRead, rawFileSize, rawFileRead, rawFileClose, RawTxBuf from transport.raw_io
 import WireEnvelope, protoMakeMsg, protoMakeMsgOnChannel, protoMakeClip, protoMakePresence, protoMakeFileResume, protoFormatPresenceSnapshot, protoOpenEnvelope, protoDecodeFastEnvelope, protoDecodeBinEnvelope, protoSanitizeChannel from core.protocol
 import PeerChannel, peerDialCode from transport.tcp_peer
-import FileTransferState, filePrepareEnvelopes, filePrepareEnvelopesFrom, fileBeginReceive, fileAcceptChunk, fileAcceptChunkRaw, fileMarkChunkRaw, fileApplyCommitRawAccel, fileSanitizeName, fileDefaultBinChunkBytes, fileMissingChunks, fileFormatMissingCsv, fileSavePartialState, fileLoadPartialState from transfer.files
+import FileTransferState, filePrepareEnvelopes, filePrepareEnvelopesFrom, fileBeginReceive, fileBeginReceiveStream, fileAcceptStreamChunk, fileCloseStream, fileAcceptChunk, fileAcceptChunkRaw, fileMarkChunkRaw, fileApplyCommitRawAccel, fileSanitizeName, fileDefaultBinChunkBytes, fileMissingChunks, fileFormatMissingCsv, fileSavePartialState, fileLoadPartialState from transfer.files
 import clipWrite from platform.clipboard
 import storeReceivedDir, storeAppendInbox, storeSaveSession, SessionRecord from session.store
 
@@ -25,6 +27,9 @@ class GroupClient {
     receivedDir: str
     autoClip: bool
     shaAccel: bool
+    fileIoBuf: RawTxBuf
+    shaCtx: CMem
+    shaOut: CMem
     code: str
     passphrase: str
 
@@ -40,6 +45,9 @@ class GroupClient {
         this.receivedDir = ""
         this.autoClip = true
         this.shaAccel = false
+        this.fileIoBuf = RawTxBuf(0)
+        this.shaCtx = c.alloc(256)
+        this.shaOut = c.alloc(32)
         this.code = ""
         this.passphrase = ""
     }
@@ -83,6 +91,8 @@ class GroupClient {
             if this.shaAccel {
                 sha256WarmAccel()
                 _ = ch.sess.ensureClientEvp()
+                _ = this.fileIoBuf.ensure(fileDefaultBinChunkBytes())
+                this.shaCtx = c.alloc(256)
             }
         }
         net.setNonBlocking(ch.fd, true)
@@ -218,10 +228,69 @@ class GroupClient {
 
         if !this.channel.fastPlain && this.channel.useBinV2 && this.channel.sess.hasRawKeys {
             if !file.exists(localPath) || file.isDir(localPath) { return 0 }
-            raw = file.readBytes(localPath)
-            byteSize = raw.len()
             safeName = fileSanitizeName(localPath)
             cb = fileDefaultBinChunkBytes()
+
+            # O(1)-RAM 64 KiB streaming send with L1/L2-hot incremental SHA-256 on POSIX clients with OpenSSL SHA-NI
+            if this.shaAccel {
+                rfd = rawFileOpenRead(localPath)
+                if rfd >= 0 {
+                    byteSize = rawFileSize(rfd)
+                    if byteSize > 0 {
+                        totalChunks = (byteSize + cb - 1) / cb
+                        metaS = WireEnvelope()
+                        metaS.kind = "file_meta"
+                        metaS.fromPeer = this.channel.peerId
+                        metaS.toPeer = target
+                        metaS.channel = chClean
+                        metaS.msgId = tid
+                        metaS.timestampMs = time.nowMs()
+                        metaS.fileName = safeName
+                        metaS.fileSize = byteSize
+                        metaS.fileSha256 = ""
+                        metaS.chunkTotal = totalChunks
+                        metaS.chunkBytes = cb
+                        metaS.shaMode = 2
+                        if !this.channel.sendEnvelope(metaS) {
+                            rawFileClose(rfd)
+                            return 0
+                        }
+                        _ = sha256StreamInit(this.shaCtx.ptr())
+                        bufPtr = this.fileIoBuf.ensure(cb)
+                        for idx in range(totalChunks) {
+                            rem = byteSize - idx * cb
+                            want = cb
+                            if rem < want { want = rem }
+                            got = rawFileRead(rfd, bufPtr, want)
+                            if got != want {
+                                rawFileClose(rfd)
+                                return 0
+                            }
+                            if !this.channel.sendE2eeFileChunk(this.channel.peerId, target, chClean, tid, idx, totalChunks, bufPtr, got) {
+                                rawFileClose(rfd)
+                                return 0
+                            }
+                            _ = sha256StreamUpdate(this.shaCtx.ptr(), bufPtr, got)
+                        }
+                        rawFileClose(rfd)
+                        digestS = sha256StreamFinalHex(this.shaCtx.ptr(), this.shaOut.ptr())
+                        commitS = WireEnvelope()
+                        commitS.kind = "file_commit"
+                        commitS.fromPeer = this.channel.peerId
+                        commitS.toPeer = target
+                        commitS.channel = chClean
+                        commitS.msgId = tid
+                        commitS.body = digestS
+                        commitS.timestampMs = time.nowMs()
+                        if !this.channel.sendEnvelope(commitS) { return 0 }
+                        return 1 + totalChunks
+                    }
+                    rawFileClose(rfd)
+                }
+            }
+
+            raw = file.readBytes(localPath)
+            byteSize = raw.len()
             totalChunks = 1
             if byteSize > 0 {
                 totalChunks = (byteSize + cb - 1) / cb
@@ -360,7 +429,7 @@ class GroupClient {
         } else if env.kind == "presence" {
             this.peerStatus[env.fromPeer] = env.body
         } else if env.kind == "file_meta" {
-            fs = fileBeginReceive(env)
+            fs = fileBeginReceiveStream(env, this.ensureReceivedDir(), this.shaAccel)
             this.transfers[fs.transferId] = fs
         } else if env.kind == "file_commit" {
             if this.transfers.has(env.msgId) {
@@ -437,6 +506,15 @@ class GroupClient {
         }
         fs = this.transfers[tid]
         done = false
+        if fs.streamFd >= 0 && chunkIdx == fs.streamNextIdx {
+            sDst = ctPtr
+            if ctLen > 0 { sDst = this.fileIoBuf.ensure(ctLen) }
+            if !this.channel.sess.openE2eeChunk(tid, chunkIdx, bodyPtr, metaLen, ctPtr, ctLen, e2eeTagPtr, sDst) {
+                return false
+            }
+            _ = fileAcceptStreamChunk(fs, chunkIdx, sDst, ctLen)
+            return true
+        }
         if fs.binaryMode && !fs.complete && fs.err == "" && chunkIdx >= 0 && chunkIdx < fs.chunkTotal {
             off = chunkIdx * fs.chunkBytes
             if off >= 0 && off + ctLen <= fs.expectedSize {
@@ -633,7 +711,9 @@ class GroupClient {
         tks = this.transfers.keys()
         for i in range(len(tks)) {
             st = this.transfers[tks[i]]
-            if st.binaryMode && !st.complete && st.chunksReceived > 0 && st.err == "" {
+            if st.streamFd >= 0 {
+                fileCloseStream(st)
+            } else if st.binaryMode && !st.complete && st.chunksReceived > 0 && st.err == "" {
                 _ = fileSavePartialState(st, this.ensureReceivedDir())
             }
         }

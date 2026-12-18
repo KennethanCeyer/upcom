@@ -11,15 +11,15 @@ import bytes
 import atomic
 import crypto
 import aeadFrameMagic, aeadHeaderBytes, aeadTagBytes, aeadMaxFrameBody, aeadHexVal, aeadHexToBytes32, aeadBytesToHex, aeadConstEqPtr, aeadChacha20Block, aeadChacha20Xor, aeadPoly1305Tag, aeadSealRaw, aeadOpenRaw from core.aead_bin
-import sha256RawPure, sha256RawHex, sha256WarmAccel, sha256RawHexAccel, evpChachaAccelAvailable, evpChacha20Poly1305Seal, evpChacha20Poly1305Open from core.sha256_raw
+import sha256RawPure, sha256RawHex, sha256WarmAccel, sha256AccelAvailable, sha256RawHexAccel, evpChachaAccelAvailable, evpChacha20Poly1305Seal, evpChacha20Poly1305Open from core.sha256_raw
 import E2eeSession from core.crypto_e2ee
 import WireEnvelope, protoSanitizeChannel, protoMakeMsgOnChannel, protoMakeFileResume, protoMakeClip, protoMakePeers, protoMakePresence, protoBinKindCode, protoBinKindName, protoBinPayloadSize, protoEncodeBinEnvelope, protoDecodeBinEnvelope, protoEncodeBinFileChunk, protoBinPeekTarget, protoBinPeekFrom from core.protocol
-import rawPlatformKind, rawIoSupported, rawIsWouldBlock, rawIsIntr, rawWriteAll, rawRecvOnce, rawWriteStr, rawReadStr, rawUdpRecvFrom, rawTuneTcpBuffers, rawWaitWritable, rawPeerHost4, rawPeerPort4, RawByteBuf, RawTxBuf from transport.raw_io
-import FileTransferState, fileBeginReceive, fileAcceptChunkRaw, fileApplyCommitRaw, fileFinalizeRaw, fileMissingChunks, fileFormatMissingCsv, fileParseMissingCsv, fileSavePartialState, fileLoadPartialState, filePrepareEnvelopesFrom, fileSanitizeTransferId from transfer.files
+import rawPlatformKind, rawIoSupported, rawIsWouldBlock, rawIsIntr, rawWriteAll, rawRecvOnce, rawWriteStr, rawReadStr, rawUdpRecvFrom, rawTuneTcpBuffers, rawWaitWritable, rawPeerHost4, rawPeerPort4, rawFileOpenRead, rawFileOpenWrite, rawFileSize, rawFileRead, rawFileWriteAll, rawFileClose, RawByteBuf, RawTxBuf from transport.raw_io
+import FileTransferState, fileBeginReceive, fileBeginReceiveStream, fileAcceptStreamChunk, fileCloseStream, fileAcceptChunkRaw, fileApplyCommitRaw, fileApplyCommitRawAccel, fileFinalizeRaw, fileMissingChunks, fileFormatMissingCsv, fileParseMissingCsv, fileSavePartialState, fileLoadPartialState, filePrepareEnvelopesFrom, fileSanitizeTransferId from transfer.files
 import GroupHub, HubPeer from session.hub
 import GroupClient from session.client
 import PeerChannel from transport.tcp_peer
-import McpSessionState, mcpHandleLine from agent.mcp
+import McpSessionState, mcpHandleLine, mcpTryFastInit from agent.mcp
 import cmdDispatch from cli.commands
 
 func bgBinHub(stopFlag: int, readyFlag: int, codeOut: str) -> int {
@@ -210,6 +210,14 @@ test "raw_io buffers and protocol v2 binary envelope codec with multiplexed chan
     assertEq(rawPeerHost4(-1), "")
     assertEq(rawPeerPort4(-1), 0)
     assertTrue(rawWaitWritable(1, rawPlatformKind(), 1))
+    assertEq(rawFileSize(-1), -1)
+    assertEq(rawFileRead(-1, c.alloc(4).ptr(), 4), -1)
+    assertFalse(rawFileWriteAll(-1, c.alloc(4).ptr(), 4))
+    rawFileClose(-1)
+    assertTrue(mcpTryFastInit("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}").contains("\"id\":1"))
+    assertEq(mcpTryFastInit("{\"jsonrpc\":\"2.0\",\"id\":\"s1\",\"method\":\"initialize\"}"), "")
+    assertEq(mcpTryFastInit("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}"), "")
+    assertEq(mcpTryFastInit("invalid"), "")
     emptyUdp = rawUdpRecvFrom(-1, 64)
     assertEq(emptyUdp.data, "")
     uSrv = net.udpBind("127.0.0.1", 0)
@@ -403,6 +411,31 @@ test "resumable chunked binary file transfer save/load partial state and streami
     assertFalse(fileSavePartialState(stNonBin, tmpDir))
     assertFalse(fileLoadPartialState("does-not-exist", tmpDir).binaryMode)
 
+    # Streaming direct-to-file receive + tampered SHA-256 rejection deletes output file
+    if sha256AccelAvailable() {
+        sm = WireEnvelope()
+        sm.kind = "file_meta"
+        sm.fromPeer = "alice"
+        sm.toPeer = "bob"
+        sm.msgId = "tx-stream-bad"
+        sm.fileName = "stream_bad.bin"
+        sm.fileSize = 1024
+        sm.chunkTotal = 2
+        sm.chunkBytes = 512
+        sm.shaMode = 2
+        stS = fileBeginReceiveStream(sm, tmpDir, true)
+        assertTrue(stS.streamFd >= 0)
+        assertTrue(fileAcceptStreamChunk(stS, 0, raw.ptr().offset(0), 512))
+        assertTrue(fileAcceptStreamChunk(stS, 1, raw.ptr().offset(512), 512))
+        assertFalse(fileApplyCommitRawAccel(stS, "0".repeat(64), tmpDir, true))
+        assertFalse(file.exists(path.join(tmpDir, "stream_bad.bin")))
+        stS2 = fileBeginReceiveStream(sm, tmpDir, true)
+        assertFalse(fileAcceptStreamChunk(stS2, 1, raw.ptr().offset(512), 512))
+        stS3 = fileBeginReceiveStream(sm, tmpDir, true)
+        fileCloseStream(stS3)
+        assertEq(stS3.streamFd, -1)
+    }
+
     # filePrepareEnvelopesFrom subset
     subEnvs = filePrepareEnvelopesFrom(srcPath, "alice", "bob", "tx-v1", 256, [1, 3], 100)
     assertEq(len(subEnvs), 2)
@@ -498,6 +531,25 @@ test "live tcp v2 binary aead p2p relay, multiplexed channels, streaming 140KiB 
         if gotAll { break }
     }
     assertTrue(gotAll)
+
+    # Also exercise non-streaming v2 buffered sendFileOnChannel fallback (used on macOS/Windows/0-byte files)
+    prevAcc1 = c1.shaAccel
+    prevAcc2 = c2.shaAccel
+    c1.shaAccel = false
+    c2.shaAccel = false
+    assertTrue(c1.sendFileOnChannel("peer-b", "ops", smallPath) == 2)
+    gotBuf = false
+    for t in range(100) {
+        c2.waitReactive(20)
+        for ii in range(len(c2.inbox)) {
+            if c2.inbox[ii].kind == "file" && c2.inbox[ii].fileName == "tiny_all.bin" { gotBuf = true }
+        }
+        if gotBuf { break }
+    }
+    assertTrue(gotBuf)
+    c1.shaAccel = prevAcc1
+    c2.shaAccel = prevAcc2
+    c2.inbox.clear()
 
     # Also test shaMode == 1 eager-digest true E2EE file directly to host!
     hMeta2 = WireEnvelope()
