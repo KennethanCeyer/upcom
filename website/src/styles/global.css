@@ -743,7 +743,7 @@ html[data-theme="dark"] .demo-img-light {
 
 .chart-row {
   display: grid;
-  grid-template-columns: 190px minmax(0, 1fr) 130px;
+  grid-template-columns: 220px minmax(0, 1fr) 136px;
   align-items: center;
   gap: var(--space-3);
   padding: 6px 8px;
@@ -1289,7 +1289,7 @@ html[data-theme="dark"] .demo-img-light {
     grid-template-columns: minmax(0, 1fr);
   }
   .chart-row {
-    grid-template-columns: 120px minmax(0, 1fr) 96px;
+    grid-template-columns: 204px minmax(0, 1fr) 124px;
   }
   .docs-shell {
     grid-template-columns: minmax(0, 1fr);
@@ -1404,9 +1404,14 @@ html[data-theme="dark"] .demo-img-light {
 
 .termrec-player-mount .trp-root {
   border-radius: var(--radius-md);
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .termrec-player-mount .trp-viewport {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
@@ -1445,13 +1450,62 @@ html[data-theme="dark"] .demo-img-light {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
 }
-@media (max-width: 560px) {
+@media (max-width: 640px) {
+  .chart-panel {
+    padding: var(--space-4);
+  }
   .chart-row {
     grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    column-gap: var(--space-2);
     row-gap: 6px;
+    padding: 6px 4px;
   }
-  .chart-row > :nth-child(2) {
+  .chart-lang {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    word-break: break-word;
+    line-height: 1.35;
+    min-width: 0;
+  }
+  .chart-val {
+    white-space: nowrap;
+    flex-shrink: 0;
+    font-size: 12px;
+  }
+  .chart-row > :nth-child(2),
+  .chart-track {
     grid-column: 1 / -1;
     order: 3;
+    width: 100%;
+  }
+  .termrec-player-mount .trp-header {
+    gap: var(--space-2);
+    padding: 8px 10px;
+  }
+  .termrec-player-mount .trp-viewport {
+    padding: 12px;
+  }
+  .termrec-player-mount .trp-controls {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 10px;
+    font-size: 11px;
+  }
+  .termrec-player-mount .trp-scrubber {
+    flex: 1 1 44px;
+    min-width: 44px;
+  }
+  .termrec-player-mount .trp-btn {
+    padding: 0 7px;
+    font-size: 11px;
+  }
+  .termrec-player-mount .trp-btn-icon {
+    width: 28px;
+    padding: 0;
+  }
+  .termrec-player-mount .trp-time {
+    font-size: 11px;
   }
 }

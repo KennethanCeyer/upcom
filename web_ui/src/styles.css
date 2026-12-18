@@ -87,8 +87,7 @@ button, input {
   height: 100dvh;
   max-width: 720px;
   margin: 0 auto;
-  padding-top: env(safe-area-inset-top);
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-top: env(safe-area-inset-top, 0px);
 }
 .topbar {
   display: flex;
@@ -295,6 +294,7 @@ button, input {
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-3) var(--gutter-x);
+  padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--border-subtle);
   background: var(--bg-canvas);
 }
@@ -373,3 +373,34 @@ button, input {
   transition: opacity 0.15s ease;
 }
 .status-toast.show { opacity: 1; }
+
+@media (max-width: 380px) {
+  .topbar {
+    padding: var(--space-2) var(--space-3);
+    gap: var(--space-1);
+    min-height: 52px;
+  }
+  .brand {
+    font-size: var(--text-base);
+    gap: var(--space-1);
+    min-width: 0;
+  }
+  .count, .paused-pill {
+    padding: 2px 6px;
+    font-size: 11px;
+  }
+  .actions {
+    gap: 2px;
+    flex-shrink: 0;
+  }
+  .topbar .icon-btn {
+    width: 38px;
+    height: 38px;
+    font-size: 18px;
+  }
+  .composer {
+    gap: var(--space-1);
+    padding-left: var(--space-3);
+    padding-right: var(--space-3);
+  }
+}
