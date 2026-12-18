@@ -11,7 +11,7 @@ export const BENCH_ENV = {
         "Cold MCP startup: median of 20 runs after 3 warmups spawning the stdio MCP process, answering JSON-RPC initialize, and exiting cleanly.",
         "Peak host memory: kernel VmHWM read from /proc/<pid>/status during the full encrypted TCP workload (UPCOM_DISABLE_IPC=1, zero plaintext IPC shortcuts).",
         "E2EE message latency: average end-to-end delivery time over loopback TCP with TCP_NODELAY and TCP_QUICKACK using zero-allocation RFC 8439 ChaCha20-Poly1305 binary frames.",
-        "256 KiB binary transfer: 64 KiB streaming true-E2EE ChaCha20-Poly1305 chunks with per-hop Poly1305 authentication, end-to-end SHA-256 verification, and full disk read/write (~141 MiB/s), compared against Rust, Go, Node.js, and Python in-memory baselines."
+        "256 KiB binary transfer: 64 KiB streaming E2EE ChaCha20-Poly1305 chunks with per-hop Poly1305 authentication, end-to-end SHA-256 verification, and full disk read/write (~141 MiB/s), compared against Rust, Go, Node.js, and Python in-memory baselines."
     ]
 }
 
@@ -25,7 +25,7 @@ export const BENCH_SUITES = [
         note: "upcom boots and answers MCP initialize in 1.03 ms on GCP n2-standard-8 with lazy session initialization, beating Rust (1.04 ms), Go (1.69 ms, 1.6x faster), Node.js v24 (34.97 ms, 34x faster), and Python 3 (60.56 ms, 59x faster).",
         rows: [
             { stack: "upcom (LLVM 18 -O3)", value: 1.03, highlight: true, detail: "Native LLVM -O3 binary with lazy MCP session init, zero GC" },
-            { stack: "Rust (rustc -O ChaCha20+HMAC)", value: 1.04, highlight: false, detail: "Compiled Rust native binary, zero external crates" },
+            { stack: "Rust (rustc -O ChaCha20+HMAC)", value: 1.04, highlight: false, detail: "Compiled Rust binary, zero external crates" },
             { stack: "Go (crypto/aes GCM)", value: 1.69, highlight: false, detail: "Compiled Go runtime startup + stdio MCP init" },
             { stack: "Node.js v24 (node:crypto)", value: 34.97, highlight: false, detail: "V8 engine bootstrap + module load" },
             { stack: "Python 3 (asyncio)", value: 60.56, highlight: false, detail: "CPython interpreter + asyncio stdlib import" }
@@ -67,10 +67,10 @@ export const BENCH_SUITES = [
         title: "256 KiB Encrypted Binary File Transfer + Integrity Verification",
         unit: "ms",
         decimals: 2,
-        note: "upcom transfers, SHA-256 verifies, and persists 256 KiB in 1.77 ms (~141 MiB/s, 5.3x faster than v1) using 64 KiB streaming true-E2EE ChaCha20-Poly1305 chunks: 1.7x faster than Node.js AES-NI (2.93 ms), 4.1x faster than Rust (7.24 ms), and 38.8x faster than Python (68.75 ms).",
+        note: "upcom transfers, SHA-256 verifies, and persists 256 KiB in 1.77 ms (~141 MiB/s, 5.3x faster than v1) using 64 KiB streaming E2EE ChaCha20-Poly1305 chunks: 1.7x faster than Node.js AES-NI (2.93 ms), 4.1x faster than Rust (7.24 ms), and 38.8x faster than Python (68.75 ms).",
         rows: [
             { stack: "Go (crypto/aes GCM)", value: 0.89, highlight: false, detail: "AES-NI hardware GCM over raw binary frames in memory" },
-            { stack: "upcom (LLVM 18 -O3)", value: 1.77, highlight: true, detail: "64 KiB streaming true-E2EE ChaCha20-Poly1305 + SHA-256 + disk I/O" },
+            { stack: "upcom (LLVM 18 -O3)", value: 1.77, highlight: true, detail: "64 KiB streaming E2EE ChaCha20-Poly1305 + SHA-256 + disk I/O" },
             { stack: "Node.js v24 (node:crypto)", value: 2.93, highlight: false, detail: "OpenSSL AES-NI GCM over raw binary frames in memory" },
             { stack: "Rust (rustc -O ChaCha20+HMAC)", value: 7.24, highlight: false, detail: "Portable SW ChaCha20 + HMAC-SHA256 over raw binary frames" },
             { stack: "Python 3 (asyncio)", value: 68.75, highlight: false, detail: "Pure stdlib asyncio + hmac in memory" }
@@ -86,7 +86,7 @@ export const BENCH_MATRIX = [
         latencyUs: "29.2",
         fileMs: "1.77",
         rssMb: "2.98",
-        notes: "RFC 8439 ChaCha20-Poly1305 binary AEAD, 64 KiB true-E2EE streaming + SHA-256 + disk I/O (~141 MiB/s)"
+        notes: "RFC 8439 ChaCha20-Poly1305 binary AEAD, 64 KiB E2EE streaming + SHA-256 + disk I/O (~141 MiB/s)"
     },
     {
         stack: "Rust (rustc -O)",

@@ -100,7 +100,7 @@ upcom peers
 
 ## Benchmarks
 
-Measured on an isolated ephemeral **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8 vCPU, 31.3 GiB RAM, Ubuntu 24.04 LTS, OS page caches dropped; [run 50108642715](https://github.com/KennethanCeyer/up/actions/runs/50108642715))** comparing `upcom` (`up 0.3.0 -O3`, real E2EE RFC 8439 ChaCha20-Poly1305 over loopback TCP with `UPCOM_DISABLE_IPC=1`) against equivalent encrypted P2P and stdio MCP servers in Rust (`rustc -O` portable ChaCha20 + HMAC-SHA256), Go (AES-NI GCM), Node.js v24 (AES-NI GCM), and Python 3 (reproducible sources in [`benchmarks/`](./benchmarks/)):
+Measured on an isolated **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8 vCPU, 31.3 GiB RAM, Ubuntu 24.04 LTS, OS page caches dropped; [run 50108642715](https://github.com/KennethanCeyer/up/actions/runs/50108642715))** comparing `upcom` (`up 0.3.0 -O3`, real E2EE RFC 8439 ChaCha20-Poly1305 over loopback TCP with `UPCOM_DISABLE_IPC=1`) against equivalent encrypted P2P and stdio MCP servers in Rust (`rustc -O` portable ChaCha20 + HMAC-SHA256), Go (AES-NI GCM), Node.js v24 (AES-NI GCM), and Python 3 (reproducible sources in [`benchmarks/`](./benchmarks/)):
 
 ![upcom performance benchmarks](./docs/assets/bench_overview_dark.svg#gh-dark-mode-only)
 ![upcom performance benchmarks](./docs/assets/bench_overview_light.svg#gh-light-mode-only)

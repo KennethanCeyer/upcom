@@ -91,7 +91,7 @@ export const DOC_CHAPTERS = [
             {
                 id: "anti-replay-udp",
                 heading: "Anti-Replay & Authenticated UDP Probes",
-                body: "E2eeSession.openHex rejects any sequence number less than or equal to the last accepted recvSeq and verifies the 32-byte HMAC-SHA256 tag in constant time before decrypting. Any tampered, truncated, or replayed frame closes the connection immediately. The host UDP socket likewise ignores unauthenticated datagrams and replies only to signed UP1|<nonce>|<HMAC> reachability probes.",
+                body: "E2eeSession.openHex rejects any sequence number less than or equal to the last accepted recvSeq and verifies the 32 byte HMAC-SHA256 tag in constant time before decrypting. Any tampered, truncated, or replayed frame closes the connection immediately. The host UDP socket likewise ignores unauthenticated datagrams and replies only to signed UP1|<nonce>|<HMAC> reachability probes.",
                 codeTitle: "udp probe exchange",
                 codeLang: "text",
                 code: "# Client -> Host\nUP1|<nonce>|<HMAC-SHA256(roomKey, \"upcom-v1-udp-probe|\" || nonce)>\n\n# Host -> Client (silent drop on mismatch)\nUPR|<nonce>|<HMAC-SHA256(roomKey, \"upcom-v1-udp-reply|\" || nonce)>"

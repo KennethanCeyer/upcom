@@ -159,7 +159,7 @@ export func HomePage({ navigate, theme }) {
 
         <section className="section section-muted">
             <div className="container">
-                <p className="section-eyebrow">3-Step Quick Start</p>
+                <p className="section-eyebrow">3 Step Quick Start</p>
                 <h2 className="section-title section-title-sp">Zero accounts, zero central relays.</h2>
                 <div className="steps-grid">
                     <div className="step-col">
