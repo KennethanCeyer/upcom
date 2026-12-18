@@ -9,8 +9,8 @@ import aeadHexVal from core.aead_bin
 import sha256RawHex, sha256RawHexFast from core.sha256_raw
 import WireEnvelope from core.protocol
 
-## Default streaming binary chunk size for protocol v2 (32 KiB for optimal pipelining and minimal host relay RSS).
-func fileDefaultBinChunkBytes() -> int { return 32768 }
+## Default streaming binary chunk size for protocol v2 (64 KiB).
+func fileDefaultBinChunkBytes() -> int { return 65536 }
 
 ## Represents an in-flight chunked binary file reassembly buffer (supporting both v1 hex chunks and v2 zero-copy raw binary chunks with chunk-level resume).
 class FileTransferState {

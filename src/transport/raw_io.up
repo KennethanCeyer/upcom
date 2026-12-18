@@ -16,6 +16,18 @@ func rawPosixRecv(fd: int32, buf: Ptr, buflen: int64, flags: int32) -> int64
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "recvfrom")
 func rawPosixRecvfrom(fd: int32, buf: Ptr, buflen: int64, flags: int32, addr: Ptr, addrlen: Ptr) -> int64
 
+## POSIX `poll(2)` binding for instant microsecond-level `POLLOUT` readiness on non-blocking socket backpressure.
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "poll")
+func rawPosixPoll(fds: Ptr, nfds: int64, timeoutMs: int32) -> int32
+
+## POSIX `setsockopt(2)` binding for tuning TCP kernel send/receive buffers without extra process RSS.
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "setsockopt")
+func rawPosixSetsockopt(fd: int32, level: int32, optname: int32, optval: Ptr, optlen: int32) -> int32
+
+## POSIX `getpeername(2)` binding for zero-NSS IPv4 peer address resolution on accepted sockets.
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "getpeername")
+func rawPosixGetpeername(fd: int32, addr: Ptr, addrlen: Ptr) -> int32
+
 ## Linux glibc `__errno_location` binding for non-blocking `EAGAIN`/`EINTR` detection.
 @c.extern(lib = "libc.so.6", sym = "__errno_location")
 func rawLinuxErrnoPtr() -> Ptr
@@ -98,6 +110,85 @@ func rawIsIntr(pk: int, errCode: int) -> bool {
     return errCode == 4
 }
 
+## Tunes kernel `SO_SNDBUF` and `SO_RCVBUF` to 512 KiB on POSIX TCP sockets so streaming transfers avoid unnecessary `EAGAIN` stalls (zero process RSS impact).
+## @param fd Connected TCP socket descriptor.
+func rawTuneTcpBuffers(fd: int) -> nil {
+    if fd < 0 { return }
+    pk = rawPlatformKind()
+    if pk != 1 && pk != 2 { return }
+    sol = 1
+    soSnd = 7
+    soRcv = 8
+    if pk == 2 {
+        sol = 65535
+        soSnd = 4097
+        soRcv = 4098
+    }
+    val = c.alloc(4)
+    val.writeI32(0, 524288)
+    _ = rawPosixSetsockopt(fd, sol, soSnd, val.ptr(), 4)
+    _ = rawPosixSetsockopt(fd, sol, soRcv, val.ptr(), 4)
+}
+
+## Resolves an IPv4 peer address string directly via POSIX `getpeername(2)` without faulting glibc `inet_ntop`/`nss` or IPv6 modules.
+## Returns empty string for non-IPv4 sockets or Windows so caller falls back to `net6PeerHost`/`net.peerHost`.
+## @param fd Connected socket descriptor.
+## @returns Dotted-quad IPv4 address string, or empty string if non-IPv4/unsupported.
+func rawPeerHost4(fd: int) -> str {
+    if fd < 0 { return "" }
+    pk = rawPlatformKind()
+    if pk != 1 && pk != 2 { return "" }
+    sa = c.alloc(32)
+    sa.zero()
+    lm = c.alloc(4)
+    lm.writeI32(0, 32)
+    if int(rawPosixGetpeername(fd, sa.ptr(), lm.ptr())) != 0 { return "" }
+    fam = int(sa.readU16(0)) & 65535
+    if pk == 2 { fam = int(sa.readU8(1)) & 255 }
+    if fam != 2 { return "" }
+    a0 = int(sa.readU8(4)) & 255
+    a1 = int(sa.readU8(5)) & 255
+    a2 = int(sa.readU8(6)) & 255
+    a3 = int(sa.readU8(7)) & 255
+    return str(a0) + "." + str(a1) + "." + str(a2) + "." + str(a3)
+}
+
+## Resolves the remote peer port directly via POSIX `getpeername(2)` for IPv4 sockets without faulting IPv6 modules.
+## @param fd Connected socket descriptor.
+## @returns Peer TCP port (1..65535), or `0` if non-IPv4/unsupported.
+func rawPeerPort4(fd: int) -> int {
+    if fd < 0 { return 0 }
+    pk = rawPlatformKind()
+    if pk != 1 && pk != 2 { return 0 }
+    sa = c.alloc(32)
+    sa.zero()
+    lm = c.alloc(4)
+    lm.writeI32(0, 32)
+    if int(rawPosixGetpeername(fd, sa.ptr(), lm.ptr())) != 0 { return 0 }
+    fam = int(sa.readU16(0)) & 65535
+    if pk == 2 { fam = int(sa.readU8(1)) & 255 }
+    if fam != 2 { return 0 }
+    return ((int(sa.readU8(2)) & 255) << 8) | (int(sa.readU8(3)) & 255)
+}
+
+## Waits reactively until socket `fd` becomes writable (`POLLOUT`) using POSIX `poll(2)` (microsecond wakeup instead of millisecond sleep).
+## @param fd Connected socket descriptor.
+## @param pk Pre-cached platform kind (`1 = linux`, `2 = darwin/bsd`, `3 = windows`).
+## @param timeoutMs Maximum wait per retry in milliseconds.
+## @returns True if writable or retryable, false on fatal poll error.
+func rawWaitWritable(fd: int, pk: int, timeoutMs: int) -> bool {
+    if pk == 1 || pk == 2 {
+        pfd = c.alloc(8)
+        pfd.writeI32(0, fd)
+        pfd.writeU16(4, 4) # POLLOUT
+        pfd.writeU16(6, 0)
+        rc = int(rawPosixPoll(pfd.ptr(), 1, timeoutMs))
+        return rc >= 0
+    }
+    time.sleepMs(1)
+    return true
+}
+
 ## Sends all `n` raw bytes at `buf` onto socket `fd` using a pre-cached platform kind `pk` (zero string allocations per send).
 ## @param fd Connected socket descriptor.
 ## @param buf Pointer to contiguous raw bytes.
@@ -129,8 +220,8 @@ func rawWriteAllFast(fd: int, buf: Ptr, n: int, pk: int) -> bool {
         if rawIsIntr(pk, ec) { continue }
         if rawIsWouldBlock(pk, ec) {
             retries += 1
-            if retries > 5000 { return false }
-            if retries > 4 { time.sleepMs(1) }
+            if retries > 2000 { return false }
+            if !rawWaitWritable(fd, pk, 5) { return false }
             continue
         }
         return false

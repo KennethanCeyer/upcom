@@ -8,7 +8,7 @@ import JoinCode, codeDecode, codeIsIpv6, codeFormatHostPort from core.code
 import aeadFrameMagic, aeadHeaderBytes, aeadTagBytes, aeadMaxFrameBody from core.aead_bin
 import E2eeSession, RateLimiter, e2eeDeriveRoomKey, e2eeKnockTag, e2eeVerifyKnock, e2eeWelcomeTag, e2eeVerifyWelcome from core.crypto_e2ee
 import WireEnvelope, protoSanitizePeerName, protoBuildKnockLine, protoBuildWelcomeLine, protoSealEnvelope, protoOpenEnvelope, protoEncodeFastEnvelope, protoDecodeFastEnvelope, protoBinKindCode, protoBinPayloadSize, protoEncodeBinEnvelope, protoDecodeBinEnvelope, protoEnvelopeToJson from core.protocol
-import rawIoSupported, rawWriteAll, rawWriteAllFast, rawRecvOnce, rawRecvOnceFast, rawWriteStr, rawReadStr, RawByteBuf, RawTxBuf from transport.raw_io
+import rawIoSupported, rawWriteAll, rawWriteAllFast, rawRecvOnce, rawRecvOnceFast, rawWriteStr, rawReadStr, rawTuneTcpBuffers, rawPeerHost4, rawPeerPort4, RawByteBuf, RawTxBuf from transport.raw_io
 import ipcSocketPath, ipcConnect, ipcTuneBuffers from transport.ipc_peer
 import net6ConnectTimeout, net6PeerHost, net6PeerPort, net6IsBsd, net6SetIntOpt from transport.net6
 
@@ -440,6 +440,7 @@ func peerDialCode(codeStr: str, peerName: str, passphrase: str, timeoutMs: int) 
     net.setNoDelay(fd, true)
     _ = net.set_quickack(fd)
     net.setKeepAlive(fd, true)
+    rawTuneTcpBuffers(fd)
 
     roomKey = e2eeDeriveRoomKey(jc.secretHex, passphrase)
     cleanName = protoSanitizePeerName(peerName)
@@ -501,8 +502,9 @@ func peerDialCode(codeStr: str, peerName: str, passphrase: str, timeoutMs: int) 
 func peerAcceptAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List<str>, limiter: RateLimiter, handshakeTimeoutMs: int) -> PeerChannel {
     ch = PeerChannel()
     nowMs = time.nowMs()
-    remoteIp = net.peerHost(fd)
+    remoteIp = rawPeerHost4(fd)
     if remoteIp == "" { remoteIp = net6PeerHost(fd) }
+    if remoteIp == "" { remoteIp = net.peerHost(fd) }
     if remoteIp == "" { remoteIp = "unknown" }
     if limiter.isBlocked(remoteIp, nowMs) {
         net.closeFd(fd)
@@ -520,6 +522,7 @@ func peerAcceptAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List<st
     net.setTimeout(fd, toMs, toMs)
     net.setNoDelay(fd, true)
     _ = net.set_quickack(fd)
+    rawTuneTcpBuffers(fd)
 
     # Zero-banner rule: host sends nothing until the client proves knowledge of roomKey.
     knockLine = peerReadHandshakeInto(fd, 512, ch)
@@ -578,8 +581,9 @@ func peerAcceptAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List<st
     ch.peerId = hostPeer
     ch.remotePeer = assigned
     ch.remoteHost = remoteIp
-    rp = net.peerPort(fd)
+    rp = rawPeerPort4(fd)
     if rp <= 0 { rp = net6PeerPort(fd) }
+    if rp <= 0 { rp = net.peerPort(fd) }
     ch.remotePort = rp
     ch.transport = "tcp"
     ch.fastPlain = false

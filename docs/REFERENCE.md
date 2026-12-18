@@ -5133,6 +5133,20 @@ Returns the path to the optional two-factor authentication config file (`~/.upco
 
 **Returns:** File path.
 
+### `storeJsonEscape`
+
+```up
+func storeJsonEscape(s: str) -> str
+```
+
+Escapes a UTF-8 string for JSON serialization without pulling floating-point printf formatters into host startup RSS.
+
+| Parameter | Description |
+| --- | --- |
+| `s` | Raw string value. |
+
+**Returns:** JSON-escaped string (without enclosing quotes).
+
 ### `storeSaveSession`
 
 ```up
@@ -5290,7 +5304,7 @@ Initializes a new file reassembly buffer.
 func fileDefaultBinChunkBytes() -> int
 ```
 
-Default streaming binary chunk size for protocol v2 (32 KiB for optimal pipelining and minimal host relay RSS).
+Default streaming binary chunk size for protocol v2 (64 KiB).
 
 ### `fileSanitizeName`
 
@@ -6319,6 +6333,30 @@ func rawPosixRecvfrom(fd: int32, buf: Ptr, buflen: int64, flags: int32, addr: Pt
 
 POSIX `recvfrom(2)` binding for Linux and macOS IPv4 UDP packets without static runtime TLS buffers.
 
+### `rawPosixPoll`
+
+```up
+func rawPosixPoll(fds: Ptr, nfds: int64, timeoutMs: int32) -> int32
+```
+
+POSIX `poll(2)` binding for instant microsecond-level `POLLOUT` readiness on non-blocking socket backpressure.
+
+### `rawPosixSetsockopt`
+
+```up
+func rawPosixSetsockopt(fd: int32, level: int32, optname: int32, optval: Ptr, optlen: int32) -> int32
+```
+
+POSIX `setsockopt(2)` binding for tuning TCP kernel send/receive buffers without extra process RSS.
+
+### `rawPosixGetpeername`
+
+```up
+func rawPosixGetpeername(fd: int32, addr: Ptr, addrlen: Ptr) -> int32
+```
+
+POSIX `getpeername(2)` binding for zero-NSS IPv4 peer address resolution on accepted sockets.
+
 ### `rawLinuxErrnoPtr`
 
 ```up
@@ -6426,6 +6464,63 @@ Returns true if `errCode` represents an interrupted syscall (`EINTR`/`WSAEINTR`)
 | `errCode` | Error code returned by `rawLastErrno`. |
 
 **Returns:** True for `EINTR`/`WSAEINTR`.
+
+### `rawTuneTcpBuffers`
+
+```up
+func rawTuneTcpBuffers(fd: int)
+```
+
+Tunes kernel `SO_SNDBUF` and `SO_RCVBUF` to 512 KiB on POSIX TCP sockets so streaming transfers avoid unnecessary `EAGAIN` stalls (zero process RSS impact).
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Connected TCP socket descriptor. |
+
+### `rawPeerHost4`
+
+```up
+func rawPeerHost4(fd: int) -> str
+```
+
+Resolves an IPv4 peer address string directly via POSIX `getpeername(2)` without faulting glibc `inet_ntop`/`nss` or IPv6 modules.
+Returns empty string for non-IPv4 sockets or Windows so caller falls back to `net6PeerHost`/`net.peerHost`.
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Connected socket descriptor. |
+
+**Returns:** Dotted-quad IPv4 address string, or empty string if non-IPv4/unsupported.
+
+### `rawPeerPort4`
+
+```up
+func rawPeerPort4(fd: int) -> int
+```
+
+Resolves the remote peer port directly via POSIX `getpeername(2)` for IPv4 sockets without faulting IPv6 modules.
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Connected socket descriptor. |
+
+**Returns:** Peer TCP port (1..65535), or `0` if non-IPv4/unsupported.
+
+### `rawWaitWritable`
+
+```up
+func rawWaitWritable(fd: int, pk: int, timeoutMs: int) -> bool
+```
+
+Waits reactively until socket `fd` becomes writable (`POLLOUT`) using POSIX `poll(2)` (microsecond wakeup instead of millisecond sleep).
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Connected socket descriptor. |
+| `pk` | Pre-cached platform kind (`1 = linux`, `2 = darwin/bsd`, `3 = windows`). |
+| `timeoutMs` | Maximum wait per retry in milliseconds. |
+
+**Returns:** True if writable or retryable, false on fatal poll error.
 
 ### `rawWriteAllFast`
 

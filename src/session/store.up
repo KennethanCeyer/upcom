@@ -83,19 +83,48 @@ class SessionRecord {
     }
 }
 
+## Escapes a UTF-8 string for JSON serialization without pulling floating-point printf formatters into host startup RSS.
+## @param s Raw string value.
+## @returns JSON-escaped string (without enclosing quotes).
+func storeJsonEscape(s: str) -> str {
+    sb = StrBuf()
+    for i in range(len(s)) {
+        b = s.byteAt(i) & 255
+        if b == 34 { sb.append("\\\"") }
+        else if b == 92 { sb.append("\\\\") }
+        else if b == 10 { sb.append("\\n") }
+        else if b == 13 { sb.append("\\r") }
+        else if b == 9 { sb.append("\\t") }
+        else { sb.appendByte(byte(b)) }
+    }
+    return sb.str()
+}
+
 ## Saves the active session metadata to `~/.upcom/session.json`.
 ## @param rec SessionRecord to persist.
 func storeSaveSession(rec: SessionRecord) -> nil {
-    o = json.object()
-    o.setStr("role", rec.role)
-    o.setStr("peerName", rec.peerName)
-    o.setStr("code", rec.code)
-    o.setStr("passphrase", rec.passphrase)
-    o.setStr("host", rec.host)
-    o.setInt("port", rec.port)
-    o.setInt("webPort", rec.webPort)
-    if rec.ipcPath != "" { o.setStr("ipcPath", rec.ipcPath) }
-    file.writeAll(storeSessionFile(), o.stringify() + "\n")
+    sb = StrBuf()
+    sb.append("{\"role\":\"")
+    sb.append(storeJsonEscape(rec.role))
+    sb.append("\",\"peerName\":\"")
+    sb.append(storeJsonEscape(rec.peerName))
+    sb.append("\",\"code\":\"")
+    sb.append(storeJsonEscape(rec.code))
+    sb.append("\",\"passphrase\":\"")
+    sb.append(storeJsonEscape(rec.passphrase))
+    sb.append("\",\"host\":\"")
+    sb.append(storeJsonEscape(rec.host))
+    sb.append("\",\"port\":")
+    sb.append(str(rec.port))
+    sb.append(",\"webPort\":")
+    sb.append(str(rec.webPort))
+    if rec.ipcPath != "" {
+        sb.append(",\"ipcPath\":\"")
+        sb.append(storeJsonEscape(rec.ipcPath))
+        sb.append("\"")
+    }
+    sb.append("}\n")
+    file.writeAll(storeSessionFile(), sb.str())
 }
 
 ## Loads the active session metadata from `~/.upcom/session.json`, or returns an empty record if none exists.

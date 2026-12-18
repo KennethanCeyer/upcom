@@ -108,7 +108,7 @@ test "local session and inbox JSONL persistence roundtrip" {
     rec.role = "host"
     rec.peerName = "studio"
     rec.code = "ABCD-EFGH"
-    rec.passphrase = "secret"
+    rec.passphrase = "sec\"ret\\a\nb\rc\td"
     rec.host = "192.168.1.5"
     rec.port = 41000
     rec.webPort = 41001
@@ -118,7 +118,7 @@ test "local session and inbox JSONL persistence roundtrip" {
     assertEq(loaded.role, "host")
     assertEq(loaded.peerName, "studio")
     assertEq(loaded.code, "ABCD-EFGH")
-    assertEq(loaded.passphrase, "secret")
+    assertEq(loaded.passphrase, "sec\"ret\\a\nb\rc\td")
     assertEq(loaded.host, "192.168.1.5")
     assertEq(loaded.port, 41000)
     assertEq(loaded.webPort, 41001)
@@ -126,8 +126,8 @@ test "local session and inbox JSONL persistence roundtrip" {
     # Persisted code & passphrase resolution (never leaks passphrase to unrelated room code)
     assertEq(storeResolveCode(""), "ABCD-EFGH")
     assertEq(storeResolveCode("WXYZ-1234"), "WXYZ-1234")
-    assertEq(storeResolvePassphrase("", ""), "secret")
-    assertEq(storeResolvePassphrase("ABCD-EFGH", ""), "secret")
+    assertEq(storeResolvePassphrase("", ""), "sec\"ret\\a\nb\rc\td")
+    assertEq(storeResolvePassphrase("ABCD-EFGH", ""), "sec\"ret\\a\nb\rc\td")
     assertEq(storeResolvePassphrase("WXYZ-1234", ""), "")
     assertEq(storeResolvePassphrase("WXYZ-1234", "override"), "override")
 

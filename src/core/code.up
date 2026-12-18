@@ -60,11 +60,12 @@ func codeParseIpv4(ip: str) -> List<int> {
     for i in range(4) {
         p = parts[i].trim()
         if p == "" || len(p) > 3 { return List<int>() }
+        v = 0
         for j in range(len(p)) {
             ch = p.byteAt(j)
             if ch < 48 || ch > 57 { return List<int>() }
+            v = v * 10 + (ch - 48)
         }
-        v = p.toInt()
         if v < 0 || v > 255 { return List<int>() }
         out.push(v)
     }

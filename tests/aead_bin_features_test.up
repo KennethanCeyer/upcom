@@ -14,7 +14,7 @@ import aeadFrameMagic, aeadHeaderBytes, aeadTagBytes, aeadMaxFrameBody, aeadHexV
 import sha256RawPure, sha256RawHex, sha256WarmAccel, sha256RawHexAccel, evpChachaAccelAvailable, evpChacha20Poly1305Seal, evpChacha20Poly1305Open from core.sha256_raw
 import E2eeSession from core.crypto_e2ee
 import WireEnvelope, protoSanitizeChannel, protoMakeMsgOnChannel, protoMakeFileResume, protoMakeClip, protoMakePeers, protoMakePresence, protoBinKindCode, protoBinKindName, protoBinPayloadSize, protoEncodeBinEnvelope, protoDecodeBinEnvelope, protoEncodeBinFileChunk, protoBinPeekTarget, protoBinPeekFrom from core.protocol
-import rawPlatformKind, rawIoSupported, rawIsWouldBlock, rawIsIntr, rawWriteAll, rawRecvOnce, rawWriteStr, rawReadStr, rawUdpRecvFrom, RawByteBuf, RawTxBuf from transport.raw_io
+import rawPlatformKind, rawIoSupported, rawIsWouldBlock, rawIsIntr, rawWriteAll, rawRecvOnce, rawWriteStr, rawReadStr, rawUdpRecvFrom, rawTuneTcpBuffers, rawWaitWritable, rawPeerHost4, rawPeerPort4, RawByteBuf, RawTxBuf from transport.raw_io
 import FileTransferState, fileBeginReceive, fileAcceptChunkRaw, fileApplyCommitRaw, fileFinalizeRaw, fileMissingChunks, fileFormatMissingCsv, fileParseMissingCsv, fileSavePartialState, fileLoadPartialState, filePrepareEnvelopesFrom, fileSanitizeTransferId from transfer.files
 import GroupHub, HubPeer from session.hub
 import GroupClient from session.client
@@ -206,6 +206,10 @@ test "raw_io buffers and protocol v2 binary envelope codec with multiplexed chan
     assertEq(rawWriteStr(-1, "abc"), -1)
     assertEq(rawReadStr(-1, 64), "")
     assertEq(rawReadStr(1, 0), "")
+    rawTuneTcpBuffers(-1)
+    assertEq(rawPeerHost4(-1), "")
+    assertEq(rawPeerPort4(-1), 0)
+    assertTrue(rawWaitWritable(1, rawPlatformKind(), 1))
     emptyUdp = rawUdpRecvFrom(-1, 64)
     assertEq(emptyUdp.data, "")
     uSrv = net.udpBind("127.0.0.1", 0)
@@ -460,7 +464,7 @@ test "live tcp v2 binary aead p2p relay, multiplexed channels, streaming 140KiB 
     expHash = sha256RawHex(fBytes.ptr(), 143360)
 
     sentN = c1.sendFileOnChannel("peer-b", "releases", binPath)
-    assertEq(sentN, 6) # 1 meta + 5 chunks (4x32K + 12K)
+    assertEq(sentN, 4) # 1 meta + 3 chunks (64K + 64K + 12K)
     gotFile = false
     for t in range(200) {
         c2.waitReactive(20)
