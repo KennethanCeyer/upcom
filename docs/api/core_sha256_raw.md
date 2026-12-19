@@ -208,6 +208,22 @@ func sha256AccelAvailable() -> bool
 
 Returns true when hardware-accelerated Linux OpenSSL `SHA256` is available on the client OS.
 
+### `sha256BgCompute`
+
+```up
+func sha256BgCompute(data: Ptr, n: int, out32: Ptr) -> int
+```
+
+Computes hardware-accelerated OpenSSL SHA-256 over `n` raw bytes at `data` into `out32` (designed for concurrent `up`/`down` overlap with chunk encryption).
+
+| Parameter | Description |
+| --- | --- |
+| `data` | Raw binary input pointer. |
+| `n` | Byte length to hash. |
+| `out32` | 32-byte digest output pointer. |
+
+**Returns:** `1` upon completion.
+
 ### `sha256RawHexFast`
 
 ```up

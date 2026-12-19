@@ -311,6 +311,16 @@ func sha256AccelAvailable() -> bool {
     return os.platform().toLower().contains("linux") && c.has_sym("libcrypto.so.3|libcrypto.so.1.1", "SHA256")
 }
 
+## Computes hardware-accelerated OpenSSL SHA-256 over `n` raw bytes at `data` into `out32` (designed for concurrent `up`/`down` overlap with chunk encryption).
+## @param data Raw binary input pointer.
+## @param n Byte length to hash.
+## @param out32 32-byte digest output pointer.
+## @returns `1` upon completion.
+func sha256BgCompute(data: Ptr, n: int, out32: Ptr) -> int {
+    _ = sha256CLibCrypto(data, n, out32)
+    return 1
+}
+
 ## Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes using pre-checked `useAccel` (avoids repeated platform/symbol lookups).
 ## @param data Raw binary input pointer.
 ## @param dataLen Number of input bytes.

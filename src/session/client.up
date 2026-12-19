@@ -6,8 +6,8 @@ import file
 import asyncio
 import time
 import crypto
-import aeadFrameMagic, aeadHeaderBytes, aeadTagBytes, aeadMaxFrameBody from core.aead_bin
-import sha256AccelAvailable, sha256RawHexFast, sha256WarmAccel, sha256StreamInit, sha256StreamUpdate, sha256StreamFinalHex from core.sha256_raw
+import aeadFrameMagic, aeadHeaderBytes, aeadTagBytes, aeadMaxFrameBody, aeadBytesToHex from core.aead_bin
+import sha256AccelAvailable, sha256RawHexFast, sha256WarmAccel, sha256StreamInit, sha256StreamUpdate, sha256StreamFinalHex, sha256BgCompute from core.sha256_raw
 import rawWriteAllFast, rawFileOpenRead, rawFileSize, rawFileRead, rawFileClose, RawTxBuf from transport.raw_io
 import WireEnvelope, protoMakeMsg, protoMakeMsgOnChannel, protoMakeClip, protoMakePresence, protoMakeFileResume, protoFormatPresenceSnapshot, protoOpenEnvelope, protoDecodeFastEnvelope, protoDecodeBinEnvelope, protoSanitizeChannel from core.protocol
 import PeerChannel, peerDialCode from transport.tcp_peer
@@ -97,7 +97,7 @@ class GroupClient {
                 tp = ch.txRaw.ensure(70656)
                 ch.rxRaw.ensureWritable(270336)
                 rp = ch.rxRaw.mem.ptr()
-                # Pre-fault client streaming buffers once during connect() so transfers pay zero cold mmap page faults
+                # Pre-fault client streaming buffers and warm up worker pool once during connect()
                 pi = 0
                 while pi < 262144 {
                     fp.writeU8(pi, 0)
@@ -105,6 +105,8 @@ class GroupClient {
                     if pi < 70656 { tp.writeU8(pi, 0) }
                     pi += 4096
                 }
+                fw = up sha256BgCompute(fp, 0, this.shaOut.ptr())
+                _ = down fw
             }
         }
         net.setNonBlocking(ch.fd, true)
@@ -137,6 +139,7 @@ class GroupClient {
         rec.host = ch.remoteHost
         rec.port = ch.remotePort
         storeSaveSession(rec)
+        this.receivedDir = storeReceivedDir()
         return true
     }
 
@@ -242,7 +245,7 @@ class GroupClient {
             safeName = fileSanitizeName(localPath)
             cb = fileDefaultBinChunkBytes()
 
-            # O(1)-RAM 64 KiB streaming send with L1/L2-hot incremental SHA-256 and write-coalesced meta+chunk0 / lastChunk+commit
+            # Streaming E2EE file send with concurrent SHA-256 overlap (<=256KiB) or O(1)-RAM 64KiB streaming (>256KiB)
             if this.shaAccel && !file.isDir(localPath) {
                 rfd = rawFileOpenRead(localPath)
                 if rfd >= 0 {
@@ -262,10 +265,60 @@ class GroupClient {
                         metaS.chunkTotal = totalChunks
                         metaS.chunkBytes = cb
                         metaS.shaMode = 2
-                        _ = sha256StreamInit(this.shaCtx.ptr())
-                        bufPtr = this.fileIoBuf.ensure(cb)
                         txPtr = this.channel.txRaw.ensure(cb + 2048)
                         pk = this.channel.rxRaw.pk
+
+                        if byteSize <= 262144 && !this.memStreamBusy {
+                            bufPtr = this.fileIoBuf.ensure(byteSize)
+                            gotAll = rawFileRead(rfd, bufPtr, byteSize)
+                            rawFileClose(rfd)
+                            if gotAll != byteSize { return 0 }
+                            fSha = up sha256BgCompute(bufPtr, byteSize, this.shaOut.ptr())
+                            sendOk = true
+                            for idx in range(totalChunks) {
+                                st = idx * cb
+                                got = byteSize - st
+                                if got > cb { got = cb }
+                                offW = 0
+                                if idx == 0 {
+                                    mLen = this.channel.sealEnvelopeAt(metaS, txPtr)
+                                    if mLen <= 0 { sendOk = false; break }
+                                    offW += mLen
+                                    this.channel.txFrames += 1
+                                }
+                                cLen = this.channel.sealE2eeChunkAt(this.channel.peerId, target, chClean, tid, idx, totalChunks, bufPtr.offset(st), got, txPtr.offset(offW))
+                                if cLen <= 0 { sendOk = false; break }
+                                offW += cLen
+                                this.channel.txFrames += 1
+                                if idx == totalChunks - 1 {
+                                    _ = down fSha
+                                    digestS = aeadBytesToHex(this.shaOut.ptr(), 32)
+                                    commitS = WireEnvelope()
+                                    commitS.kind = "file_commit"
+                                    commitS.fromPeer = this.channel.peerId
+                                    commitS.toPeer = target
+                                    commitS.channel = chClean
+                                    commitS.msgId = tid
+                                    commitS.body = digestS
+                                    commitS.timestampMs = time.nowMs()
+                                    cmLen = this.channel.sealEnvelopeAt(commitS, txPtr.offset(offW))
+                                    if cmLen <= 0 { return 0 }
+                                    offW += cmLen
+                                    this.channel.txFrames += 1
+                                    if !rawWriteAllFast(this.channel.fd, txPtr, offW, pk) { return 0 }
+                                    this.channel.txBytes += offW
+                                    return 1 + totalChunks
+                                }
+                                if !rawWriteAllFast(this.channel.fd, txPtr, offW, pk) { sendOk = false; break }
+                                this.channel.txBytes += offW
+                            }
+                            _ = down fSha
+                            if !sendOk { return 0 }
+                            return 1 + totalChunks
+                        }
+
+                        _ = sha256StreamInit(this.shaCtx.ptr())
+                        bufPtr = this.fileIoBuf.ensure(cb)
                         for idx in range(totalChunks) {
                             rem = byteSize - idx * cb
                             want = cb
