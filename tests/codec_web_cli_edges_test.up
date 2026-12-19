@@ -17,6 +17,7 @@ import GroupClient from session.client
 import suggestAnalyze from cli.suggest
 import ShellPrompt, shellExecClientLine, shellExecHostLine from cli.shell
 import cmdClip, cmdHost, cmdSend from cli.commands
+import cmdFileImpl, cmdRecvImpl from cli.cmd_transfer
 import HttpRequest, parseHttpRequest from uplift.protocol.http_parser
 
 test "code ipv6 bracketed format, embedded ipv4, single-zero format, and unsupported mode byte" {
@@ -254,9 +255,22 @@ test "cli command failure paths for ipv6 host bind, send, and clip" {
         assert(rcAdv == 0 || rcAdv == 1)
     }
 
-    # cmdSend and cmdClip failure paths against closed/unreachable join code
+    # cmdSend, cmdFile, cmdRecv, and cmdClip argument/validation/unreachable-code failure paths
     badCode = codeEncode("127.0.0.1", 1, "0123456789abcdef0123", false, false, false)
-    assert_eq(cmdSend(["--code", badCode, "hello"]), 1)
+    assert_eq(cmdSend(["--limit-rate", "not-a-rate", "hello"]), 1)
+    assert_eq(cmdSend(["--name", "p1", "--pass", "pw", "--channel", "ops", "--json"]), 1)
+    assert_eq(cmdSend(["hello"]), 1)
+    assert_eq(cmdSend(["--code", badCode, "@peer", "hello", "world"]), 1)
+
+    assert_eq(cmdFileImpl([]), 1)
+    assert_eq(cmdFileImpl(["--limit-rate", "bad", "--compress", "zstd", "a.bin"]), 1)
+    assert_eq(cmdFileImpl(["--name", "p1", "--pass", "pw", "--channel", "ops", "--resume-id", "r1", "--chunks", "0,1", "--json", "a.bin"]), 1)
+    assert_eq(cmdFileImpl(["--code", badCode, "@peer", "a.bin"]), 1)
+
+    assert_eq(cmdRecvImpl(["--name", "p1", "--pass", "pw", "--from", "@alice", "--channel", "ops", "--out", path.join(tmpBase, "r.out"), "--timeout", "10", "--json"]), 1)
+    assert_eq(cmdRecvImpl(["--code", badCode, "--timeout", "10"]), 1)
+
+    assert_eq(cmdClip(["--name", "p1", "--pass", "pw", "--json", "all", "clip-text"]), 1)
     assert_eq(cmdClip(["--code", badCode, "all", "clip-text"]), 1)
 
     file.remove(tmpBase)
