@@ -867,6 +867,36 @@ test "live tcp v2 binary aead p2p relay, multiplexed channels, streaming 140KiB 
     unitHub.setPaused(true)
     unitHub.setPaused(false)
     assertEq(unitHub.sendFromHost(protoMakeMsgOnChannel("u-host", "all", "", "hi", 1)), 0)
+    assertEq(unitHub.step(0), 0)
+    unitHub.pruneDeadFds(List<int>())
+    assertFalse(unitHub.removeDeadFds([-1]))
+    # Exercise encodeForPeer (fastPlain + v1 fallback) and routeE2eeFileChunk guards
+    fpCh = PeerChannel()
+    fpCh.remotePeer = "fp-peer"
+    fpCh.fastPlain = true
+    fpHp = HubPeer(fpCh)
+    assertTrue(unitHub.encodeForPeer(fpHp, protoMakeMsgOnChannel("u-host", "fp-peer", "", "x", 1)).startsWith("P|"))
+    fpHp.fastPlain = false
+    fpHp.sess = E2eeSession(crypto.sha256("rk"), "11111111111111111111111111111111", "22222222222222222222222222222222", true)
+    assertTrue(unitHub.encodeForPeer(fpHp, protoMakeMsgOnChannel("u-host", "fp-peer", "", "x", 1)).startsWith("E|"))
+    shortFr = c.alloc(64)
+    shortFr.zero()
+    unitHub.setPaused(true)
+    unitHub.routeE2eeFileChunk(fpHp, shortFr.ptr(), 32)
+    unitHub.setPaused(false)
+    unitHub.routeE2eeFileChunk(fpHp, shortFr.ptr(), 8)
+    shortFr.writeU8(14, 200)
+    unitHub.routeE2eeFileChunk(fpHp, shortFr.ptr(), 32)
+    # Disconnected GroupClient guards + oversized PeerChannel header guards + empty channel filter
+    cDisc = GroupClient()
+    assertEq(cDisc.waitReactive(5), 0)
+    assertFalse(cDisc.publishStatus("{}"))
+    assertEq(cDisc.drainReadable(), 0)
+    assertEq(len(cDisc.inboxForChannel("")), 0)
+    bigStr = "a".repeat(260)
+    assertFalse(c1.channel.sendBinMsg(bigStr, "peer-b", "", "hi", 1))
+    assertFalse(c1.channel.sendE2eeFileChunk(bigStr, "peer-b", "", "tid", 0, 1, shortFr.ptr(), 4))
+    assertTrue(c1.sendMessage("", "bcast-msg"))
     unitHub.stop()
 
     # Exercise client drainReadable security rejections on tampered kc=12, tampered kc=1, and oversized bodyLen
@@ -935,6 +965,27 @@ test "live tcp v2 binary aead p2p relay, multiplexed channels, streaming 140KiB 
     assertEq(cmdDispatch(["version"]), 0)
     assertEq(cmdDispatch(["unknown-cmd-xyz"]), 1)
     assertEq(cmdDispatch(["code", "INVALID-CODE"]), 1)
+    assertEq(cmdDispatch(["doctor", "--no-color", "--json"]), 0)
+    assertEq(cmdDispatch(["2fa", "unknown-sub"]), 1)
+    assertEq(cmdDispatch(["upgrade", "--help"]), 0)
+    assertEq(cmdDispatch(["inbox", "--clear"]), 0)
+    assertEq(cmdDispatch(["send"]), 1)
+    assertEq(cmdDispatch(["file"]), 1)
+    assertEq(cmdDispatch(["clip", "peer-a", "hi", "--code", "INVALID-CODE"]), 1)
+    # Exercise RawByteBuf overlapping compaction (unread > head) and RawTxBuf growth
+    ovBuf = RawByteBuf(256)
+    ovBuf.appendStr("0123456789".repeat(20))
+    ovBuf.consume(40)
+    ovBuf.ensureWritable(120)
+    assertEq(ovBuf.readable(), 160)
+    assertEq(ovBuf.recvFromFd(-1, 0), -1)
+    # Exercise PeerChannel.sealEnvelopeAt JSON fallback kind (kindCode == 0)
+    jsonFb = WireEnvelope()
+    jsonFb.kind = "custom_json_fb"
+    jsonFb.fromPeer = "peer-a"
+    jsonFb.toPeer = "peer-b"
+    jsonFb.body = "hi"
+    assertTrue(c1.channel.sealEnvelopeAt(jsonFb, c.alloc(512).ptr()) > 30)
 
     c2.disconnect()
     assertTrue(fileLoadPartialState("tx-save-on-dc", c2.ensureReceivedDir()).binaryMode)

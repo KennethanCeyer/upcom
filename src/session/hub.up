@@ -164,6 +164,46 @@ class GroupHub {
         this.rxBytes = 0
     }
 
+    ## Runs the main headless host event loop until `onceMs` elapses (when > 0) or SIGINT/SIGTERM arrives, printing incoming host inbox items.
+    ## @param onceMs Optional bounded duration in milliseconds (0 runs until signal).
+    func runLoop(onceMs: int) -> nil {
+        endMs = 0
+        if onceMs > 0 {
+            endMs = time.nowMs() + onceMs
+        } else {
+            signal.watch(signal.sigInt())
+            signal.watch(signal.sigTerm())
+        }
+        while this.running {
+            if onceMs > 0 {
+                if time.nowMs() >= endMs { break }
+                this.step(20)
+            } else {
+                if signal.received(signal.sigInt()) || signal.received(signal.sigTerm()) { break }
+                this.step(100)
+            }
+            if len(this.hostInbox) > 0 {
+                for hi in range(len(this.hostInbox)) {
+                    m = this.hostInbox[hi]
+                    tag = term.bold(term.cyan(m.fromPeer))
+                    if m.toPeer != "" && m.toPeer != "all" {
+                        tag = tag + term.dim(" -> ") + term.magenta(m.toPeer)
+                    }
+                    if m.kind == "file" {
+                        print(tag + term.dim(" ") + term.green("[file] ") + m.fileName + " (" + str(m.fileSize) + " B) -> " + m.body)
+                    } else if m.kind == "clip" {
+                        print(tag + term.dim(" ") + term.yellow("[clip] ") + m.body)
+                    } else {
+                        print(tag + term.dim(" ") + m.body)
+                    }
+                    io.flush()
+                }
+                this.hostInbox.clear()
+            }
+        }
+        this.stop()
+    }
+
     ## Runs headless `upcom host` CLI directly on this GroupHub instance to keep host execution tightly localized with minimal binary RSS.
     ## Returns `-99` to delegate `--chat` or active 2FA sessions to `cmdDispatch`.
     ## @param args Arguments following `host`.
@@ -240,44 +280,7 @@ class GroupHub {
             print("  " + term.dim("mobile web  ") + "http://" + codeFormatHostPort(this.advertisedHost, this.webPort) + "/#code=" + this.joinCode)
         }
         io.flush()
-
-        endMs = 0
-        if onceMs > 0 {
-            endMs = time.nowMs() + onceMs
-        } else {
-            signal.watch(signal.sigInt())
-            signal.watch(signal.sigTerm())
-        }
-        while this.running {
-            if onceMs > 0 {
-                if time.nowMs() >= endMs { break }
-                this.step(20)
-            } else {
-                if signal.received(signal.sigInt()) || signal.received(signal.sigTerm()) {
-                    break
-                }
-                this.step(100)
-            }
-            if len(this.hostInbox) > 0 {
-                for hi in range(len(this.hostInbox)) {
-                    m = this.hostInbox[hi]
-                    tag = term.bold(term.cyan(m.fromPeer))
-                    if m.toPeer != "" && m.toPeer != "all" {
-                        tag = tag + term.dim(" -> ") + term.magenta(m.toPeer)
-                    }
-                    if m.kind == "file" {
-                        print(tag + term.dim(" ") + term.green("[file] ") + m.fileName + " (" + str(m.fileSize) + " B) -> " + m.body)
-                    } else if m.kind == "clip" {
-                        print(tag + term.dim(" ") + term.yellow("[clip] ") + m.body)
-                    } else {
-                        print(tag + term.dim(" ") + m.body)
-                    }
-                    io.flush()
-                }
-                this.hostInbox.clear()
-            }
-        }
-        this.stop()
+        this.runLoop(onceMs)
         return 0
     }
     ## Binds local Unix Domain Socket IPC (plus TCP, UDP, and optional uplift Web Bridge unless `localOnly` is set) and registers them on the `asyncio` event loop.

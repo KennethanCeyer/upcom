@@ -3,7 +3,7 @@ import file
 import path
 import time
 import process
-import UpdReleaseInfo, UpdCacheState, updShellQuote, updIsDigits, updNormalizeVersion, updIsValidSemver, updParseSemverParts, updCompareSemver, updNormalizeOs, updNormalizeArch, updDetectOs, updDetectArch, updAssetName, updBinName, updHomeDir, updCacheFilePath, updInstallDir, updRepoSlug, updReleasesApiUrl, updTtlSecs, updIsTruthy, updIsCliTag, updParseReleasesJson, updParseSha256Sums, updExtractHex64, updComputeFileSha256, updLoadCache, updSaveCache, updShouldSkipAutoCheck, updFormatNotice, updFetchText, updDownloadFile, updRefreshCacheSync, updMaybeNotify, updRemoveTree, updExtractArchive, updLocateExtractedBin, updAtomicInstallBin, updPrintHelp, updFormatJsonReport, updCmdUpgrade from core.updater
+import UpdReleaseInfo, UpdCacheState, updShellQuote, updIsDigits, updNormalizeVersion, updIsValidSemver, updParseSemverParts, updCompareSemver, updNormalizeOs, updNormalizeArch, updDetectOs, updDetectArch, updAssetName, updBinName, updHomeDir, updCacheFilePath, updInstallDir, updRepoSlug, updReleasesApiUrl, updTtlSecs, updIsTruthy, updIsCliTag, updParseReleasesJson, updParseSha256Sums, updExtractHex64, updComputeFileSha256, updLoadCache, updSaveCache, updShouldSkipAutoCheck, updFormatNotice, updFetchText, updCopyFile, updDownloadFile, updRefreshCacheSync, updMaybeNotify, updRemoveTree, updExtractArchive, updLocateExtractedBin, updAtomicInstallBin, updPrintHelp, updFormatJsonReport, updCmdUpgrade from core.updater
 import cmdDispatch from cli.commands
 
 func upcomTestTmpDir(tag: str) -> str {
@@ -324,6 +324,14 @@ test "upcom updater: certutil parser, windows atomic swap, zip error, and arch f
     badC2 = path.join(tmp, "c2.json")
     _ = file.writeAll(badC2, "{\"latest\":\"bad\"}")
     assert(!updLoadCache(badC2).valid)
+    assert(!updLoadCache("").valid)
+    assert(!updLoadCache(path.join(tmp, "missing.json")).valid)
+    assert(!updCopyFile("", path.join(tmp, "x")))
+    assert(!updCopyFile(path.join(tmp, "missing"), path.join(tmp, "x")))
+    assert(!updDownloadFile("", path.join(tmp, "x")))
+    assert(updDownloadFile(wSrc, path.join(tmp, "copied.exe")))
+    assert(len(updComputeFileSha256(path.join(tmp, "copied.exe"))) == 64)
+    updRemoveTree("")
 
     updRemoveTree(tmp)
     upcomClearUpdEnv()

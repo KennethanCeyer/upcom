@@ -141,42 +141,13 @@ func cmdHost(args: List<str>) -> int {
     }
     io.flush()
 
-    if onceMs > 0 {
-        endMs = time.nowMs() + onceMs
-        while time.nowMs() < endMs {
-            hub.step(20)
-        }
-        hub.stop()
-        return 0
-    }
-
     if chatMode {
         shellRunHost(hub)
         hub.stop()
         return 0
     }
 
-    signal.watch(signal.sigInt())
-    signal.watch(signal.sigTerm())
-    while hub.running {
-        if signal.received(signal.sigInt()) || signal.received(signal.sigTerm()) {
-            break
-        }
-        hub.step(100)
-        if len(hub.hostInbox) > 0 {
-            for hi in range(len(hub.hostInbox)) {
-                m = hub.hostInbox[hi]
-                if m.kind == "file" {
-                    print(uiChatLine(m.fromPeer, m.toPeer, "file", m.fileName + " (" + str(m.fileSize) + " B) -> " + m.body))
-                } else {
-                    print(uiChatLine(m.fromPeer, m.toPeer, m.kind, m.body))
-                }
-                io.flush()
-            }
-            hub.hostInbox.clear()
-        }
-    }
-    hub.stop()
+    hub.runLoop(onceMs)
     return 0
 }
 

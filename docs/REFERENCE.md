@@ -4790,6 +4790,18 @@ Constructs a GroupHub with lazy web router and directory initialization for mini
 | `webEnabled` | True to start the uplift Mobile Web Bridge. |
 | `webPort` | Requested Web Bridge HTTP port (0 picks a free port). |
 
+#### `runLoop`
+
+```up
+func runLoop(onceMs: int)
+```
+
+Runs the main headless host event loop until `onceMs` elapses (when > 0) or SIGINT/SIGTERM arrives, printing incoming host inbox items.
+
+| Parameter | Description |
+| --- | --- |
+| `onceMs` | Optional bounded duration in milliseconds (0 runs until signal). |
+
 #### `runHeadlessCli`
 
 ```up
