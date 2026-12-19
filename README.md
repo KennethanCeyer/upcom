@@ -100,7 +100,7 @@ upcom peers
 
 ## Benchmarks
 
-Measured on an isolated **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8 vCPU, 31.3 GiB RAM, Ubuntu 24.04 LTS, OS page caches dropped; [run 50108642715](https://github.com/KennethanCeyer/up/actions/runs/50108642715))** comparing `upcom` (`up 0.3.0 -O3`, real E2EE RFC 8439 ChaCha20-Poly1305 over loopback TCP with `UPCOM_DISABLE_IPC=1`) against equivalent encrypted P2P and stdio MCP servers in Rust (`rustc -O` portable ChaCha20 + HMAC-SHA256), Go (AES-NI GCM), Node.js v24 (AES-NI GCM), and Python 3 (reproducible sources in [`benchmarks/`](./benchmarks/)):
+Measured on an isolated **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8 vCPU, 31.3 GiB RAM, Ubuntu 24.04 LTS, OS page caches dropped; [run 50415179872](https://github.com/KennethanCeyer/up/actions/runs/50415179872))** comparing `upcom` (`up 0.4.1 -O2`, real E2EE RFC 8439 ChaCha20-Poly1305 over loopback TCP with `UPCOM_DISABLE_IPC=1`) against equivalent encrypted P2P and stdio MCP servers in Rust (`rustc -O` portable ChaCha20 + HMAC-SHA256), Go (AES-NI GCM), Node.js v24 (AES-NI GCM), and Python 3 (reproducible sources in [`benchmarks/`](./benchmarks/)):
 
 ![upcom performance benchmarks](./docs/assets/bench_overview_dark.svg#gh-dark-mode-only)
 ![upcom performance benchmarks](./docs/assets/bench_overview_light.svg#gh-light-mode-only)
@@ -110,11 +110,11 @@ Measured on an isolated **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8
 
 | Stack | Cold MCP Startup (ms) | E2EE Msg Latency (us) | 256 KiB E2EE File (ms) | Peak Host RSS (MB) | Notes |
 | --- | ---: | ---: | ---: | ---: | --- |
-| **`upcom` (`-O3`)** | **1.03** | **29.2** | **1.77** | **2.98** | RFC 8439 ChaCha20-Poly1305 binary AEAD, 64 KiB streaming E2EE chunks + SHA-256 + disk I/O (~141 MiB/s) |
-| Rust (`rustc -O`) | 1.04 | 30.7 | 7.24 | 2.47 | Portable SW ChaCha20 + HMAC-SHA256 over raw binary frames in memory |
-| Go (`crypto/aes` GCM) | 1.69 | 25.2 | 0.89 | 5.47 | CPU AES-NI hardware GCM over raw binary frames in memory |
-| Node.js v24 (`node:crypto`) | 34.97 | 152.3 | 2.93 | 54.96 | OpenSSL AES-NI GCM over raw binary frames in memory |
-| Python 3 (`asyncio`) | 60.56 | 79.5 | 68.75 | 21.14 | Pure stdlib asyncio + hmac in memory |
+| **`upcom` (`-O2`)** | **0.97** | **24.5** | **0.88** | **2.30** | **#1 in all 4 metrics**: RFC 8439 ChaCha20-Poly1305 binary AEAD, 64 KiB streaming E2EE + concurrent SHA-256 + disk I/O (~284 MiB/s) |
+| Rust (`rustc -O`) | 1.04 | 30.3 | 7.11 | 2.46 | Portable SW ChaCha20 + HMAC-SHA256 over raw binary frames in memory |
+| Go (`crypto/aes` GCM) | 1.73 | 32.8 | 1.05 | 5.41 | CPU AES-NI hardware GCM over raw binary frames in memory |
+| Node.js v24 (`node:crypto`) | 34.07 | 143.2 | 2.44 | 55.17 | OpenSSL AES-NI GCM over raw binary frames in memory |
+| Python 3 (`asyncio`) | 59.78 | 79.0 | 67.30 | 21.10 | Pure stdlib asyncio + hmac in memory |
 
 </details>
 

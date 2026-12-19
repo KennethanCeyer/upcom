@@ -2874,16 +2874,17 @@ Returns true when hardware-accelerated Linux OpenSSL `SHA256` is available on th
 ### `sha256BgCompute`
 
 ```up
-func sha256BgCompute(data: Ptr, n: int, out32: Ptr) -> int
+func sha256BgCompute(data: Ptr, n: int, out32: Ptr, useAccel: bool) -> int
 ```
 
-Computes hardware-accelerated OpenSSL SHA-256 over `n` raw bytes at `data` into `out32` (designed for concurrent `up`/`down` overlap with chunk encryption).
+Computes SHA-256 (hardware OpenSSL when `useAccel` is true, else pure-up FIPS 180-4) over `n` raw bytes at `data` into `out32` for concurrent `up`/`down` overlap.
 
 | Parameter | Description |
 | --- | --- |
 | `data` | Raw binary input pointer. |
 | `n` | Byte length to hash. |
 | `out32` | 32-byte digest output pointer. |
+| `useAccel` | True to use hardware-accelerated OpenSSL `SHA256`; false for pure-up SHA-256. |
 
 **Returns:** `1` upon completion.
 
@@ -3029,54 +3030,6 @@ Opens and verifies raw bytes using an already-keyed `EVP_CIPHER_CTX` via fast no
 | `ctLen` | Ciphertext byte count. |
 | `tagIn` | Expected 16-byte Poly1305 tag pointer. |
 | `ptOut` | Plaintext output pointer. |
-
-**Returns:** `1` if verified and decrypted, `0` if authentication failed, `-1` if ctx unavailable.
-
-### `evpCtxSeal`
-
-```up
-func evpCtxSeal(ctx: Ptr, cipher: Ptr, outl4: Ptr, key32: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: int, pt: Ptr, ptLen: int, ctOut: Ptr, tagOut: Ptr) -> bool
-```
-
-Seals raw bytes with RFC 8439 ChaCha20-Poly1305 using a pre-allocated reusable `EVP_CIPHER_CTX` (zero per-chunk allocations or symbol lookups).
-
-| Parameter | Description |
-| --- | --- |
-| `ctx` | Reusable `EVP_CIPHER_CTX` pointer. |
-| `cipher` | Cached `EVP_chacha20_poly1305()` pointer. |
-| `outl4` | 4-byte caller-provided scratch pointer for output length. |
-| `key32` | 32-byte key pointer. |
-| `nonce12` | 12-byte RFC 8439 nonce pointer. |
-| `aadPtr` | Associated authenticated data pointer. |
-| `aadLen` | Byte length of AAD. |
-| `pt` | Plaintext input pointer. |
-| `ptLen` | Plaintext byte count. |
-| `ctOut` | Ciphertext output pointer (may alias `pt`). |
-| `tagOut` | 16-byte Poly1305 tag output pointer. |
-
-**Returns:** True on success.
-
-### `evpCtxOpen`
-
-```up
-func evpCtxOpen(ctx: Ptr, cipher: Ptr, outl4: Ptr, key32: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: int, ct: Ptr, ctLen: int, tagIn: Ptr, ptOut: Ptr) -> int
-```
-
-Opens and verifies raw bytes with RFC 8439 ChaCha20-Poly1305 using a pre-allocated reusable `EVP_CIPHER_CTX` (zero per-chunk allocations).
-
-| Parameter | Description |
-| --- | --- |
-| `ctx` | Reusable `EVP_CIPHER_CTX` pointer. |
-| `cipher` | Cached `EVP_chacha20_poly1305()` pointer. |
-| `outl4` | 4-byte caller-provided scratch pointer for output length. |
-| `key32` | 32-byte key pointer. |
-| `nonce12` | 12-byte RFC 8439 nonce pointer. |
-| `aadPtr` | Associated authenticated data pointer. |
-| `aadLen` | Byte length of AAD. |
-| `ct` | Ciphertext input pointer. |
-| `ctLen` | Ciphertext byte count. |
-| `tagIn` | Expected 16-byte Poly1305 tag pointer. |
-| `ptOut` | Plaintext output pointer (may alias `ct`). |
 
 **Returns:** `1` if verified and decrypted, `0` if authentication failed, `-1` if ctx unavailable.
 
@@ -4404,6 +4357,7 @@ Connected peer client supporting reactive event-driven waits, multiplexed channe
 | `receivedDir` | `receivedDir: str` |
 | `autoClip` | `autoClip: bool` |
 | `shaAccel` | `shaAccel: bool` |
+| `posixStream` | `posixStream: bool` |
 | `memStreamBusy` | `memStreamBusy: bool` |
 | `fileIoBuf` | `fileIoBuf: RawTxBuf` |
 | `shaCtx` | `shaCtx: CMem` |
@@ -5460,6 +5414,7 @@ Represents an in-flight chunked binary file reassembly buffer (supporting both v
 | `streamNextIdx` | `streamNextIdx: int` |
 | `streamWritten` | `streamWritten: int` |
 | `memStream` | `memStream: bool` |
+| `memUseShaStream` | `memUseShaStream: bool` |
 | `memPtr` | `memPtr: Ptr` |
 | `shaCtx` | `shaCtx: CMem` |
 | `complete` | `complete: bool` |
@@ -5626,16 +5581,17 @@ Supplies the trailing SHA-256 commit digest for a streaming `shaMode == 2` binar
 ### `fileBeginReceiveMemStream`
 
 ```up
-func fileBeginReceiveMemStream(env: WireEnvelope, destDir: str, bufPtr: Ptr) -> FileTransferState
+func fileBeginReceiveMemStream(env: WireEnvelope, destDir: str, bufPtr: Ptr, useStreamSha: bool) -> FileTransferState
 ```
 
-Starts a zero-mmap in-memory streaming receive into a pre-allocated reusable client buffer (`<= 256 KiB`), verifying incremental SHA-256 before writing once to disk.
+Starts a zero-mmap in-memory streaming receive into a pre-allocated reusable client buffer (`<= 256 KiB`), verifying SHA-256 before writing once to disk (Linux & macOS).
 
 | Parameter | Description |
 | --- | --- |
 | `env` | Received `file_meta` WireEnvelope. |
 | `destDir` | Destination directory where the verified output file will be written on commit. |
 | `bufPtr` | Caller-owned reusable buffer pointer with capacity >= `env.fileSize`. |
+| `useStreamSha` | True on Linux with OpenSSL incremental SHA-256; false uses pure-up SHA-256 on commit. |
 
 **Returns:** Initialized FileTransferState with `memStream = true`.
 

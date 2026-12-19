@@ -37,6 +37,7 @@ class FileTransferState {
     streamNextIdx: int
     streamWritten: int
     memStream: bool
+    memUseShaStream: bool
     memPtr: Ptr
     shaCtx: CMem
     complete: bool
@@ -73,6 +74,7 @@ class FileTransferState {
         this.streamNextIdx = 0
         this.streamWritten = 0
         this.memStream = false
+        this.memUseShaStream = false
         this.memPtr = c.null()
         this.shaCtx = c.alloc(1)
         this.complete = false
@@ -312,12 +314,13 @@ func fileApplyCommitRaw(state: FileTransferState, sha256Hex: str, destDir: str) 
     return fileApplyCommitRawAccel(state, sha256Hex, destDir, false)
 }
 
-## Starts a zero-mmap in-memory streaming receive into a pre-allocated reusable client buffer (`<= 256 KiB`), verifying incremental SHA-256 before writing once to disk.
+## Starts a zero-mmap in-memory streaming receive into a pre-allocated reusable client buffer (`<= 256 KiB`), verifying SHA-256 before writing once to disk (Linux & macOS).
 ## @param env Received `file_meta` WireEnvelope.
 ## @param destDir Destination directory where the verified output file will be written on commit.
 ## @param bufPtr Caller-owned reusable buffer pointer with capacity >= `env.fileSize`.
+## @param useStreamSha True on Linux with OpenSSL incremental SHA-256; false uses pure-up SHA-256 on commit.
 ## @returns Initialized FileTransferState with `memStream = true`.
-func fileBeginReceiveMemStream(env: WireEnvelope, destDir: str, bufPtr: Ptr) -> FileTransferState {
+func fileBeginReceiveMemStream(env: WireEnvelope, destDir: str, bufPtr: Ptr, useStreamSha: bool) -> FileTransferState {
     tid = env.msgId
     if tid == "" { tid = "tx-" + str(env.timestampMs) }
     safeName = fileSanitizeName(env.fileName)
@@ -330,10 +333,13 @@ func fileBeginReceiveMemStream(env: WireEnvelope, destDir: str, bufPtr: Ptr) -> 
     st.binaryMode = true
     st.awaitCommit = true
     st.memStream = true
+    st.memUseShaStream = useStreamSha
     st.memPtr = bufPtr
     st.streamPath = path.join(destDir, safeName)
-    st.shaCtx = c.alloc(256)
-    _ = sha256StreamInit(st.shaCtx.ptr())
+    if useStreamSha {
+        st.shaCtx = c.alloc(256)
+        _ = sha256StreamInit(st.shaCtx.ptr())
+    }
     return st
 }
 
@@ -382,7 +388,7 @@ func fileAcceptStreamChunk(state: FileTransferState, chunkIdx: int, dataPtr: Ptr
             state.err = "stream chunk order or size mismatch"
             return false
         }
-        if dataLen > 0 {
+        if dataLen > 0 && state.memUseShaStream {
             _ = sha256StreamUpdate(state.shaCtx.ptr(), dataPtr, dataLen)
         }
         state.streamNextIdx += 1
@@ -438,8 +444,13 @@ func fileApplyCommitRawAccel(state: FileTransferState, sha256Hex: str, destDir: 
             state.err = "streamed file size mismatch"
             return false
         }
-        out32m = c.alloc(32)
-        actualM = sha256StreamFinalHex(state.shaCtx.ptr(), out32m.ptr())
+        actualM = ""
+        if state.memUseShaStream {
+            out32m = c.alloc(32)
+            actualM = sha256StreamFinalHex(state.shaCtx.ptr(), out32m.ptr())
+        } else {
+            actualM = sha256RawHex(state.memPtr, state.expectedSize)
+        }
         if sha256Hex != "" && !crypto.constEq(actualM, sha256Hex) {
             state.err = "file sha256 verification failed"
             return false

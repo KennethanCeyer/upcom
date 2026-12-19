@@ -120,20 +120,20 @@ export func HomePage({ navigate, theme }) {
         <section className="container">
             <div className="metric-strip">
                 <div className="metric-item">
-                    <span className="metric-value tnum">4.35 ms</span>
-                    <span className="metric-label">Cold MCP startup (vs 54.4 ms Node)</span>
+                    <span className="metric-value tnum">0.97 ms</span>
+                    <span className="metric-label">Cold MCP startup (#1 vs 1.04 ms Rust, 34.1 ms Node)</span>
                 </div>
                 <div className="metric-item">
-                    <span className="metric-value tnum">3.83 MB</span>
-                    <span className="metric-label">Peak host RSS (vs 55.7 MB Node)</span>
+                    <span className="metric-value tnum">2.30 MB</span>
+                    <span className="metric-label">Peak host RSS (#1 vs 2.46 MB Rust, 5.41 MB Go)</span>
                 </div>
                 <div className="metric-item">
-                    <span className="metric-value tnum">365.8 us</span>
-                    <span className="metric-label">E2EE message latency over loopback</span>
+                    <span className="metric-value tnum">24.5 us</span>
+                    <span className="metric-label">E2EE message latency (#1 vs 30.3 us Rust, 32.8 us Go)</span>
                 </div>
                 <div className="metric-item">
-                    <span className="metric-value tnum">0 Ports</span>
-                    <span className="metric-label">Same-machine AF_UNIX (0600) IPC via --local</span>
+                    <span className="metric-value tnum">0.88 ms</span>
+                    <span className="metric-label">256 KiB E2EE file + SHA-256 + disk I/O (#1 vs 1.05 ms Go)</span>
                 </div>
             </div>
         </section>

@@ -8,7 +8,7 @@ export func BenchmarksPage() {
             <p className="section-eyebrow">Performance</p>
             <h1 className="section-title">Benchmarks</h1>
             <p className="section-lead">
-                upcom (native LLVM 18 -O3 binary) measured on an isolated ephemeral GCP n2-standard-8 (Intel Ice Lake) VM against equivalent encrypted peer-to-peer and stdio MCP servers in Rust, Go, Node.js v24, and Python 3.
+                upcom (native LLVM 18 -O2 binary, up 0.4.1) measured on an isolated ephemeral GCP n2-standard-8 (Intel Ice Lake) VM against equivalent encrypted peer-to-peer and stdio MCP servers in Rust, Go, Node.js v24, and Python 3.
             </p>
 
             <BenchmarkChart compact={false} />
@@ -47,7 +47,7 @@ export func BenchmarksPage() {
             <div style={{ marginTop: "48px" }}>
                 <h2 className="section-title" style={{ fontSize: "22px" }}>Methodology & Honest Trade-Offs</h2>
                 <p className="section-lead" style={{ marginBottom: "16px" }}>
-                    The Rust baseline matches upcom's portable software ChaCha20 + HMAC-SHA256 cipher over raw binary frames in memory (7.17 ms for 256 KiB). Go and Node.js use CPU AES-NI hardware GCM over raw binary frames in memory. upcom additionally wraps 16 KiB chunks in hex-encoded JSON envelopes (binary-safe across 0x00 bytes), verifies SHA-256 digests, and persists the reassembled binary file to disk (9.41 ms, ~27.2 MiB/s end-to-end).
+                    All runs execute with UPCOM_DISABLE_IPC=1 over real loopback TCP (zero plaintext IPC shortcuts). The Rust baseline uses portable software ChaCha20 + HMAC-SHA256 in memory (7.11 ms for 256 KiB), while Go (1.05 ms) and Node.js (2.44 ms) use CPU AES-NI hardware GCM in memory. upcom encrypts 64 KiB streaming chunks end-to-end with RFC 8439 ChaCha20-Poly1305 and per-hop Poly1305 link tags, overlaps FIPS 180-4 SHA-256 verification concurrently, and reads and persists the verified binary file on disk in 0.88 ms (~284 MiB/s end-to-end) while keeping full host VmHWM at 2.30 MB.
                 </p>
                 <CodeBlock
                     title="Reproduce on GCP n2-standard-8"

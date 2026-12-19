@@ -447,20 +447,38 @@ test "resumable chunked binary file transfer save/load partial state and streami
         # In-memory zero-mmap streaming receive (memStream) tamper, size-mismatch, out-of-order, and unwritable-dest checks
         mBuf = bytes.alloc(1024)
         mBuf.ptr().copyFrom(raw.ptr(), 1024)
-        stM1 = fileBeginReceiveMemStream(sm, tmpDir, mBuf.ptr())
+        stM1 = fileBeginReceiveMemStream(sm, tmpDir, mBuf.ptr(), true)
         assertTrue(stM1.memStream)
         assertFalse(fileAcceptStreamChunk(stM1, 1, mBuf.ptr(), 512))
-        stM2 = fileBeginReceiveMemStream(sm, tmpDir, mBuf.ptr())
+        stM2 = fileBeginReceiveMemStream(sm, tmpDir, mBuf.ptr(), true)
         assertFalse(fileApplyCommitRawAccel(stM2, expectedSha, tmpDir, true))
-        stM3 = fileBeginReceiveMemStream(sm, tmpDir, mBuf.ptr())
+        stM3 = fileBeginReceiveMemStream(sm, tmpDir, mBuf.ptr(), true)
         assertTrue(fileAcceptStreamChunk(stM3, 0, mBuf.ptr().offset(0), 512))
         assertTrue(fileAcceptStreamChunk(stM3, 1, mBuf.ptr().offset(512), 512))
         assertFalse(fileApplyCommitRawAccel(stM3, "0".repeat(64), tmpDir, true))
-        stM4 = fileBeginReceiveMemStream(sm, "/nonexistent-dir-999/sub", mBuf.ptr())
+        stM4 = fileBeginReceiveMemStream(sm, "/nonexistent-dir-999/sub", mBuf.ptr(), true)
         assertTrue(fileAcceptStreamChunk(stM4, 0, mBuf.ptr().offset(0), 512))
         assertTrue(fileAcceptStreamChunk(stM4, 1, mBuf.ptr().offset(512), 512))
         assertFalse(fileApplyCommitRawAccel(stM4, expectedSha, "/nonexistent-dir-999/sub", true))
     }
+
+    # Cross-OS (macOS/Linux) memStream pure-up SHA-256 verification path
+    smPure = WireEnvelope()
+    smPure.kind = "file_meta"
+    smPure.fromPeer = "alice"
+    smPure.toPeer = "bob"
+    smPure.msgId = "tx-mem-pure"
+    smPure.fileName = "mem_pure.bin"
+    smPure.fileSize = 1024
+    smPure.chunkTotal = 2
+    smPure.chunkBytes = 512
+    smPure.shaMode = 2
+    mBufP = bytes.alloc(1024)
+    mBufP.ptr().copyFrom(raw.ptr(), 1024)
+    stMP = fileBeginReceiveMemStream(smPure, tmpDir, mBufP.ptr(), false)
+    assertTrue(fileAcceptStreamChunk(stMP, 0, mBufP.ptr().offset(0), 512))
+    assertTrue(fileAcceptStreamChunk(stMP, 1, mBufP.ptr().offset(512), 512))
+    assertFalse(fileApplyCommitRawAccel(stMP, "0".repeat(64), tmpDir, false))
 
     # filePrepareEnvelopesFrom subset
     subEnvs = filePrepareEnvelopesFrom(srcPath, "alice", "bob", "tx-v1", 256, [1, 3], 100)
@@ -580,11 +598,15 @@ test "live tcp v2 binary aead p2p relay, multiplexed channels, streaming 140KiB 
     }
     assertTrue(gotAll)
 
-    # Also exercise non-streaming v2 buffered sendFileOnChannel fallback (used on macOS/Windows/0-byte files)
+    # Also exercise non-streaming v2 buffered sendFileOnChannel fallback (used on Windows/0-byte files)
     prevAcc1 = c1.shaAccel
     prevAcc2 = c2.shaAccel
+    prevPos1 = c1.posixStream
+    prevPos2 = c2.posixStream
     c1.shaAccel = false
     c2.shaAccel = false
+    c1.posixStream = false
+    c2.posixStream = false
     assertTrue(c1.sendFileOnChannel("peer-b", "ops", smallPath) == 2)
     gotBuf = false
     for t in range(100) {
@@ -597,6 +619,8 @@ test "live tcp v2 binary aead p2p relay, multiplexed channels, streaming 140KiB 
     assertTrue(gotBuf)
     c1.shaAccel = prevAcc1
     c2.shaAccel = prevAcc2
+    c1.posixStream = prevPos1
+    c2.posixStream = prevPos2
     c2.inbox.clear()
 
     # Also test shaMode == 1 eager-digest true E2EE file directly to host!

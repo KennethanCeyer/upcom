@@ -39,6 +39,7 @@ Represents an in-flight chunked binary file reassembly buffer (supporting both v
 | `streamNextIdx` | `streamNextIdx: int` |
 | `streamWritten` | `streamWritten: int` |
 | `memStream` | `memStream: bool` |
+| `memUseShaStream` | `memUseShaStream: bool` |
 | `memPtr` | `memPtr: Ptr` |
 | `shaCtx` | `shaCtx: CMem` |
 | `complete` | `complete: bool` |
@@ -205,16 +206,17 @@ Supplies the trailing SHA-256 commit digest for a streaming `shaMode == 2` binar
 ### `fileBeginReceiveMemStream`
 
 ```up
-func fileBeginReceiveMemStream(env: WireEnvelope, destDir: str, bufPtr: Ptr) -> FileTransferState
+func fileBeginReceiveMemStream(env: WireEnvelope, destDir: str, bufPtr: Ptr, useStreamSha: bool) -> FileTransferState
 ```
 
-Starts a zero-mmap in-memory streaming receive into a pre-allocated reusable client buffer (`<= 256 KiB`), verifying incremental SHA-256 before writing once to disk.
+Starts a zero-mmap in-memory streaming receive into a pre-allocated reusable client buffer (`<= 256 KiB`), verifying SHA-256 before writing once to disk (Linux & macOS).
 
 | Parameter | Description |
 | --- | --- |
 | `env` | Received `file_meta` WireEnvelope. |
 | `destDir` | Destination directory where the verified output file will be written on commit. |
 | `bufPtr` | Caller-owned reusable buffer pointer with capacity >= `env.fileSize`. |
+| `useStreamSha` | True on Linux with OpenSSL incremental SHA-256; false uses pure-up SHA-256 on commit. |
 
 **Returns:** Initialized FileTransferState with `memStream = true`.
 
