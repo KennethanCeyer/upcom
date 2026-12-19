@@ -1,0 +1,649 @@
+##! Password-Authenticated Ephemeral Key Exchange (PAKE / SPAKE2-X25519) with RFC 7748 Curve25519, RFC 5869 HKDF-SHA256, Perfect Forward Secrecy (PFS), Short Authentication Strings (SAS words/emoji/numeric), and brute-force lockout guard.
+
+import c
+import crypto
+import aeadHexToBytes32, aeadBytesToHex, aeadHexVal from core.aead_bin
+import sha256RawHex from core.sha256_raw
+import RateLimiter from core.crypto_e2ee
+
+## Allocates a 16-limb signed 64-bit Curve25519 field element initialized to zero.
+## @returns Zeroed 16-element `List<int>`.
+func x25519Zero() -> List<int> {
+    out = List<int>()
+    for i in range(16) { out.push(0) }
+    return out
+}
+
+## Decodes 32 little-endian bytes at `src` into a 16-limb Curve25519 field element (masking top bit per RFC 7748).
+## @param src Pointer to 32 raw bytes.
+## @returns 16-limb field element.
+func x25519Unpack(src: Ptr) -> List<int> {
+    o = x25519Zero()
+    for i in range(16) {
+        lo = int(src.readU8(2 * i)) & 255
+        hi = int(src.readU8(2 * i + 1)) & 255
+        o[i] = lo + (hi << 8)
+    }
+    o[15] = o[15] & 32767
+    return o
+}
+
+## Performs one constant-time carry propagation pass modulo `2^255 - 19`.
+## @param o 16-limb field element updated in-place.
+func x25519Carry(o: List<int>) -> nil {
+    for i in range(16) {
+        o[i] = o[i] + 65536
+        carry = o[i] >> 16
+        if i < 15 {
+            o[i + 1] = o[i + 1] + carry - 1
+        } else {
+            o[0] = o[0] + (carry - 1) * 38
+        }
+        o[i] = o[i] - (carry << 16)
+    }
+}
+
+## Conditionally swaps two 16-limb field elements in constant time when `b == 1`.
+## @param p First field element.
+## @param q Second field element.
+## @param b Swap bit (`0` or `1`).
+func x25519Cswap(p: List<int>, q: List<int>, b: int) -> nil {
+    mask = 0 - (b & 1)
+    for i in range(16) {
+        t = mask & (p[i] ^ q[i])
+        p[i] = p[i] ^ t
+        q[i] = q[i] ^ t
+    }
+}
+
+## Encodes a 16-limb Curve25519 field element into canonical 32 little-endian bytes at `dst`.
+## @param n Input field element.
+## @param dst Output 32-byte buffer pointer.
+func x25519Pack(n: List<int>, dst: Ptr) -> nil {
+    t = x25519Zero()
+    m = x25519Zero()
+    for i in range(16) { t[i] = n[i] }
+    x25519Carry(t)
+    x25519Carry(t)
+    x25519Carry(t)
+    for j in range(2) {
+        m[0] = t[0] - 65517
+        for i in range(1, 15) {
+            m[i] = t[i] - 65535 - ((m[i - 1] >> 16) & 1)
+            m[i - 1] = m[i - 1] & 65535
+        }
+        m[15] = t[15] - 32767 - ((m[14] >> 16) & 1)
+        b = (m[15] >> 16) & 1
+        m[14] = m[14] & 65535
+        x25519Cswap(t, m, 1 - b)
+    }
+    for i in range(16) {
+        dst.writeU8(2 * i, t[i] & 255)
+        dst.writeU8(2 * i + 1, (t[i] >> 8) & 255)
+    }
+}
+
+## Adds two Curve25519 field elements (`a + b`).
+## @param a Left operand.
+## @param b Right operand.
+## @returns Field sum.
+func x25519Add(a: List<int>, b: List<int>) -> List<int> {
+    o = x25519Zero()
+    for i in range(16) { o[i] = a[i] + b[i] }
+    return o
+}
+
+## Subtracts two Curve25519 field elements (`a - b`).
+## @param a Left operand.
+## @param b Right operand.
+## @returns Field difference.
+func x25519Sub(a: List<int>, b: List<int>) -> List<int> {
+    o = x25519Zero()
+    for i in range(16) { o[i] = a[i] - b[i] }
+    return o
+}
+
+## Multiplies two Curve25519 field elements modulo `2^255 - 19`.
+## @param a Left operand.
+## @param b Right operand.
+## @returns Field product.
+func x25519Mul(a: List<int>, b: List<int>) -> List<int> {
+    t = List<int>()
+    for i in range(31) { t.push(0) }
+    for i in range(16) {
+        ai = a[i]
+        for j in range(16) {
+            t[i + j] = t[i + j] + ai * b[j]
+        }
+    }
+    for i in range(15) {
+        t[i] = t[i] + 38 * t[i + 16]
+    }
+    o = x25519Zero()
+    for i in range(16) { o[i] = t[i] }
+    x25519Carry(o)
+    x25519Carry(o)
+    return o
+}
+
+## Squares a Curve25519 field element modulo `2^255 - 19`.
+## @param a Operand.
+## @returns Field square `a^2`.
+func x25519Sq(a: List<int>) -> List<int> {
+    return x25519Mul(a, a)
+}
+
+## Computes the modular multiplicative inverse `i^(p-2) mod (2^255 - 19)` via Fermat's Little Theorem.
+## @param inp Field element to invert.
+## @returns Field inverse.
+func x25519Inv(inp: List<int>) -> List<int> {
+    c0 = x25519Zero()
+    for i in range(16) { c0[i] = inp[i] }
+    a = 253
+    while a >= 0 {
+        c0 = x25519Sq(c0)
+        if a != 2 && a != 4 {
+            c0 = x25519Mul(c0, inp)
+        }
+        a -= 1
+    }
+    return c0
+}
+
+## Computes RFC 7748 X25519 scalar multiplication `scalar * uCoord` in constant time.
+## @param scalarHex 64-character hex 32-byte private scalar.
+## @param uHex 64-character hex 32-byte u-coordinate (or basepoint `"0900...00"`).
+## @returns 64-character lowercase hex 32-byte shared u-coordinate, or empty string on invalid hex.
+func x25519ScalarMult(scalarHex: str, uHex: str) -> str {
+    zMem = c.alloc(32)
+    uMem = c.alloc(32)
+    outMem = c.alloc(32)
+    if !aeadHexToBytes32(scalarHex, zMem.ptr()) || !aeadHexToBytes32(uHex, uMem.ptr()) {
+        return ""
+    }
+    zp = zMem.ptr()
+    zp.writeU8(0, (int(zp.readU8(0)) & 248))
+    zp.writeU8(31, ((int(zp.readU8(31)) & 127) | 64))
+
+    x = x25519Unpack(uMem.ptr())
+    a = x25519Zero()
+    b = x25519Zero()
+    c0 = x25519Zero()
+    d = x25519Zero()
+    a[0] = 1
+    for i in range(16) { b[i] = x[i] }
+    d[0] = 1
+    c121665 = x25519Zero()
+    c121665[0] = 56129
+    c121665[1] = 1
+
+    bitIdx = 254
+    while bitIdx >= 0 {
+        r = (int(zp.readU8(bitIdx >> 3)) >> (bitIdx & 7)) & 1
+        x25519Cswap(a, b, r)
+        x25519Cswap(c0, d, r)
+        e = x25519Add(a, c0)
+        a = x25519Sub(a, c0)
+        c0 = x25519Add(b, d)
+        b = x25519Sub(b, d)
+        d = x25519Sq(e)
+        f = x25519Sq(a)
+        a = x25519Mul(c0, a)
+        c0 = x25519Mul(b, e)
+        e = x25519Add(a, c0)
+        a = x25519Sub(a, c0)
+        b = x25519Sq(a)
+        c0 = x25519Sub(d, f)
+        a = x25519Mul(c0, c121665)
+        a = x25519Add(a, d)
+        c0 = x25519Mul(c0, a)
+        a = x25519Mul(d, f)
+        d = x25519Mul(b, x)
+        b = x25519Sq(e)
+        x25519Cswap(a, b, r)
+        x25519Cswap(c0, d, r)
+        bitIdx -= 1
+    }
+    invC = x25519Inv(c0)
+    res = x25519Mul(a, invC)
+    x25519Pack(res, outMem.ptr())
+    return aeadBytesToHex(outMem.ptr(), 32)
+}
+
+## Computes the X25519 public key corresponding to a 32-byte private scalar hex string.
+## @param privHex 64-character hex private scalar.
+## @returns 64-character hex X25519 public key.
+func x25519PublicKey(privHex: str) -> str {
+    baseHex = "0900000000000000000000000000000000000000000000000000000000000000"
+    return x25519ScalarMult(privHex, baseHex)
+}
+
+## Checks whether a 64-character hex string is the all-zero low-order Curve25519 point.
+## @param hex32 64-character hex string.
+## @returns True if empty, wrong length, or all zero bytes.
+func x25519IsZeroHex(hex32: str) -> bool {
+    if len(hex32) != 64 { return true }
+    acc = 0
+    for i in range(64) {
+        v = aeadHexVal(hex32.byteAt(i))
+        if v < 0 { return true }
+        acc = acc | v
+    }
+    return acc == 0
+}
+
+## XORs two equal-length 64-character hex strings byte-by-byte (used for PAKE password blinding masks).
+## @param aHex First 64-char hex string.
+## @param bHex Second 64-char hex string.
+## @returns 64-char lowercase hex XOR result, or empty string on invalid input.
+func pakeXorHex32(aHex: str, bHex: str) -> str {
+    am = c.alloc(32)
+    bm = c.alloc(32)
+    om = c.alloc(32)
+    if !aeadHexToBytes32(aHex, am.ptr()) || !aeadHexToBytes32(bHex, bm.ptr()) { return "" }
+    ap = am.ptr()
+    bp = bm.ptr()
+    op = om.ptr()
+    for i in range(32) {
+        op.writeU8(i, (int(ap.readU8(i)) ^ int(bp.readU8(i))) & 255)
+    }
+    return aeadBytesToHex(op, 32)
+}
+
+## Computes binary-safe RFC 2104 HMAC-SHA256 over arbitrary raw byte pointers (preserving embedded NUL `0x00` bytes).
+## @param keyPtr Pointer to key bytes.
+## @param keyLen Byte length of key.
+## @param msgPtr Pointer to message bytes.
+## @param msgLen Byte length of message.
+## @returns 64-character lowercase hex HMAC-SHA256 digest.
+func pakeHmacSha256Raw(keyPtr: Ptr, keyLen: int, msgPtr: Ptr, msgLen: int) -> str {
+    kBlock = c.alloc(64)
+    kBlock.zero()
+    kp = kBlock.ptr()
+    if keyLen > 64 {
+        kh = sha256RawHex(keyPtr, keyLen)
+        _ = aeadHexToBytes32(kh, kp)
+    } else if keyLen > 0 {
+        kp.copyFrom(keyPtr, keyLen)
+    }
+    inBuf = c.alloc(64 + msgLen + 1)
+    ip = inBuf.ptr()
+    for i in range(64) { ip.writeU8(i, (int(kp.readU8(i)) ^ 54) & 255) }
+    if msgLen > 0 { ip.offset(64).copyFrom(msgPtr, msgLen) }
+    innerHex = sha256RawHex(ip, 64 + msgLen)
+
+    outBuf = c.alloc(96)
+    op = outBuf.ptr()
+    for i in range(64) { op.writeU8(i, (int(kp.readU8(i)) ^ 92) & 255) }
+    _ = aeadHexToBytes32(innerHex, op.offset(64))
+    return sha256RawHex(op, 96)
+}
+
+## Decodes a hex string into a freshly allocated `CMem` buffer (`len(hexStr) / 2` bytes).
+## @param hexStr Even-length hex string.
+## @returns CMem buffer containing decoded bytes.
+func pakeHexToMem(hexStr: str) -> CMem {
+    n = len(hexStr) / 2
+    mem = c.alloc(n + 1)
+    mp = mem.ptr()
+    for i in range(n) {
+        hi = aeadHexVal(hexStr.byteAt(i * 2))
+        lo = aeadHexVal(hexStr.byteAt(i * 2 + 1))
+        if hi < 0 { hi = 0 }
+        if lo < 0 { lo = 0 }
+        mp.writeU8(i, ((hi << 4) | lo) & 255)
+    }
+    return mem
+}
+
+## Performs binary-safe RFC 5869 HKDF-Extract over hex-encoded salt and IKM (`PRK = HMAC-SHA256(salt, IKM)`).
+## @param saltHex Hex-encoded salt (empty defaults to 32 zero bytes per RFC 5869).
+## @param ikmHex Hex-encoded input keying material.
+## @returns 64-char hex pseudorandom key (PRK).
+func hkdfExtractHex(saltHex: str, ikmHex: str) -> str {
+    sh = saltHex
+    if sh == "" { sh = "0000000000000000000000000000000000000000000000000000000000000000" }
+    sMem = pakeHexToMem(sh)
+    iMem = pakeHexToMem(ikmHex)
+    return pakeHmacSha256Raw(sMem.ptr(), len(sh) / 2, iMem.ptr(), len(ikmHex) / 2)
+}
+
+## Performs binary-safe RFC 5869 HKDF-Expand over hex-encoded PRK and info string.
+## @param prkHex 64-char hex PRK.
+## @param infoHex Hex-encoded info bytes.
+## @param outBytes Desired output byte count (`1..1024`).
+## @returns Lowercase hex string of `outBytes * 2` characters.
+func hkdfExpandHex(prkHex: str, infoHex: str, outBytes: int) -> str {
+    if outBytes <= 0 || outBytes > 1024 || len(prkHex) != 64 { return "" }
+    prkMem = pakeHexToMem(prkHex)
+    infoLen = len(infoHex) / 2
+    infoMem = pakeHexToMem(infoHex)
+    blocks = (outBytes + 31) / 32
+    sb = StrBuf()
+    prevMem = c.alloc(32)
+    prevLen = 0
+    for counter in range(1, blocks + 1) {
+        msg = c.alloc(prevLen + infoLen + 1)
+        mp = msg.ptr()
+        if prevLen > 0 { mp.copyFrom(prevMem.ptr(), prevLen) }
+        if infoLen > 0 { mp.offset(prevLen).copyFrom(infoMem.ptr(), infoLen) }
+        mp.writeU8(prevLen + infoLen, counter & 255)
+        tHex = pakeHmacSha256Raw(prkMem.ptr(), 32, mp, prevLen + infoLen + 1)
+        sb.append(tHex)
+        _ = aeadHexToBytes32(tHex, prevMem.ptr())
+        prevLen = 32
+    }
+    return sb.str().readN(0, outBytes * 2).toStr()
+}
+
+## Performs RFC 5869 HKDF-Extract using HMAC-SHA256 (`PRK = HMAC-SHA256(salt, IKM)`).
+## @param salt Raw salt string (empty defaults to 32 zero bytes).
+## @param ikm Input keying material string.
+## @returns 64-char hex pseudorandom key (PRK).
+func hkdfExtract(salt: str, ikm: str) -> str {
+    return hkdfExtractHex(crypto.hexEnc(salt), crypto.hexEnc(ikm))
+}
+
+## Performs RFC 5869 HKDF-Expand using HMAC-SHA256 to derive `outBytes` bytes of output keying material.
+## @param prkHex 64-char hex PRK from `hkdfExtract`.
+## @param info Context/application info string.
+## @param outBytes Desired output byte count (`1..1024`).
+## @returns Lowercase hex string of `outBytes * 2` characters.
+func hkdfExpand(prkHex: str, info: str, outBytes: int) -> str {
+    return hkdfExpandHex(prkHex, crypto.hexEnc(info), outBytes)
+}
+
+## Performs full RFC 5869 HKDF-SHA256 (Extract + Expand) over raw string inputs.
+## @param salt Optional salt string.
+## @param ikm Input keying material string.
+## @param info Domain separation info string.
+## @param outBytes Number of output bytes (`1..1024`).
+## @returns Lowercase hex output key material.
+func hkdfSha256(salt: str, ikm: str, info: str, outBytes: int) -> str {
+    prk = hkdfExtract(salt, ikm)
+    return hkdfExpand(prk, info, outBytes)
+}
+
+## Returns the 64-word mnemonic vocabulary used for human-verifiable Short Authentication Strings (SAS).
+## @returns List of 64 distinct memorable ASCII words.
+func pakeSasWordList() -> List<str> {
+    return [
+        "amber", "anchor", "atlas", "aurora", "bamboo", "beacon", "birch", "breeze",
+        "canyon", "cedar", "cipher", "cobalt", "comet", "compass", "coral", "crest",
+        "delta", "dune", "echo", "ember", "falcon", "fern", "fjord", "flint",
+        "galaxy", "glacier", "granite", "harbor", "horizon", "indigo", "island", "ivory",
+        "jasper", "juniper", "keel", "kestrel", "lagoon", "lantern", "laurel", "lotus",
+        "magnet", "maple", "meadow", "meteor", "nebula", "nordic", "obsidian", "olive",
+        "onyx", "orbit", "osprey", "pebble", "phoenix", "pine", "prism", "quartz",
+        "raven", "ridge", "saffron", "sequoia", "signal", "solstice", "summit", "zephyr"
+    ]
+}
+
+## Returns the 32-symbol icon/emoji vocabulary used for visual SAS comparison.
+## @returns List of 32 distinct symbol names/emojis.
+func pakeSasSymbolList() -> List<str> {
+    return [
+        "shield", "key", "compass", "star", "anchor", "bolt", "flame", "leaf",
+        "wave", "sun", "moon", "cloud", "gem", "crown", "bell", "flag",
+        "globe", "prism", "spark", "lock", "feather", "mountain", "bridge", "rocket",
+        "owl", "fox", "wolf", "whale", "crane", "turtle", "oak", "lotus"
+    ]
+}
+
+## Derives a human-verifiable 3-word Short Authentication String (SAS) from a PAKE session transcript digest.
+## @param sasHex 64-char hex SAS key material derived via HKDF-SHA256.
+## @returns Hyphen-delimited 3-word SAS (e.g. `"amber-falcon-quartz"`).
+func pakeSasWords(sasHex: str) -> str {
+    if len(sasHex) < 12 { return "" }
+    words = pakeSasWordList()
+    w0 = ((aeadHexVal(sasHex.byteAt(0)) << 4) | aeadHexVal(sasHex.byteAt(1))) & 63
+    w1 = ((aeadHexVal(sasHex.byteAt(2)) << 4) | aeadHexVal(sasHex.byteAt(3))) & 63
+    w2 = ((aeadHexVal(sasHex.byteAt(4)) << 4) | aeadHexVal(sasHex.byteAt(5))) & 63
+    return words[w0] + "-" + words[w1] + "-" + words[w2]
+}
+
+## Derives a 4-symbol visual SAS signature from a PAKE session transcript digest.
+## @param sasHex 64-char hex SAS key material derived via HKDF-SHA256.
+## @returns Space-separated 4-symbol fingerprint.
+func pakeSasEmoji(sasHex: str) -> str {
+    if len(sasHex) < 16 { return "" }
+    syms = pakeSasSymbolList()
+    s0 = ((aeadHexVal(sasHex.byteAt(6)) << 4) | aeadHexVal(sasHex.byteAt(7))) & 31
+    s1 = ((aeadHexVal(sasHex.byteAt(8)) << 4) | aeadHexVal(sasHex.byteAt(9))) & 31
+    s2 = ((aeadHexVal(sasHex.byteAt(10)) << 4) | aeadHexVal(sasHex.byteAt(11))) & 31
+    s3 = ((aeadHexVal(sasHex.byteAt(12)) << 4) | aeadHexVal(sasHex.byteAt(13))) & 31
+    return syms[s0] + " " + syms[s1] + " " + syms[s2] + " " + syms[s3]
+}
+
+## Derives a 6-digit numeric SAS verification code (`NNN-NNN`) from a PAKE session transcript digest.
+## @param sasHex 64-char hex SAS key material derived via HKDF-SHA256.
+## @returns Formatted 6-digit SAS code.
+func pakeSasCode(sasHex: str) -> str {
+    if len(sasHex) < 20 { return "" }
+    b0 = (aeadHexVal(sasHex.byteAt(14)) << 4) | aeadHexVal(sasHex.byteAt(15))
+    b1 = (aeadHexVal(sasHex.byteAt(16)) << 4) | aeadHexVal(sasHex.byteAt(17))
+    b2 = (aeadHexVal(sasHex.byteAt(18)) << 4) | aeadHexVal(sasHex.byteAt(19))
+    num = ((b0 << 16) | (b1 << 8) | b2) % 1000000
+    hi = num / 1000
+    lo = num % 1000
+    hs = str(hi)
+    while len(hs) < 3 { hs = "0" + hs }
+    ls = str(lo)
+    while len(ls) < 3 { ls = "0" + ls }
+    return hs + "-" + ls
+}
+
+## Ephemeral SPAKE2-X25519 PAKE handshake session providing Perfect Forward Secrecy (PFS), mutual key confirmation, and SAS fingerprints.
+class PakeSession {
+    isInitiator: bool
+    roomKey: str
+    privHex: str
+    pubHex: str
+    localNonce: str
+    peerNonce: str
+    peerPubHex: str
+    sharedHex: str
+    c2sKeyHex: str
+    s2cKeyHex: str
+    sasHex: str
+    sasWords: str
+    sasEmoji: str
+    sasCode: str
+    confirmLocal: str
+    confirmPeer: str
+    established: bool
+    err: str
+
+    ## Creates a fresh ephemeral PAKE session with a new random X25519 keypair for Perfect Forward Secrecy.
+    ## @param roomKey Master password/code-derived key.
+    ## @param isInitiator True for the joining client, false for the host responder.
+    func init(roomKey: str, isInitiator: bool) {
+        this.isInitiator = isInitiator
+        this.roomKey = roomKey
+        this.privHex = crypto.randomHex(32)
+        this.pubHex = x25519PublicKey(this.privHex)
+        this.localNonce = crypto.randomHex(16)
+        this.peerNonce = ""
+        this.peerPubHex = ""
+        this.sharedHex = ""
+        this.c2sKeyHex = ""
+        this.s2cKeyHex = ""
+        this.sasHex = ""
+        this.sasWords = ""
+        this.sasEmoji = ""
+        this.sasCode = ""
+        this.confirmLocal = ""
+        this.confirmPeer = ""
+        this.established = false
+        this.err = ""
+    }
+
+    ## Builds the password-masked, authenticated PAKE initiation offer (`P1|<nonceA>|<maskedPubA>|<tagA>`).
+    ## @returns Wire-safe PAKE offer string.
+    func createOffer() -> str {
+        maskA = crypto.sha256("upcom-pake-maskA|" + this.roomKey + "|" + this.localNonce)
+        maskedA = pakeXorHex32(this.pubHex, maskA)
+        tagA = crypto.hmacSha256(this.roomKey, "upcom-pake-offer|" + this.localNonce + "|" + maskedA)
+        return "P1|" + this.localNonce + "|" + maskedA + "|" + tagA
+    }
+
+    ## Derives directional PFS keys, key confirmation tags, and SAS fingerprints from the completed X25519 transcript.
+    ## @param nonceA Initiator nonce.
+    ## @param nonceB Responder nonce.
+    ## @param pubA Initiator ephemeral X25519 public key.
+    ## @param pubB Responder ephemeral X25519 public key.
+    ## @returns True if shared secret is valid (non-zero) and keys derived cleanly.
+    func deriveKeys(nonceA: str, nonceB: str, pubA: str, pubB: str) -> bool {
+        dh = x25519ScalarMult(this.privHex, this.peerPubHex)
+        if x25519IsZeroHex(dh) {
+            this.err = "low-order curve point rejected"
+            return false
+        }
+        transcript = nonceA + "|" + nonceB + "|" + pubA + "|" + pubB
+        salt = crypto.sha256("upcom-pake-salt|" + transcript)
+        ikm = dh + "|" + this.roomKey
+        prk = hkdfExtract(salt, ikm)
+        this.sharedHex = hkdfExpand(prk, "upcom-pake-master", 32)
+        this.c2sKeyHex = hkdfExpand(prk, "upcom-pake-c2s", 32)
+        this.s2cKeyHex = hkdfExpand(prk, "upcom-pake-s2c", 32)
+        this.sasHex = hkdfExpand(prk, "upcom-pake-sas|" + transcript, 32)
+        this.sasWords = pakeSasWords(this.sasHex)
+        this.sasEmoji = pakeSasEmoji(this.sasHex)
+        this.sasCode = pakeSasCode(this.sasHex)
+        this.confirmLocal = hkdfExpand(prk, "upcom-pake-confirm-a|" + transcript, 32)
+        this.confirmPeer = hkdfExpand(prk, "upcom-pake-confirm-b|" + transcript, 32)
+        return true
+    }
+
+    ## Processes an incoming initiator offer on the responder side and emits the authenticated reply (`P2|<nonceB>|<maskedPubB>|<confirmB>`).
+    ## @param offer Incoming `P1|...` offer string.
+    ## @returns Wire-safe `P2|...` response string, or empty string if authentication fails.
+    func acceptOffer(offer: str) -> str {
+        parts = offer.trim().split("|")
+        if len(parts) != 4 || parts[0] != "P1" {
+            this.err = "malformed pake offer"
+            return ""
+        }
+        nonceA = parts[1]
+        maskedA = parts[2]
+        tagA = parts[3]
+        if len(nonceA) != 32 || len(maskedA) != 64 || len(tagA) != 64 {
+            this.err = "invalid pake offer lengths"
+            return ""
+        }
+        expTag = crypto.hmacSha256(this.roomKey, "upcom-pake-offer|" + nonceA + "|" + maskedA)
+        if !crypto.constEq(expTag, tagA) {
+            this.err = "pake offer authentication failed"
+            return ""
+        }
+        maskA = crypto.sha256("upcom-pake-maskA|" + this.roomKey + "|" + nonceA)
+        pubA = pakeXorHex32(maskedA, maskA)
+        if x25519IsZeroHex(pubA) {
+            this.err = "invalid peer public key"
+            return ""
+        }
+        this.peerNonce = nonceA
+        this.peerPubHex = pubA
+        if !this.deriveKeys(nonceA, this.localNonce, pubA, this.pubHex) {
+            return ""
+        }
+        maskB = crypto.sha256("upcom-pake-maskB|" + this.roomKey + "|" + nonceA + "|" + this.localNonce)
+        maskedB = pakeXorHex32(this.pubHex, maskB)
+        return "P2|" + this.localNonce + "|" + maskedB + "|" + this.confirmPeer
+    }
+
+    ## Completes the PAKE handshake on the initiator side using the responder's `P2|...` reply and emits `P3|<confirmA>`.
+    ## @param reply Incoming `P2|...` response string.
+    ## @returns Final confirmation frame `P3|<confirmA>`, or empty string if verification fails.
+    func completeInitiator(reply: str) -> str {
+        parts = reply.trim().split("|")
+        if len(parts) != 4 || parts[0] != "P2" {
+            this.err = "malformed pake reply"
+            return ""
+        }
+        nonceB = parts[1]
+        maskedB = parts[2]
+        gotConfirmB = parts[3]
+        if len(nonceB) != 32 || len(maskedB) != 64 || len(gotConfirmB) != 64 {
+            this.err = "invalid pake reply lengths"
+            return ""
+        }
+        maskB = crypto.sha256("upcom-pake-maskB|" + this.roomKey + "|" + this.localNonce + "|" + nonceB)
+        pubB = pakeXorHex32(maskedB, maskB)
+        if x25519IsZeroHex(pubB) {
+            this.err = "invalid responder public key"
+            return ""
+        }
+        this.peerNonce = nonceB
+        this.peerPubHex = pubB
+        if !this.deriveKeys(this.localNonce, nonceB, this.pubHex, pubB) {
+            return ""
+        }
+        if !crypto.constEq(this.confirmPeer, gotConfirmB) {
+            this.err = "pake responder key confirmation failed"
+            return ""
+        }
+        this.established = true
+        return "P3|" + this.confirmLocal
+    }
+
+    ## Verifies the initiator's final `P3|<confirmA>` confirmation frame on the responder side.
+    ## @param confirmFrame Incoming `P3|...` frame string.
+    ## @returns True if mutual key confirmation succeeded.
+    func verifyInitiatorConfirm(confirmFrame: str) -> bool {
+        parts = confirmFrame.trim().split("|")
+        if len(parts) != 2 || parts[0] != "P3" || len(parts[1]) != 64 {
+            this.err = "malformed pake confirm"
+            return false
+        }
+        if !crypto.constEq(this.confirmLocal, parts[1]) {
+            this.err = "pake initiator key confirmation failed"
+            return false
+        }
+        this.established = true
+        return true
+    }
+}
+
+## Brute-force lockout guard protecting PAKE and code attempts (5 strikes triggers exponential lockout).
+class PakeGuard {
+    limiter: RateLimiter
+    maxAttempts: int
+
+    ## Initializes a PAKE brute-force guard (default 5 attempts before lockout).
+    ## @param maxAttempts Maximum failed attempts before lockout (defaults to 5 if <= 0).
+    ## @param baseLockMs Base lockout duration in milliseconds (defaults to 30000 if <= 0).
+    func init(maxAttempts: int, baseLockMs: int) {
+        ma = maxAttempts
+        if ma <= 0 { ma = 5 }
+        bl = baseLockMs
+        if bl <= 0 { bl = 30000 }
+        this.maxAttempts = ma
+        this.limiter = RateLimiter(ma, bl)
+    }
+
+    ## Checks if `sourceId` (IP or peer ID) is currently locked out at `nowMs`.
+    ## @param sourceId Remote IP address or peer identifier.
+    ## @param nowMs Current millisecond timestamp.
+    ## @returns True if locked out.
+    func isLocked(sourceId: str, nowMs: int) -> bool {
+        return this.limiter.isBlocked(sourceId, nowMs)
+    }
+
+    ## Records a failed PAKE or join-code verification attempt for `sourceId`.
+    ## @param sourceId Remote IP address or peer identifier.
+    ## @param nowMs Current millisecond timestamp.
+    ## @returns Remaining attempts before lockout (`0` when locked out).
+    func recordFailure(sourceId: str, nowMs: int) -> int {
+        strikes = this.limiter.recordFailure(sourceId, nowMs)
+        rem = this.maxAttempts - strikes
+        if rem < 0 { return 0 }
+        return rem
+    }
+
+    ## Resets strike counters after a successful PAKE handshake.
+    ## @param sourceId Remote IP address or peer identifier.
+    func recordSuccess(sourceId: str) -> nil {
+        this.limiter.recordSuccess(sourceId)
+    }
+}

@@ -1,10 +1,17 @@
-##! Authenticated UDP reachability probe and NAT keepalive responder built on up's first-class `udp` module.
+##! Authenticated UDP reachability probes, LocalSend-style LAN UDP broadcast discovery, and RFC 6762 mDNS `_upcom._tcp.local` service announcements built on up's `net` module.
 
 import net
+import json
+import time
+import bytes
 import crypto
 import codeIsIpv6 from core.code
 import net6UdpBind, net6UdpSendTo, net6UdpRecvFrom from transport.net6
 import rawUdpRecvFrom from transport.raw_io
+
+## Returns the default LAN UDP discovery port (`45331`).
+## @returns Default discovery UDP port.
+func udpDiscoveryPort() -> int { return 45331 }
 
 ## Builds an authenticated UDP probe packet (`UP1|<nonce>|<tag>`) that cannot be answered without `roomKey`.
 ## @param roomKey Master room key.
@@ -85,4 +92,335 @@ func udpProbeHost(host: str, port: int, roomKey: str, timeoutMs: int) -> bool {
     res4 = rawUdpRecvFrom(ufd, 512)
     net.closeFd(ufd)
     return udpVerifyProbeReply(roomKey, nonce, res4.data)
+}
+
+## Discovered LAN peer descriptor returned by UDP broadcast or mDNS `_upcom._tcp.local` announcements.
+class LanPeerInfo {
+    name: str
+    host: str
+    port: int
+    fingerprint: str
+    source: str
+    lastSeenMs: int
+    valid: bool
+
+    ## Constructs a LanPeerInfo descriptor.
+    func init() {
+        this.name = ""
+        this.host = ""
+        this.port = 0
+        this.fingerprint = ""
+        this.source = ""
+        this.lastSeenMs = 0
+        this.valid = false
+    }
+
+    ## Serializes this LAN peer descriptor to a compact JSON object.
+    ## @returns JSON string representation.
+    func toJson() -> str {
+        o = json.object()
+        o.setStr("name", this.name)
+        o.setStr("host", this.host)
+        o.setInt("port", this.port)
+        o.setStr("fingerprint", this.fingerprint)
+        o.setStr("source", this.source)
+        o.setInt("lastSeenMs", this.lastSeenMs)
+        return o.stringify()
+    }
+}
+
+## TTL-expiring registry tracking discovered LAN peers across UDP broadcast and mDNS beacons.
+class LanPeerRegistry {
+    ttlMs: int
+    peers: Map<str, LanPeerInfo>
+
+    ## Initializes a LAN peer registry with configurable peer expiry TTL.
+    ## @param ttlMs Expiry threshold in milliseconds (defaults to 30000 if <= 0).
+    func init(ttlMs: int) {
+        this.ttlMs = ttlMs
+        if this.ttlMs <= 0 { this.ttlMs = 30000 }
+        this.peers = Map<str, LanPeerInfo>()
+    }
+
+    ## Inserts or refreshes a discovered LAN peer entry.
+    ## @param peer Valid LanPeerInfo entry.
+    func upsert(peer: LanPeerInfo) -> nil {
+        if !peer.valid || peer.host == "" || peer.port <= 0 { return }
+        key = peer.host + ":" + str(peer.port)
+        this.peers[key] = peer
+    }
+
+    ## Evicts peer entries older than `ttlMs` relative to `nowMs`.
+    ## @param nowMs Current millisecond timestamp.
+    ## @returns Count of evicted stale entries.
+    func pruneExpired(nowMs: int) -> int {
+        ks = this.peers.keys()
+        removed = 0
+        for i in range(len(ks)) {
+            k = ks[i]
+            p = this.peers[k]
+            if nowMs - p.lastSeenMs > this.ttlMs {
+                this.peers.delete(k)
+                removed += 1
+            }
+        }
+        return removed
+    }
+
+    ## Returns all active LAN peers in the registry.
+    ## @returns List of active LanPeerInfo records.
+    func list() -> List<LanPeerInfo> {
+        out = List<LanPeerInfo>()
+        ks = this.peers.keys()
+        for i in range(len(ks)) {
+            out.push(this.peers[ks[i]])
+        }
+        return out
+    }
+
+    ## Serializes all active LAN peers as a JSON array string.
+    ## @returns JSON array string.
+    func toJson() -> str {
+        arr = json.array()
+        ks = this.peers.keys()
+        for i in range(len(ks)) {
+            arr.push(json.parse(this.peers[ks[i]].toJson()))
+        }
+        return arr.stringify()
+    }
+}
+
+## Builds a LAN UDP broadcast discovery announcement (`UPD1|<name>|<host>|<port>|<fp>|<ts>|<tag>`).
+## When `roomKey` is non-empty, authenticates with HMAC-SHA256; when empty, emits an open LAN beacon (`tag = "open"`).
+## @param roomKey Optional room key for authenticated beacons.
+## @param peerName Advertised peer name.
+## @param host Advertised IP address.
+## @param port Advertised TCP port.
+## @param fingerprint Short public key or SAS fingerprint.
+## @param tsMs Announcement timestamp in milliseconds.
+## @returns Encoded UDP discovery packet.
+func udpBuildLanAnnounce(roomKey: str, peerName: str, host: str, port: int, fingerprint: str, tsMs: int) -> str {
+    body = "UPD1|" + peerName + "|" + host + "|" + str(port) + "|" + fingerprint + "|" + str(tsMs)
+    tag = "open"
+    if roomKey != "" {
+        tag = crypto.hmacSha256(roomKey, "upcom-v1-lan-announce|" + body)
+    }
+    return body + "|" + tag
+}
+
+## Parses and verifies a LAN UDP discovery announcement packet.
+## @param roomKey Optional room key (when non-empty, rejects unauthenticated or tampered packets).
+## @param packet Raw UDP packet string.
+## @param fallbackHost Sender IP reported by socket if packet host is empty.
+## @param nowMs Receive timestamp in milliseconds.
+## @returns Populated LanPeerInfo (`valid = true` on success).
+func udpParseLanAnnounce(roomKey: str, packet: str, fallbackHost: str, nowMs: int) -> LanPeerInfo {
+    info = LanPeerInfo()
+    parts = packet.trim().split("|")
+    if len(parts) != 7 || parts[0] != "UPD1" { return info }
+    name = parts[1].trim()
+    host = parts[2].trim()
+    if host == "" || host == "0.0.0.0" { host = fallbackHost }
+    port = parts[3].toInt()
+    fp = parts[4].trim()
+    tsStr = parts[5].trim()
+    tag = parts[6].trim()
+    if name == "" || host == "" || port <= 0 || port > 65535 { return info }
+    if roomKey != "" {
+        body = "UPD1|" + parts[1] + "|" + parts[2] + "|" + parts[3] + "|" + parts[4] + "|" + tsStr
+        exp = crypto.hmacSha256(roomKey, "upcom-v1-lan-announce|" + body)
+        if !crypto.constEq(exp, tag) { return info }
+    }
+    info.name = name
+    info.host = host
+    info.port = port
+    info.fingerprint = fp
+    info.source = "udp-broadcast"
+    info.lastSeenMs = nowMs
+    info.valid = true
+    return info
+}
+
+## Builds a LAN discovery query packet (`UPQ1|<nonce>`).
+## @param nonce Random hex nonce.
+## @returns Encoded LAN discovery query string.
+func udpBuildLanQuery(nonce: str) -> str {
+    return "UPQ1|" + nonce
+}
+
+## Checks whether `packet` is a valid LAN discovery query and returns its nonce, or `""` otherwise.
+## @param packet Raw UDP packet string.
+## @returns Query nonce or empty string.
+func udpParseLanQuery(packet: str) -> str {
+    t = packet.trim()
+    if !t.startsWith("UPQ1|") { return "" }
+    nonce = t.slice(5, len(t)).trim()
+    if len(nonce) < 4 || len(nonce) > 64 { return "" }
+    return nonce
+}
+
+## Sends a UDP broadcast announcement packet (`SO_BROADCAST`) to `targetHost:targetPort`.
+## @param targetHost Broadcast or unicast destination IPv4 (e.g. `"255.255.255.255"` or `"127.0.0.1"`).
+## @param targetPort Destination UDP port.
+## @param payload Discovery packet payload.
+## @returns True if datagram was transmitted.
+func udpBroadcastAnnounce(targetHost: str, targetPort: int, payload: str) -> bool {
+    ufd = net.udpNew()
+    if ufd < 0 { return false }
+    _ = net.udpSetBroadcast(ufd, true)
+    sent = net.udpSendTo(ufd, targetHost, targetPort, payload)
+    net.closeFd(ufd)
+    return sent > 0
+}
+
+## Discovers LAN peers by sending a discovery query to `queryHost:queryPort` and collecting replies for up to `timeoutMs`.
+## @param queryHost Target broadcast/unicast IPv4 address (`"255.255.255.255"` for LAN, `"127.0.0.1"` for local tests).
+## @param queryPort Target UDP discovery port.
+## @param roomKey Optional room key filter (empty accepts open beacons).
+## @param timeoutMs Discovery listen window in milliseconds.
+## @returns List of unique discovered LanPeerInfo records.
+func udpDiscoverLanPeers(queryHost: str, queryPort: int, roomKey: str, timeoutMs: int) -> List<LanPeerInfo> {
+    reg = LanPeerRegistry(30000)
+    ufd = net.udpNew()
+    if ufd < 0 { return reg.list() }
+    _ = net.udpSetBroadcast(ufd, true)
+    toMs = timeoutMs
+    if toMs <= 0 { toMs = 250 }
+    net.setTimeout(ufd, toMs, toMs)
+    nonce = crypto.randomHex(8)
+    _ = net.udpSendTo(ufd, queryHost, queryPort, udpBuildLanQuery(nonce))
+
+    deadline = time.nowMs() + toMs
+    while time.nowMs() < deadline {
+        pkt = rawUdpRecvFrom(ufd, 1024)
+        if pkt.data == "" { break }
+        info = udpParseLanAnnounce(roomKey, pkt.data, pkt.peerHost, time.nowMs())
+        if info.valid {
+            reg.upsert(info)
+        }
+    }
+    net.closeFd(ufd)
+    return reg.list()
+}
+
+## Encodes a DNS QNAME wire sequence (e.g. `"_upcom._tcp.local"`) into `buf` at `off`, returning the new offset.
+## @param name Dotted DNS name.
+## @param dst Destination raw pointer.
+## @param off Starting byte offset.
+## @returns Byte offset immediately after the trailing zero-length label.
+func mdnsWriteQname(name: str, dst: Ptr, off: int) -> int {
+    pos = off
+    labels = name.split(".")
+    for i in range(len(labels)) {
+        lbl = labels[i]
+        ln = len(lbl)
+        if ln <= 0 || ln > 63 { continue }
+        dst.writeU8(pos, ln); pos += 1
+        _ = dst.writeStr(pos, lbl); pos += ln
+    }
+    dst.writeU8(pos, 0)
+    return pos + 1
+}
+
+## Builds an RFC 6762 mDNS PTR query packet for `_upcom._tcp.local` (QTYPE=12, QCLASS=1).
+## @param serviceName Service type (defaults to `"_upcom._tcp.local"` if empty).
+## @returns Encoded mDNS query packet bytes.
+func mdnsBuildQuery(serviceName: str) -> Bytes {
+    svc = serviceName.trim()
+    if svc == "" { svc = "_upcom._tcp.local" }
+    buf = bytes.alloc(12 + len(svc) + 8)
+    bp = buf.ptr()
+    bp.writeU8(4, 0)
+    bp.writeU8(5, 1)
+    pos = mdnsWriteQname(svc, bp, 12)
+    bp.writeU8(pos, 0); bp.writeU8(pos + 1, 12)
+    bp.writeU8(pos + 2, 0); bp.writeU8(pos + 3, 1)
+    out = bytes.alloc(pos + 4)
+    out.ptr().copyFrom(bp, pos + 4)
+    return out
+}
+
+## Builds an RFC 6762 mDNS response packet carrying a TXT record for `_upcom._tcp.local` (`peer=...;host=...;port=...;fp=...`).
+## @param peerName Advertised peer handle.
+## @param host Advertised IP address.
+## @param port Advertised TCP port.
+## @param fingerprint Short SAS/key fingerprint.
+## @returns Encoded mDNS response packet bytes.
+func mdnsBuildAnnounce(peerName: str, host: str, port: int, fingerprint: str) -> Bytes {
+    svc = "_upcom._tcp.local"
+    txt = "peer=" + peerName + ";host=" + host + ";port=" + str(port) + ";fp=" + fingerprint
+    txtLen = len(txt)
+    if txtLen > 250 { txt = txt.readN(0, 250).toStr(); txtLen = 250 }
+    buf = bytes.alloc(64 + len(svc) + txtLen)
+    bp = buf.ptr()
+    bp.writeU8(2, 132)
+    bp.writeU8(7, 1)
+    pos = mdnsWriteQname(svc, bp, 12)
+    # TYPE TXT (16), CLASS IN + cache-flush (0x8001), TTL 120s
+    bp.writeU8(pos, 0); bp.writeU8(pos + 1, 16); pos += 2
+    bp.writeU8(pos, 128); bp.writeU8(pos + 1, 1); pos += 2
+    bp.writeU8(pos, 0); bp.writeU8(pos + 1, 0); bp.writeU8(pos + 2, 0); bp.writeU8(pos + 3, 120); pos += 4
+    rdLen = txtLen + 1
+    bp.writeU8(pos, (rdLen >> 8) & 255); bp.writeU8(pos + 1, rdLen & 255); pos += 2
+    bp.writeU8(pos, txtLen & 255); pos += 1
+    _ = bp.writeStr(pos, txt); pos += txtLen
+    out = bytes.alloc(pos)
+    out.ptr().copyFrom(bp, pos)
+    return out
+}
+
+## Parses an RFC 6762 mDNS `_upcom._tcp.local` TXT announcement packet into a `LanPeerInfo`.
+## @param pkt Raw mDNS UDP packet bytes.
+## @param fallbackHost Source IP fallback if host attribute is omitted.
+## @param nowMs Receive timestamp in milliseconds.
+## @returns Parsed LanPeerInfo (`valid = true` on valid `_upcom._tcp.local` announcement).
+func mdnsParseAnnounce(pkt: Bytes, fallbackHost: str, nowMs: int) -> LanPeerInfo {
+    info = LanPeerInfo()
+    n = pkt.len()
+    if n < 24 { return info }
+    bp = pkt.ptr()
+    flagsHi = int(bp.readU8(2)) & 255
+    ancount = ((int(bp.readU8(6)) & 255) << 8) | (int(bp.readU8(7)) & 255)
+    if (flagsHi & 128) == 0 || ancount < 1 { return info }
+    # Decode QNAME labels
+    pos = 12
+    sb = StrBuf()
+    while pos < n {
+        lblLen = int(bp.readU8(pos)) & 255
+        pos += 1
+        if lblLen == 0 { break }
+        if lblLen > 63 || pos + lblLen > n { return info }
+        if len(sb.str()) > 0 { sb.append(".") }
+        sb.append(bp.offset(pos).readStrN(lblLen))
+        pos += lblLen
+    }
+    if sb.str() != "_upcom._tcp.local" { return info }
+    if pos + 10 > n { return info }
+    rType = ((int(bp.readU8(pos)) & 255) << 8) | (int(bp.readU8(pos + 1)) & 255)
+    rdLen = ((int(bp.readU8(pos + 8)) & 255) << 8) | (int(bp.readU8(pos + 9)) & 255)
+    pos += 10
+    if rType != 16 || rdLen < 2 || pos + rdLen > n { return info }
+    txtLen = int(bp.readU8(pos)) & 255
+    pos += 1
+    if txtLen <= 0 || pos + txtLen > n { return info }
+    txt = bp.offset(pos).readStrN(txtLen)
+    kvs = txt.split(";")
+    for i in range(len(kvs)) {
+        kv = kvs[i]
+        eq = kv.indexOf("=")
+        if eq <= 0 { continue }
+        k = kv.readN(0, eq).toStr().trim()
+        v = kv.readN(eq + 1, len(kv) - eq - 1).toStr().trim()
+        if k == "peer" { info.name = v }
+        else if k == "host" { info.host = v }
+        else if k == "port" { info.port = v.toInt() }
+        else if k == "fp" { info.fingerprint = v }
+    }
+    if info.host == "" { info.host = fallbackHost }
+    if info.name != "" && info.host != "" && info.port > 0 && info.port <= 65535 {
+        info.source = "mdns"
+        info.lastSeenMs = nowMs
+        info.valid = true
+    }
+    return info
 }

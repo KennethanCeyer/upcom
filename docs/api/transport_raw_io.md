@@ -469,6 +469,20 @@ Waits reactively until socket `fd` becomes writable (`POLLOUT`) using POSIX `pol
 
 **Returns:** True if writable or retryable, false on fatal poll error.
 
+### `rawFdReadableNow`
+
+```up
+func rawFdReadableNow(fd: int) -> bool
+```
+
+Performs a bounded `poll(2)` check (`POLLIN`, up to 25ms) to determine whether `fd` has readable piped data ready without blocking indefinitely.
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | File or pipe descriptor (e.g. `0` for stdin). |
+
+**Returns:** True if `POLLIN` is ready within 25ms.
+
 ### `rawWriteAllFast`
 
 ```up

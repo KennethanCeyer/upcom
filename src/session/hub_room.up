@@ -1,0 +1,279 @@
+##! GroupHub peer slot model, multi-recipient room access control (open/allowlist, max-peers, pause, kick, ban/unban), and peer roster lifecycle helpers.
+
+import net
+import json
+import asyncio
+import E2eeSession from core.crypto_e2ee
+import protoSanitizePeerName from core.protocol
+import RawByteBuf from transport.raw_io
+import PeerChannel from transport.tcp_peer
+
+## Active authenticated peer slot tracked by the GroupHub event loop (E2EE TCP v2/v1 or local Unix IPC).
+class HubPeer {
+    fd: int
+    name: str
+    cleanName: str
+    remoteHost: str
+    remotePort: int
+    transport: str
+    protocolVersion: str
+    fastPlain: bool
+    useBinV2: bool
+    sess: E2eeSession
+    rxBuf: str
+    rxRaw: RawByteBuf
+
+    ## Initializes a HubPeer from an authenticated PeerChannel, preserving any coalesced handshake bytes.
+    ## @param ch Authenticated server-side PeerChannel.
+    func init(ch: PeerChannel) {
+        this.fd = ch.fd
+        this.name = ch.remotePeer
+        this.cleanName = protoSanitizePeerName(ch.remotePeer)
+        this.remoteHost = ch.remoteHost
+        this.remotePort = ch.remotePort
+        this.transport = ch.transport
+        this.protocolVersion = ch.protocolVersion
+        this.fastPlain = ch.fastPlain
+        this.useBinV2 = ch.useBinV2 && !ch.fastPlain
+        this.sess = ch.sess
+        this.rxBuf = ch.rxBuf
+        this.rxRaw = ch.rxRaw
+        if len(ch.rxBuf) > 0 {
+            this.rxRaw.appendStr(ch.rxBuf)
+            this.rxBuf = ""
+        }
+    }
+}
+
+## Multi-recipient room access control policy managing pause state, allowlists, deny lists, and max-peer capacity.
+class HubRoomPolicy {
+    paused: bool
+    accessMode: str
+    maxPeers: int
+    allowedPeers: Map<str, int>
+    bannedPeers: Map<str, int>
+    bannedIps: Map<str, int>
+
+    ## Constructs an open room access policy with no peer cap (`maxPeers = 0` means unlimited).
+    func init() {
+        this.paused = false
+        this.accessMode = "open"
+        this.maxPeers = 0
+        this.allowedPeers = Map<str, int>()
+        this.bannedPeers = Map<str, int>()
+        this.bannedIps = Map<str, int>()
+    }
+
+    ## Sets the room access control mode (`"open"` or `"allowlist"`).
+    ## @param mode Target room access mode.
+    func setAccessMode(mode: str) -> nil {
+        m = mode.trim().toLower()
+        if m == "allowlist" || m == "private" {
+            this.accessMode = "allowlist"
+        } else {
+            this.accessMode = "open"
+        }
+    }
+
+    ## Adds a peer handle to the room allowlist (used when `accessMode == "allowlist"`).
+    ## @param peerName Peer handle to allow.
+    func allowPeer(peerName: str) -> nil {
+        clean = protoSanitizePeerName(peerName.trim().stripPrefix("@"))
+        if clean != "" {
+            this.allowedPeers[clean] = 1
+        }
+    }
+
+    ## Removes a peer handle from the room allowlist.
+    ## @param peerName Peer handle to revoke.
+    ## @returns True if the handle was present and removed.
+    func disallowPeer(peerName: str) -> bool {
+        clean = protoSanitizePeerName(peerName.trim().stripPrefix("@"))
+        if this.allowedPeers.has(clean) {
+            this.allowedPeers.delete(clean)
+            return true
+        }
+        return false
+    }
+
+    ## Checks whether `peerName` or `remoteIp` is denied by ban list or missing from an active allowlist.
+    ## @param peerName Candidate peer handle.
+    ## @param remoteIp Candidate peer remote IP address.
+    ## @returns True if the peer must be denied.
+    func isDenied(peerName: str, remoteIp: str) -> bool {
+        clean = protoSanitizePeerName(peerName)
+        if this.bannedPeers.has(clean) { return true }
+        if remoteIp != "" && this.bannedIps.has(remoteIp) { return true }
+        if this.accessMode == "allowlist" && !this.allowedPeers.has(clean) { return true }
+        return false
+    }
+
+    ## Checks whether a new peer can join given current room pause state, capacity limit, and ACL.
+    ## @param peerName Candidate peer handle.
+    ## @param remoteIp Candidate peer remote IP.
+    ## @param activeCount Current number of connected peers.
+    ## @returns True if admission is permitted.
+    func canAdmit(peerName: str, remoteIp: str, activeCount: int) -> bool {
+        if this.paused { return false }
+        if this.maxPeers > 0 && activeCount >= this.maxPeers { return false }
+        return !this.isDenied(peerName, remoteIp)
+    }
+
+    ## Returns the combined list of denied peer handles and IP addresses.
+    ## @returns List of denied targets.
+    func deniedList() -> List<str> {
+        out = List<str>()
+        ks = this.bannedPeers.keys()
+        for i in range(len(ks)) { out.push(ks[i]) }
+        iks = this.bannedIps.keys()
+        for i in range(len(iks)) { out.push(iks[i]) }
+        return out
+    }
+
+    ## Serializes the current room access control policy as compact JSON.
+    ## @param activePeers Current connected peer count.
+    ## @returns JSON policy summary string.
+    func toJson(activePeers: int) -> str {
+        o = json.object()
+        o.setBool("paused", this.paused)
+        o.setStr("accessMode", this.accessMode)
+        o.setInt("maxPeers", this.maxPeers)
+        o.setInt("activePeers", activePeers)
+        allowArr = json.array()
+        aks = this.allowedPeers.keys()
+        for i in range(len(aks)) { allowArr.pushStr(aks[i]) }
+        o.set("allowed", allowArr)
+        denyArr = json.array()
+        dl = this.deniedList()
+        for i in range(len(dl)) { denyArr.pushStr(dl[i]) }
+        o.set("denied", denyArr)
+        return o.stringify()
+    }
+}
+
+## Finds the index of the `HubPeer` matching `fd` inside `peers`, or `-1` if absent.
+## @param peers Active peer list.
+## @param fd Target socket descriptor.
+## @returns Index in `peers`, or `-1`.
+func hubFindPeerIdx(peers: List<HubPeer>, fd: int) -> int {
+    for i in range(len(peers)) {
+        if peers[i].fd == fd { return i }
+    }
+    return -1
+}
+
+## Collects the ordered list of active peer handles (host + TCP/IPC peers + unique web peers).
+## @param hostName Host peer handle.
+## @param peers Connected TCP/IPC peers.
+## @param webPeers Connected web bridge peer handles.
+## @returns Ordered list of active peer handles.
+func hubCollectPeerNames(hostName: str, peers: List<HubPeer>, webPeers: List<str>) -> List<str> {
+    names = List<str>()
+    names.push(hostName)
+    for i in range(len(peers)) {
+        names.push(peers[i].name)
+    }
+    for i in range(len(webPeers)) {
+        wp = webPeers[i]
+        found = false
+        for j in range(len(names)) {
+            if names[j] == wp { found = true }
+        }
+        if !found { names.push(wp) }
+    }
+    return names
+}
+
+## Closes and removes every descriptor listed in `deadFds` from `loopId`, `peers`, and `peerStatus`.
+## @param loopId Active asyncio loop identifier (0 if inactive).
+## @param peers Active peer list mutated in place.
+## @param peerStatus Peer presence map mutated in place.
+## @param deadFds Socket descriptors to close and evict.
+## @returns True if at least one peer was removed.
+func hubRemoveDeadFds(loopId: int, peers: List<HubPeer>, peerStatus: Map<str, str>, deadFds: List<int>) -> bool {
+    removed = false
+    for di in range(len(deadFds)) {
+        fd = deadFds[di]
+        if fd >= 0 {
+            if loopId != 0 { asyncio.loopDel(loopId, fd) }
+            net.closeFd(fd)
+        }
+        for i in range(len(peers)) {
+            if peers[i].fd == fd {
+                gone = peers[i].name
+                peers.remove(i)
+                if peerStatus.has(gone) { peerStatus.delete(gone) }
+                removed = true
+                break
+            }
+        }
+    }
+    return removed
+}
+
+## Probes every connected peer socket for EOF/closed state and returns the list of closed descriptors.
+## @param peers Active peer list.
+## @returns List of closed peer descriptors.
+func hubFindClosedFds(peers: List<HubPeer>) -> List<int> {
+    dead = List<int>()
+    for i in range(len(peers)) {
+        if net.peerClosed(peers[i].fd) {
+            dead.push(peers[i].fd)
+        }
+    }
+    return dead
+}
+
+## Disconnects every peer in `peers` matching handle `clean` and closes its descriptor.
+## @param loopId Active asyncio loop identifier.
+## @param peers Active peer list mutated in place.
+## @param clean Sanitized target peer handle.
+## @returns True if at least one peer was kicked.
+func hubKickPeerInList(loopId: int, peers: List<HubPeer>, clean: str) -> bool {
+    kicked = false
+    i = 0
+    while i < len(peers) {
+        p = peers[i]
+        if p.name == clean || protoSanitizePeerName(p.name) == clean {
+            if loopId != 0 { asyncio.loopDel(loopId, p.fd) }
+            net.closeFd(p.fd)
+            peers.remove(i)
+            kicked = true
+        } else {
+            i += 1
+        }
+    }
+    return kicked
+}
+
+## Disconnects and records ban rules (handle or IPv4) against `policy` and active `peers`.
+## @param loopId Active asyncio loop identifier.
+## @param policy Room access control policy mutated in place.
+## @param peers Active peer list mutated in place.
+## @param raw Raw handle or IPv4 address (trimmed, without `@`).
+## @param clean Sanitized handle form of `raw`.
+## @returns True if any active peer socket was dropped.
+func hubBanTargetInList(loopId: int, policy: HubRoomPolicy, peers: List<HubPeer>, raw: str, clean: str) -> bool {
+    if raw.contains(".") && len(raw.split(".")) == 4 {
+        policy.bannedIps[raw] = 1
+    } else {
+        policy.bannedPeers[clean] = 1
+    }
+    dropped = false
+    i = 0
+    while i < len(peers) {
+        p = peers[i]
+        if p.name == clean || p.remoteHost == raw {
+            if p.remoteHost != "" && p.remoteHost != "127.0.0.1" && p.remoteHost != "::1" {
+                policy.bannedIps[p.remoteHost] = 1
+            }
+            if loopId != 0 { asyncio.loopDel(loopId, p.fd) }
+            net.closeFd(p.fd)
+            peers.remove(i)
+            dropped = true
+        } else {
+            i += 1
+        }
+    }
+    return dropped
+}

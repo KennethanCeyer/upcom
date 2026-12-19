@@ -1,0 +1,407 @@
+##! Safe directory streaming archive (`UPDR` v1) with path traversal and symlink-escape blocking, permission/timestamp preservation, adaptive Deflate/Zstd compression, and per-file SHA-256 verification.
+
+import c
+import os
+import file
+import path
+import bytes
+import crypto
+import compress
+import sha256RawHex from core.sha256_raw
+
+## POSIX `readlink(2)` binding for portable symlink detection on Linux and macOS.
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "readlink")
+func dirPosixReadlink(filePath: str, buf: Ptr, bufsiz: int64) -> int64
+
+## POSIX `stat(2)` binding for reading permission bits and modification time.
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "stat")
+func dirPosixStat(filePath: str, buf: Ptr) -> int32
+
+## POSIX `chmod(2)` binding for restoring safe file permission bits (`& 0o777`).
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "chmod")
+func dirPosixChmod(filePath: str, mode: int32) -> int32
+
+## POSIX `utimes(2)` binding for restoring file modification timestamps.
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "utimes")
+func dirPosixUtimes(filePath: str, times: Ptr) -> int32
+
+## Windows `GetFileAttributesA` binding for symlink / reparse point detection.
+@c.extern(lib = "kernel32.dll", sym = "GetFileAttributesA")
+func dirWinGetFileAttributes(filePath: str) -> int32
+
+## Result of adaptive on-the-fly compression for one file entry.
+class DirCompResult {
+    codecId: int
+    data: Bytes
+    skipped: bool
+
+    ## Constructs a compression result (`codecId`: `0`=raw, `1`=deflate, `2`=zstd).
+    ## @param codecId Selected codec identifier.
+    ## @param data Output byte buffer.
+    ## @param skipped True when compression was bypassed (pre-compressed extension or incompressible payload).
+    func init(codecId: int, data: Bytes, skipped: bool) {
+        this.codecId = codecId
+        this.data = data
+        this.skipped = skipped
+    }
+}
+
+## Summary statistics returned after packing or safely unpacking a directory stream.
+class DirStreamResult {
+    ok: bool
+    filesCount: int
+    rawBytes: int
+    wireBytes: int
+    skippedCompressCount: int
+    blockedPaths: int
+    err: str
+    bundle: Bytes
+
+    ## Constructs an empty DirStreamResult.
+    func init() {
+        this.ok = false
+        this.filesCount = 0
+        this.rawBytes = 0
+        this.wireBytes = 0
+        this.skippedCompressCount = 0
+        this.blockedPaths = 0
+        this.err = ""
+        this.bundle = bytes.alloc(0)
+    }
+}
+
+## Validates that `relPath` is a strictly contained, portable relative path with zero traversal (`..`), absolute roots, drive prefixes, or control characters.
+## @param relPath Candidate relative path inside a directory bundle.
+## @returns True if and only if `relPath` is safe to extract under a target root directory.
+func dirValidateRelPath(relPath: str) -> bool {
+    if relPath == "" || len(relPath) > 1024 { return false }
+    if relPath.startsWith("/") || relPath.startsWith("\\") { return false }
+    if len(relPath) >= 2 && relPath.byteAt(1) == 58 { return false }
+    for i in range(len(relPath)) {
+        b = relPath.byteAt(i) & 255
+        if b == 0 || b < 32 || b == 92 { return false }
+    }
+    segs = relPath.split("/")
+    for i in range(len(segs)) {
+        seg = segs[i]
+        if seg == "" || seg == "." || seg == ".." { return false }
+        if seg.contains(":") { return false }
+    }
+    return true
+}
+
+## Checks whether `fullPath` is a symbolic link or Windows reparse point using `readlink(2)` / `GetFileAttributesA`.
+## @param fullPath Local filesystem path to inspect.
+## @returns True if `fullPath` is a symlink/junction.
+func dirIsSymlink(fullPath: str) -> bool {
+    if fullPath == "" { return false }
+    plat = os.platform().toLower()
+    if plat == "windows" || plat == "win32" {
+        attrs = int(dirWinGetFileAttributes(fullPath))
+        if attrs < 0 || attrs == 4294967295 { return false }
+        return (attrs & 1024) != 0
+    }
+    buf = c.alloc(16)
+    rc = int(dirPosixReadlink(fullPath, buf.ptr(), 15))
+    return rc >= 0
+}
+
+## Checks whether any path prefix from `rootDir` down through `relPath` is a symbolic link that could escape `rootDir`.
+## @param rootDir Trusted extraction root directory.
+## @param relPath Validated relative path (`a/b/c.txt`).
+## @returns True if any component under `rootDir` is a symlink.
+func dirHasSymlinkComponent(rootDir: str, relPath: str) -> bool {
+    if dirIsSymlink(rootDir) { return true }
+    segs = relPath.split("/")
+    cur = rootDir
+    for i in range(len(segs)) {
+        cur = path.join(cur, segs[i])
+        if dirIsSymlink(cur) { return true }
+    }
+    return false
+}
+
+## Reads safe POSIX permission mode (`0..0o777`) and modification time (Unix seconds) for `fullPath`.
+## @param fullPath Local file path.
+## @returns Two-element list `[mode, mtime]` (defaults to `[420, 0]` on unsupported platforms).
+func dirReadMeta(fullPath: str) -> List<int> {
+    out = [420, 0]
+    plat = os.platform().toLower()
+    if plat == "windows" || plat == "win32" { return out }
+    stBuf = c.alloc(256)
+    rc = int(dirPosixStat(fullPath, stBuf.ptr()))
+    if rc != 0 { return out }
+    sp = stBuf.ptr()
+    if plat == "darwin" || plat == "macos" {
+        out[0] = (int(sp.readU16(4)) & 511)
+        out[1] = int(sp.readI64(48))
+    } else {
+        out[0] = (int(sp.readU32(24)) & 511)
+        out[1] = int(sp.readI64(88))
+    }
+    if out[0] == 0 { out[0] = 420 }
+    return out
+}
+
+## Applies safe permission bits (stripping setuid/setgid/sticky via `& 0o777`) and mtime to `fullPath` on POSIX systems.
+## @param fullPath Extracted local file path.
+## @param mode Permission bits (`0..511`).
+## @param mtime Unix modification timestamp in seconds (ignored if `<= 0`).
+func dirApplyMeta(fullPath: str, mode: int, mtime: int) -> nil {
+    plat = os.platform().toLower()
+    if plat == "windows" || plat == "win32" { return }
+    safeMode = mode & 511
+    if safeMode > 0 {
+        _ = dirPosixChmod(fullPath, safeMode)
+    }
+    if mtime > 0 {
+        tv = c.alloc(32)
+        tp = tv.ptr()
+        tp.writeI64(0, mtime)
+        tp.writeI64(8, 0)
+        tp.writeI64(16, mtime)
+        tp.writeI64(24, 0)
+        _ = dirPosixUtimes(fullPath, tp)
+    }
+}
+
+## Returns true when `fileName` has an already-compressed extension (`.zip`, `.jpg`, `.mp4`, `.zst`, etc.) that should bypass compression.
+## @param fileName File basename or relative path.
+## @returns True if compression should be skipped automatically.
+func dirShouldSkipCompress(fileName: str) -> bool {
+    low = fileName.trim().toLower()
+    skipExts = [
+        ".zip", ".gz", ".tgz", ".bz2", ".xz", ".zst", ".7z", ".rar", ".br", ".lz4",
+        ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".heic",
+        ".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v",
+        ".mp3", ".aac", ".ogg", ".opus", ".flac", ".m4a",
+        ".pdf", ".woff", ".woff2", ".jar", ".whl", ".apk", ".dmg"
+    ]
+    for i in range(len(skipExts)) {
+        if low.endsWith(skipExts[i]) { return true }
+    }
+    return false
+}
+
+## Adaptively compresses `raw` using `"deflate"`, `"zstd"`, or `"none"`, automatically skipping pre-compressed extensions or incompressible inputs.
+## @param fileName File name used for extension detection.
+## @param raw Raw file payload bytes.
+## @param codec Preferred codec (`"deflate"`, `"zstd"`, `"auto"`, or `"none"`).
+## @returns DirCompResult containing chosen codec and output bytes.
+func dirCompressAdaptive(fileName: str, raw: Bytes, codec: str) -> DirCompResult {
+    cName = codec.trim().toLower()
+    if cName == "none" || cName == "raw" || raw.len() < 64 || dirShouldSkipCompress(fileName) {
+        return DirCompResult(0, raw, true)
+    }
+    cid = 1
+    comp = bytes.alloc(0)
+    if cName == "zstd" {
+        cid = 2
+        comp = compress.zstdCompress(raw, 3)
+    } else {
+        cid = 1
+        comp = compress.deflate(raw, 6)
+    }
+    if comp.len() <= 0 || comp.len() * 100 >= raw.len() * 95 {
+        return DirCompResult(0, raw, true)
+    }
+    return DirCompResult(cid, comp, false)
+}
+
+## Decompresses an adaptive directory entry payload according to its stored `codecId` (`0`=raw, `1`=deflate, `2`=zstd).
+## @param codecId Stored codec identifier.
+## @param payload Stored payload bytes.
+## @returns Decompressed raw bytes (empty on unknown codec).
+func dirDecompressAdaptive(codecId: int, payload: Bytes) -> Bytes {
+    if codecId == 0 { return payload }
+    if codecId == 1 { return compress.inflate(payload) }
+    if codecId == 2 { return compress.zstdDecompress(payload) }
+    return bytes.alloc(0)
+}
+
+## Recursively collects safe regular file relative paths inside `rootDir`, skipping symlinks and invalid names.
+## @param rootDir Base directory path.
+## @param relPrefix Current relative subdirectory prefix (`""` at root).
+## @param outPaths Output list populated with validated relative paths.
+## @param blockedRef Single-element counter list `[blockedCount]` incremented when symlinks/unsafe entries are skipped.
+func dirCollectFiles(rootDir: str, relPrefix: str, outPaths: List<str>, blockedRef: List<int>) -> nil {
+    curDir = rootDir
+    if relPrefix != "" { curDir = path.join(rootDir, relPrefix) }
+    entries = file.listDir(curDir)
+    for i in range(len(entries)) {
+        name = entries[i]
+        if name == "" || name == "." || name == ".." { continue }
+        rel = name
+        if relPrefix != "" { rel = relPrefix + "/" + name }
+        full = path.join(rootDir, rel)
+        if dirIsSymlink(full) || !dirValidateRelPath(rel) {
+            blockedRef[0] = blockedRef[0] + 1
+            continue
+        }
+        if file.isDir(full) {
+            dirCollectFiles(rootDir, rel, outPaths, blockedRef)
+        } else {
+            outPaths.push(rel)
+        }
+    }
+}
+
+## Packs a local directory tree into a self-verifying `UPDR` v1 binary stream bundle with adaptive compression, safe permissions/timestamps, and per-file SHA-256.
+## @param rootDir Local directory to pack.
+## @param codec Preferred compression codec (`"auto"`, `"deflate"`, `"zstd"`, `"none"`).
+## @returns DirStreamResult with `ok = true` and `bundle` populated on success.
+func dirPackBundle(rootDir: str, codec: str) -> DirStreamResult {
+    res = DirStreamResult()
+    if !file.exists(rootDir) || !file.isDir(rootDir) || dirIsSymlink(rootDir) {
+        res.err = "source directory missing or is a symlink"
+        return res
+    }
+    relPaths = List<str>()
+    blockedRef = [0]
+    dirCollectFiles(rootDir, "", relPaths, blockedRef)
+    res.blockedPaths = blockedRef[0]
+
+    # Measure total bundle size and retain prepared entries
+    entryModes = List<int>()
+    entryMtimes = List<int>()
+    entryCodecs = List<int>()
+    entryRawSizes = List<int>()
+    entryShas = List<str>()
+    entryPayloads = List<Bytes>()
+    totalBytes = 8
+
+    for i in range(len(relPaths)) {
+        rel = relPaths[i]
+        full = path.join(rootDir, rel)
+        meta = dirReadMeta(full)
+        raw = file.readBytes(full)
+        sha = sha256RawHex(raw.ptr(), raw.len())
+        cr = dirCompressAdaptive(rel, raw, codec)
+        if cr.skipped { res.skippedCompressCount += 1 }
+        res.rawBytes += raw.len()
+        entryModes.push(meta[0])
+        entryMtimes.push(meta[1])
+        entryCodecs.push(cr.codecId)
+        entryRawSizes.push(raw.len())
+        entryShas.push(sha)
+        entryPayloads.push(cr.data)
+        totalBytes += 2 + len(rel) + 4 + 8 + 1 + 8 + 8 + 64 + cr.data.len()
+    }
+
+    out = bytes.alloc(totalBytes)
+    op = out.ptr()
+    op.writeU8(0, 85)
+    op.writeU8(1, 80)
+    op.writeU8(2, 68)
+    op.writeU8(3, 82)
+    op.writeU32(4, len(relPaths) & 4294967295)
+    off = 8
+
+    for i in range(len(relPaths)) {
+        rel = relPaths[i]
+        pl = entryPayloads[i]
+        op.writeU16(off, len(rel) & 65535); off += 2
+        _ = op.writeStr(off, rel); off += len(rel)
+        op.writeU32(off, entryModes[i] & 511); off += 4
+        op.writeI64(off, entryMtimes[i]); off += 8
+        op.writeU8(off, entryCodecs[i] & 255); off += 1
+        op.writeI64(off, entryRawSizes[i]); off += 8
+        op.writeI64(off, pl.len()); off += 8
+        _ = op.writeStr(off, entryShas[i]); off += 64
+        if pl.len() > 0 {
+            op.offset(off).copyFrom(pl.ptr(), pl.len())
+            off += pl.len()
+        }
+    }
+
+    res.ok = true
+    res.filesCount = len(relPaths)
+    res.wireBytes = totalBytes
+    res.bundle = out
+    return res
+}
+
+## Safely unpacks an `UPDR` v1 binary stream bundle into `destDir`, blocking all path traversal (`../`), absolute paths, symlink escapes, and SHA-256 mismatches.
+## @param bundle Raw `UPDR` v1 binary stream bytes.
+## @param destDir Target extraction directory.
+## @returns DirStreamResult with `ok = true` on clean extraction, or `err` describing the blocked violation.
+func dirUnpackBundleSafe(bundle: Bytes, destDir: str) -> DirStreamResult {
+    res = DirStreamResult()
+    n = bundle.len()
+    if n < 8 {
+        res.err = "truncated directory bundle"
+        return res
+    }
+    bp = bundle.ptr()
+    if bp.readU8(0) != 85 || bp.readU8(1) != 80 || bp.readU8(2) != 68 || bp.readU8(3) != 82 {
+        res.err = "invalid directory bundle magic"
+        return res
+    }
+    count = int(bp.readU32(4)) & 4294967295
+    if dirIsSymlink(destDir) {
+        res.blockedPaths += 1
+        res.err = "destination root is a symlink"
+        return res
+    }
+    file.mkdirAll(destDir)
+
+    off = 8
+    for i in range(count) {
+        if off + 2 > n { res.err = "corrupt entry path length"; return res }
+        pLen = int(bp.readU16(off)) & 65535; off += 2
+        if pLen <= 0 || off + pLen + 93 > n { res.err = "corrupt entry header"; return res }
+        rel = bp.offset(off).readStrN(pLen); off += pLen
+        mode = int(bp.readU32(off)) & 511; off += 4
+        mtime = int(bp.readI64(off)); off += 8
+        codecId = int(bp.readU8(off)) & 255; off += 1
+        rawSize = int(bp.readI64(off)); off += 8
+        wireSize = int(bp.readI64(off)); off += 8
+        expSha = bp.offset(off).readStrN(64); off += 64
+        if rawSize < 0 || wireSize < 0 || off + wireSize > n {
+            res.err = "corrupt entry payload bounds"
+            return res
+        }
+        if !dirValidateRelPath(rel) || dirHasSymlinkComponent(destDir, rel) {
+            res.blockedPaths += 1
+            res.err = "blocked unsafe or symlink path: " + rel
+            return res
+        }
+        wireBytes = bytes.alloc(wireSize)
+        if wireSize > 0 {
+            wireBytes.ptr().copyFrom(bp.offset(off), wireSize)
+        }
+        off += wireSize
+
+        rawOut = dirDecompressAdaptive(codecId, wireBytes)
+        if rawOut.len() != rawSize {
+            res.err = "decompressed size mismatch for: " + rel
+            return res
+        }
+        actSha = sha256RawHex(rawOut.ptr(), rawOut.len())
+        if !crypto.constEq(actSha, expSha) {
+            res.err = "sha256 mismatch for: " + rel
+            return res
+        }
+
+        outPath = path.join(destDir, rel)
+        parentDir = path.dir(outPath)
+        if parentDir != "" && parentDir != destDir {
+            file.mkdirAll(parentDir)
+        }
+        if dirHasSymlinkComponent(destDir, rel) {
+            res.blockedPaths += 1
+            res.err = "blocked symlink race on: " + rel
+            return res
+        }
+        if file.writeBytes(outPath, rawOut) < 0 {
+            res.err = "failed writing extracted file: " + rel
+            return res
+        }
+        dirApplyMeta(outPath, mode, mtime)
+        res.filesCount += 1
+        res.rawBytes += rawSize
+        res.wireBytes += wireSize
+    }
+    res.ok = true
+    return res
+}

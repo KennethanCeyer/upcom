@@ -1,0 +1,779 @@
+##! Strict fault-injection (40% TCP cut & resume), adversarial directory/symlink security, adaptive compression, room ACL, CLI pipe/JSON, 52MB+ O(1)-RAM streaming, and 10-peer concurrency stress tests.
+
+import c
+import os
+import net
+import file
+import path
+import time
+import json
+import bytes
+import atomic
+import crypto
+import process
+import sha256RawHex from core.sha256_raw
+import rawFileOpenWrite, rawFileWriteAll, rawFileClose, rawUdpRecvFrom from transport.raw_io
+import WireEnvelope, protoMakeMsg from core.protocol
+import FileTransferState, fileBeginReceive, fileSavePartialState, fileLoadPartialState, fileMissingChunks, fileFormatMissingCsv, fileParseMissingCsv from transfer.files
+import merkleLeafHash, merkleCombine, merkleBuildRoot, merkleBuildProof, merkleVerifyProof, merkleFileRoot, TransferWindow, transferParseRateLimit, RateThrottle, TransferTelemetry from transfer.merkle
+import dirValidateRelPath, dirIsSymlink, dirShouldSkipCompress, dirCompressAdaptive, dirDecompressAdaptive, dirPackBundle, dirUnpackBundleSafe, dirReadMeta, dirApplyMeta from transfer.dir_stream
+import GroupHub from session.hub
+import GroupClient from session.client
+import cmdDispatch from cli.commands
+import webIndexHtml from web.ui_html
+
+## Reads current resident set size (`VmRSS`) in KiB from `/proc/self/status` on Linux (`0` on other OSes).
+func readSelfVmRssKb() -> int {
+    raw = file.tryReadAll("/proc/self/status")
+    if raw == "" { return 0 }
+    lines = raw.split("\n")
+    for i in range(len(lines)) {
+        ln = lines[i]
+        if ln.startsWith("VmRSS:") {
+            rest = ln.readN(6, len(ln) - 6).toStr().trim()
+            sp = rest.indexOf(" ")
+            if sp > 0 { return rest.readN(0, sp).toStr().trim().toInt() }
+            return rest.toInt()
+        }
+    }
+    return 0
+}
+
+## Background GroupHub runner for fault-injection, 52MB streaming, and 10-peer stress tests.
+func bgStressHub(stopAtom: int, readyAtom: int, baseDir: str, codeFile: str, maxPeers: int, allowlistMode: bool) -> int {
+    os.setEnv("UPCOM_HOME", baseDir)
+    os.setEnv("UPCOM_DISABLE_IPC", "1")
+    hub = GroupHub("stress-host", "127.0.0.1", "127.0.0.1", 0, "", false, 0)
+    if maxPeers > 0 { hub.setMaxPeers(maxPeers) }
+    if allowlistMode {
+        hub.setAccessMode("allowlist")
+        hub.allowPeer("vip-peer")
+        hub.allowPeer("probe")
+    }
+    if !hub.start() {
+        atomic.store(readyAtom, -1)
+        return 0
+    }
+    file.writeAll(codeFile, hub.joinCode)
+    atomic.store(readyAtom, 1)
+    deadline = time.nowMs() + 15000
+    while atomic.load(stopAtom) == 0 && time.nowMs() < deadline {
+        _ = hub.step(2)
+    }
+    frames = hub.txFrames
+    hub.stop()
+    return frames
+}
+
+## Background 52MB E2EE file receiver for concurrent streaming verification.
+func bgLargeReceiver(doneAtom: int, readyAtom: int, baseDir: str, code: str, outPathFile: str) -> int {
+    os.setEnv("UPCOM_HOME", baseDir)
+    os.setEnv("UPCOM_DISABLE_IPC", "1")
+    rx = GroupClient()
+    rx.receivedDir = path.join(baseDir, "rx_large")
+    file.mkdirAll(rx.receivedDir)
+    if !rx.connect(code, "rx-big", "", 3000) {
+        atomic.store(readyAtom, -1)
+        return 0
+    }
+    atomic.store(readyAtom, 1)
+    deadline = time.nowMs() + 45000
+    while time.nowMs() < deadline {
+        _ = rx.waitReactive(20)
+        for i in range(len(rx.inbox)) {
+            if rx.inbox[i].kind == "file" {
+                file.writeAll(outPathFile, rx.inbox[i].body + "|" + rx.inbox[i].fileSha256 + "|" + str(rx.inbox[i].fileSize))
+                rx.disconnect()
+                atomic.store(doneAtom, 1)
+                return rx.inbox[i].fileSize
+            }
+        }
+        rx.inbox.clear()
+    }
+    rx.disconnect()
+    atomic.store(doneAtom, -1)
+    return 0
+}
+
+## Background sender sending one message or file after a brief delay so `upcom recv` receives it cleanly.
+func bgDelayedSender(baseDir: str, code: str, mode: str, payloadOrPath: str) -> int {
+    os.setEnv("UPCOM_HOME", baseDir)
+    os.setEnv("UPCOM_DISABLE_IPC", "1")
+    time.sleepMs(80)
+    if mode == "msg" {
+        return cmdDispatch(["send", "all", payloadOrPath, "--code", code, "--name", "vip-peer", "--channel", "ops"])
+    }
+    if mode == "dir" {
+        return cmdDispatch(["file", "all", payloadOrPath, "--code", code, "--name", "vip-peer", "--compress", "deflate"])
+    }
+    return cmdDispatch(["file", "all", payloadOrPath, "--code", code, "--name", "vip-peer", "--limit-rate", "20M"])
+}
+
+## Background open-LAN UDP responder for `upcom discover` human & JSON CLI verification.
+func bgCliDiscoverResponder(stopAtom: int, readyAtom: int, portFile: str) -> int {
+    ufd = net.udpBind("127.0.0.1", 0)
+    if ufd < 0 { atomic.store(readyAtom, -1); return 0 }
+    net.setTimeout(ufd, 25, 25)
+    file.writeAll(portFile, str(net.port(ufd)))
+    atomic.store(readyAtom, 1)
+    deadline = time.nowMs() + 5000
+    while atomic.load(stopAtom) == 0 && time.nowMs() < deadline {
+        pkt = rawUdpRecvFrom(ufd, 512)
+        if pkt.data != "" && pkt.peerHost != "" && pkt.peerPort > 0 {
+            ann = "UPD1|cli-lan-peer|127.0.0.1|49200|aabbccdd|" + str(time.nowMs()) + "|open"
+            _ = net.udpSendTo(ufd, pkt.peerHost, pkt.peerPort, ann)
+        }
+    }
+    net.closeFd(ufd)
+    return 1
+}
+
+## Crafts a malicious single-entry `UPDR` directory bundle containing an arbitrary unvalidated path `evilRelPath`.
+func makeMaliciousUpdrBundle(evilRelPath: str, payloadStr: str) -> Bytes {
+    raw = bytes.alloc(len(payloadStr))
+    if len(payloadStr) > 0 { _ = raw.ptr().writeStr(0, payloadStr) }
+    sha = sha256RawHex(raw.ptr(), raw.len())
+    tot = 8 + 2 + len(evilRelPath) + 4 + 8 + 1 + 8 + 8 + 64 + raw.len()
+    out = bytes.alloc(tot)
+    op = out.ptr()
+    op.writeU8(0, 85); op.writeU8(1, 80); op.writeU8(2, 68); op.writeU8(3, 82)
+    op.writeU32(4, 1)
+    off = 8
+    op.writeU16(off, len(evilRelPath)); off += 2
+    _ = op.writeStr(off, evilRelPath); off += len(evilRelPath)
+    op.writeU32(off, 420); off += 4
+    op.writeI64(off, 1700000000); off += 8
+    op.writeU8(off, 0); off += 1
+    op.writeI64(off, raw.len()); off += 8
+    op.writeI64(off, raw.len()); off += 8
+    _ = op.writeStr(off, sha); off += 64
+    if raw.len() > 0 { op.offset(off).copyFrom(raw.ptr(), raw.len()) }
+    return out
+}
+
+test "merkle tree proofs, sliding window scheduler, rate throttle, and telemetry" {
+    # Merkle tree build + inclusion proof verification (odd & even leaf counts)
+    leaves = List<str>()
+    for i in range(5) {
+        s = "chunk-payload-" + str(i)
+        b = bytes.alloc(len(s))
+        _ = b.ptr().writeStr(0, s)
+        leaves.push(merkleLeafHash(i, b.ptr(), b.len()))
+    }
+    root = merkleBuildRoot(leaves)
+    assertEq(len(root), 64)
+    assert(merkleBuildRoot(List<str>()) != "")
+    for i in range(5) {
+        proof = merkleBuildProof(leaves, i)
+        assert(len(proof) > 0)
+        assert(merkleVerifyProof(leaves[i], i, 5, proof, root))
+        # Tampered leaf must fail proof verification
+        assert(!merkleVerifyProof(crypto.sha256("tampered"), i, 5, proof, root))
+    }
+    assert(merkleVerifyProof(leaves[0], 0, 1, List<str>(), leaves[0]))
+    assert(!merkleVerifyProof(leaves[0], -1, 5, List<str>(), root))
+    assertEq(len(merkleBuildProof(leaves, 99)), 0)
+
+    # Sliding-window scheduler with resume skipping & selective retransmit
+    win = TransferWindow(10, 4)
+    win.skipCompleted([0, 1, 2, 3])
+    assertEq(win.completedCount(), 4)
+    b1 = win.nextBatch()
+    assertEq(len(b1), 4)
+    assertEq(b1[0], 4); assertEq(b1[3], 7)
+    assertEq(win.inFlightCount(), 4)
+    assert(win.ack(4))
+    assert(!win.ack(4))
+    assert(!win.ack(99))
+    win.markMissing([5])
+    b2 = win.nextBatch()
+    assertEq(b2[0], 5)
+    assertEq(win.retransmits, 1)
+    for k in range(5, 10) { _ = win.ack(k) }
+    assert(win.isComplete())
+
+    # Rate limit parser & token-bucket throttle
+    assertEq(transferParseRateLimit(""), 0)
+    assertEq(transferParseRateLimit("0"), 0)
+    assertEq(transferParseRateLimit("512K"), 524288)
+    assertEq(transferParseRateLimit("2M"), 2097152)
+    assertEq(transferParseRateLimit("10MB/s"), 10485760)
+    assertEq(transferParseRateLimit("1GB"), 1073741824)
+    assertEq(transferParseRateLimit("badrate"), -1)
+    thr = RateThrottle(100000, 1000)
+    assertEq(thr.consume(50000, 1000), 500)
+    assertEq(thr.consume(0, 1600), 0)
+    thrFast = RateThrottle(100000000, time.nowMs())
+    thrFast.throttle(1024)
+
+    # Transfer telemetry accuracy
+    tel = TransferTelemetry("tx-1", "dump.sql", 100000, 1000)
+    tel.addSkipped(40000)
+    tel.addTransferred(30000, 2000)
+    assert(tel.percent() >= 69.9 && tel.percent() <= 70.1)
+    assert(tel.bytesPerSec(2000) >= 29999.0 && tel.bytesPerSec(2000) <= 30001.0)
+    assert(tel.etaMs(2000) >= 999 && tel.etaMs(2000) <= 1001)
+    tj = tel.toJson(2000)
+    assert(tj.contains("transfer_progress") && tj.contains("dump.sql"))
+    tel.addTransferred(30000, 3000)
+    assertEq(tel.etaMs(3000), 0)
+}
+
+test "fault-injection: 40% tcp cut, partial save, reconnect resume skipping completed chunks, sha256 + merkle match" {
+    tmpBase = path.join(file.tempDir().replace("\\", "/"), "upcom_fault_" + str(os.pid()))
+    file.mkdirAll(tmpBase)
+    prevHome = os.env("UPCOM_HOME")
+    prevIpc = os.env("UPCOM_DISABLE_IPC")
+    os.setEnv("UPCOM_HOME", tmpBase)
+    os.setEnv("UPCOM_DISABLE_IPC", "1")
+    out {
+        os.setEnv("UPCOM_HOME", prevHome)
+        os.setEnv("UPCOM_DISABLE_IPC", prevIpc)
+    }
+
+    # Build a deterministic 10-chunk (640 KiB) source file
+    cb = 65536
+    totalChunks = 10
+    totalBytes = cb * totalChunks
+    srcBuf = bytes.alloc(totalBytes)
+    sp = srcBuf.ptr()
+    for i in range(totalBytes) {
+        sp.writeU8(i, ((i * 73) ^ (i >> 6)) & 255)
+    }
+    srcPath = path.join(tmpBase, "fault_640k.bin")
+    assertEq(file.writeBytes(srcPath, srcBuf), totalBytes)
+    srcSha = sha256RawHex(sp, totalBytes)
+    srcMerkle = merkleFileRoot(srcPath, cb)
+    assertEq(len(srcMerkle), 64)
+
+    codeFile = path.join(tmpBase, "code.txt")
+    stopA = atomic.new(0)
+    readyA = atomic.new(0)
+    fHub = up bgStressHub(stopA, readyA, tmpBase, codeFile, 0, false)
+    out {
+        atomic.store(stopA, 1)
+        _ = down fHub
+        atomic.free(stopA)
+        atomic.free(readyA)
+    }
+    for i in range(100) {
+        if atomic.load(readyA) != 0 { break }
+        time.sleepMs(10)
+    }
+    assertEq(atomic.load(readyA), 1)
+    code = file.readAll(codeFile).trim()
+
+    # Connect sender and receiver over real loopback TCP E2EE
+    tx = GroupClient()
+    rx = GroupClient()
+    rx.receivedDir = path.join(tmpBase, "rx_fault")
+    file.mkdirAll(rx.receivedDir)
+    assert(tx.connect(code, "fault-tx", "", 2500))
+    assert(rx.connect(code, "fault-rx", "", 2500))
+
+    # Send file_meta (shaMode=1 with full SHA-256) and ONLY first 4 chunks (40%)
+    tid = "fault-tx-40pct"
+    meta = WireEnvelope()
+    meta.kind = "file_meta"; meta.fromPeer = tx.channel.peerId; meta.toPeer = "fault-rx"
+    meta.msgId = tid; meta.fileName = "fault_640k.bin"; meta.fileSize = totalBytes
+    meta.fileSha256 = srcSha; meta.chunkTotal = totalChunks; meta.chunkBytes = cb; meta.shaMode = 1
+    assert(tx.channel.sendEnvelope(meta))
+    for idx in range(4) {
+        assert(tx.channel.sendE2eeFileChunk(tx.channel.peerId, "fault-rx", "", tid, idx, totalChunks, sp.offset(idx * cb), cb))
+    }
+
+    # Wait until receiver has buffered all 4 chunks (40%)
+    for w in range(100) {
+        _ = rx.waitReactive(20)
+        if rx.transfers.has(tid) && rx.transfers[tid].chunksReceived >= 4 { break }
+    }
+    assert(rx.transfers.has(tid))
+    assertEq(rx.transfers[tid].chunksReceived, 4)
+
+    # FAULT INJECTION: forcibly sever sender TCP socket at 40%!
+    net.closeFd(tx.channel.fd)
+    tx.channel.fd = -1
+    tx.channel.ok = false
+
+    # Persist receiver partial state to .part + .part.json and simulate receiver restart
+    assert(fileSavePartialState(rx.transfers[tid], rx.receivedDir))
+    rx.disconnect()
+
+    # Receiver reconnects, reloads partial state, and requests ONLY missing chunks [4,5,6,7,8,9]
+    rx2 = GroupClient()
+    rx2.receivedDir = path.join(tmpBase, "rx_fault")
+    assert(rx2.connect(code, "fault-rx", "", 2500))
+    assert(tx.reconnect(2500))
+
+    restored = fileLoadPartialState(tid, rx2.receivedDir)
+    assert(restored.binaryMode)
+    missing = fileMissingChunks(restored)
+    assertEq(fileFormatMissingCsv(missing), "4,5,6,7,8,9")
+    assertEq(len(missing), 6)
+    rx2.transfers[tid] = restored
+    assert(rx2.requestFileResume("fault-tx", tid))
+
+    # Sender receives file_resume and retransmits ONLY missing 6 chunks (minimized bytes!)
+    resumeCsv = ""
+    for w in range(100) {
+        _ = tx.waitReactive(20)
+        for mi in range(len(tx.inbox)) {
+            if tx.inbox[mi].kind == "file_resume" && tx.inbox[mi].msgId == tid {
+                resumeCsv = tx.inbox[mi].body
+            }
+        }
+        tx.inbox.clear()
+        if resumeCsv != "" { break }
+    }
+    assertEq(resumeCsv, "4,5,6,7,8,9")
+    txBytesBefore = tx.channel.txBytes
+    resent = tx.resumeFile("fault-rx", srcPath, tid, fileParseMissingCsv(resumeCsv), cb)
+    assertEq(resent, 6)
+    txBytesResumed = tx.channel.txBytes - txBytesBefore
+    # Verify minimal retransmission: ~384 KiB (+ small AEAD headers), far below 640 KiB!
+    assert(txBytesResumed >= 6 * cb && txBytesResumed < 7 * cb)
+
+    # Receiver completes transfer and verifies SHA-256 + Merkle root 100% match!
+    savedPath = ""
+    for w in range(100) {
+        _ = rx2.waitReactive(25)
+        for i in range(len(rx2.inbox)) {
+            if rx2.inbox[i].kind == "file" { savedPath = rx2.inbox[i].body }
+        }
+        rx2.inbox.clear()
+        if savedPath != "" { break }
+    }
+    assert(savedPath != "" && file.exists(savedPath))
+    gotBytes = file.readBytes(savedPath)
+    assertEq(gotBytes.len(), totalBytes)
+    assertEq(sha256RawHex(gotBytes.ptr(), gotBytes.len()), srcSha)
+    assertEq(merkleFileRoot(savedPath, cb), srcMerkle)
+
+    tx.disconnect()
+    rx2.disconnect()
+}
+
+test "directory streaming: adaptive deflate/zstd compression, metadata preservation, and 100% traversal/symlink blocking" {
+    # Relative path validator unit matrix
+    assert(dirValidateRelPath("readme.md"))
+    assert(dirValidateRelPath("src/core/pake.up"))
+    assert(!dirValidateRelPath(""))
+    assert(!dirValidateRelPath("../../etc/passwd"))
+    assert(!dirValidateRelPath("/etc/passwd"))
+    assert(!dirValidateRelPath("\\windows\\system32"))
+    assert(!dirValidateRelPath("C:\\Windows\\win.ini"))
+    assert(!dirValidateRelPath("a/b/../../../etc/shadow"))
+    assert(!dirValidateRelPath("a/./b"))
+    assert(!dirValidateRelPath("a\\b"))
+
+    # Pre-compressed extension detection
+    assert(dirShouldSkipCompress("archive.zip"))
+    assert(dirShouldSkipCompress("photo.JPG"))
+    assert(dirShouldSkipCompress("movie.mp4"))
+    assert(dirShouldSkipCompress("backup.tar.zst"))
+    assert(!dirShouldSkipCompress("dump.sql"))
+    assert(!dirShouldSkipCompress("notes.txt"))
+
+    # Adaptive compression on compressible text (deflate + zstd) vs pre-compressed .zip
+    rep = StrBuf()
+    for i in range(200) { rep.append("SELECT * FROM users WHERE active = true;\n") }
+    sqlStr = rep.str()
+    sqlBytes = bytes.alloc(len(sqlStr))
+    _ = sqlBytes.ptr().writeStr(0, sqlStr)
+
+    cDef = dirCompressAdaptive("dump.sql", sqlBytes, "deflate")
+    assertEq(cDef.codecId, 1)
+    assert(!cDef.skipped)
+    assert(cDef.data.len() < sqlBytes.len() / 5)
+    assertEq(dirDecompressAdaptive(1, cDef.data).len(), sqlBytes.len())
+
+    cZst = dirCompressAdaptive("dump.sql", sqlBytes, "zstd")
+    assertEq(cZst.codecId, 2)
+    assert(!cZst.skipped)
+    assert(cZst.data.len() < sqlBytes.len() / 5)
+    assertEq(dirDecompressAdaptive(2, cZst.data).len(), sqlBytes.len())
+
+    cSkip = dirCompressAdaptive("bundle.zip", sqlBytes, "deflate")
+    assertEq(cSkip.codecId, 0)
+    assert(cSkip.skipped)
+    assertEq(dirDecompressAdaptive(0, cSkip.data).len(), sqlBytes.len())
+    assertEq(dirDecompressAdaptive(99, cSkip.data).len(), 0)
+
+    # Full directory pack & safe unpack with symlink escape blocked
+    tmpDir = path.join(file.tempDir().replace("\\", "/"), "upcom_dir_" + str(os.pid()))
+    srcDir = path.join(tmpDir, "src")
+    subDir = path.join(srcDir, "nested")
+    dstDir = path.join(tmpDir, "dst")
+    file.mkdirAll(subDir)
+    file.writeAll(path.join(srcDir, "dump.sql"), sqlStr)
+    file.writeAll(path.join(subDir, "clip.mp4"), "fake-mp4-bytes-0123456789")
+    file.writeAll(path.join(subDir, "photo.jpg"), "fake-jpg-bytes-0123456789")
+    scriptFile = path.join(srcDir, "run.sh")
+    file.writeAll(scriptFile, "#!/bin/sh\necho hi\n")
+    dirApplyMeta(scriptFile, 488, 1700001234) # 0o750
+
+    # Create a real symlink inside srcDir pointing outside (POSIX)
+    plat = os.platform().toLower()
+    if plat != "windows" && plat != "win32" {
+        _ = process.exec("ln -sf /etc/hosts '" + path.join(srcDir, "evil_link") + "'")
+        assert(dirIsSymlink(path.join(srcDir, "evil_link")))
+    }
+
+    packed = dirPackBundle(srcDir, "deflate")
+    assert(packed.ok)
+    assertEq(packed.filesCount, 4)
+    assert(packed.skippedCompressCount >= 2)
+    assert(packed.wireBytes < packed.rawBytes)
+    if plat != "windows" && plat != "win32" {
+        assert(packed.blockedPaths >= 1)
+    }
+
+    unpacked = dirUnpackBundleSafe(packed.bundle, dstDir)
+    assert(unpacked.ok)
+    assertEq(unpacked.filesCount, 4)
+    assertEq(file.readAll(path.join(dstDir, "dump.sql")), sqlStr)
+    assert(!file.exists(path.join(dstDir, "evil_link")))
+    if plat != "windows" && plat != "win32" {
+        metaOut = dirReadMeta(path.join(dstDir, "run.sh"))
+        assertEq(metaOut[0], 488)
+        assertEq(metaOut[1], 1700001234)
+    }
+
+    # Error paths: missing dir, truncated bundle, bad magic, SHA-256 mismatch on corrupt payload
+    assert(!dirPackBundle(path.join(tmpDir, "missing_dir"), "auto").ok)
+    assert(!dirUnpackBundleSafe(bytes.alloc(4), dstDir).ok)
+    badMagic = bytes.alloc(12)
+    assert(!dirUnpackBundleSafe(badMagic, dstDir).ok)
+    corruptB = makeMaliciousUpdrBundle("safe.txt", "hello-world")
+    # Flip last byte of payload so SHA-256 verification fails
+    lastIdx = corruptB.len() - 1
+    corruptB.ptr().writeU8(lastIdx, (int(corruptB.ptr().readU8(lastIdx)) ^ 1) & 255)
+    assert(!dirUnpackBundleSafe(corruptB, path.join(tmpDir, "corrupt_out")).ok)
+
+    # Adversarial unpack payloads: ../../etc/passwd, /etc/passwd, C:\Windows\win.ini, and symlink-in-destDir escape!
+    evils = ["../../etc/passwd", "/etc/passwd", "a/b/../../../etc/shadow", "C:\\Windows\\win.ini", "nested\\escape.txt"]
+    for ei in range(len(evils)) {
+        evilBundle = makeMaliciousUpdrBundle(evils[ei], "pwned")
+        er = dirUnpackBundleSafe(evilBundle, path.join(tmpDir, "evil_out_" + str(ei)))
+        assert(!er.ok)
+        assert(er.blockedPaths >= 1)
+    }
+    if plat != "windows" && plat != "win32" {
+        symDst = path.join(tmpDir, "sym_dst")
+        escapeTarget = path.join(tmpDir, "outside")
+        file.mkdirAll(symDst)
+        file.mkdirAll(escapeTarget)
+        _ = process.exec("ln -sf '" + escapeTarget + "' '" + path.join(symDst, "sub") + "'")
+        symBundle = makeMaliciousUpdrBundle("sub/escaped.txt", "pwned")
+        sr = dirUnpackBundleSafe(symBundle, symDst)
+        assert(!sr.ok)
+        assert(sr.blockedPaths >= 1)
+        assert(!file.exists(path.join(escapeTarget, "escaped.txt")))
+    }
+}
+
+test "room ACL (allowlist/maxPeers), CLI --json events, discover/relay CLI, and stdin/stdout pipe mode" {
+    tmpBase = path.join(file.tempDir().replace("\\", "/"), "upcom_acl_" + str(os.pid()))
+    file.mkdirAll(tmpBase)
+    prevHome = os.env("UPCOM_HOME")
+    prevIpc = os.env("UPCOM_DISABLE_IPC")
+    os.setEnv("UPCOM_HOME", tmpBase)
+    os.setEnv("UPCOM_DISABLE_IPC", "1")
+    out {
+        os.setEnv("UPCOM_HOME", prevHome)
+        os.setEnv("UPCOM_DISABLE_IPC", prevIpc)
+    }
+
+    # Multi-recipient room ACL: allowlist + maxPeers=1
+    codeFile = path.join(tmpBase, "acl_code.txt")
+    stopA = atomic.new(0)
+    readyA = atomic.new(0)
+    fHub = up bgStressHub(stopA, readyA, tmpBase, codeFile, 1, true)
+    out {
+        atomic.store(stopA, 1)
+        _ = down fHub
+        atomic.free(stopA)
+        atomic.free(readyA)
+    }
+    for i in range(100) {
+        if atomic.load(readyA) != 0 { break }
+        time.sleepMs(10)
+    }
+    assertEq(atomic.load(readyA), 1)
+    code = file.readAll(codeFile).trim()
+
+    # Unauthorized peer rejected immediately by allowlist
+    intruder = GroupClient()
+    if intruder.connect(code, "intruder", "", 400) {
+        # Hub drops unauthorized peer right after knock auth; socket must be closed
+        time.sleepMs(40)
+        _ = intruder.waitReactive(40)
+        assert(!intruder.isConnected())
+        intruder.disconnect()
+    }
+
+    # Allowlisted peer admitted cleanly
+    vip = GroupClient()
+    assert(vip.connect(code, "vip-peer", "", 1500))
+    _ = vip.waitReactive(60)
+    assert(vip.isConnected())
+
+    # 2nd peer blocked by maxPeers=1
+    extra = GroupClient()
+    assert(!extra.connect(code, "vip-peer", "", 300))
+
+    # Exercise CLI --json subcommands against live hub
+    assertEq(cmdDispatch(["code", code, "--json"]), 0)
+    assertEq(cmdDispatch(["send", "vip-peer", "hello-json", "--code", code, "--json"]), 1) # blocked by maxPeers=1
+    vip.disconnect()
+    time.sleepMs(40)
+    assertEq(cmdDispatch(["peers", "--code", code, "--json"]), 0)
+    assertEq(cmdDispatch(["discover", "--host", "127.0.0.1", "--port", "45399", "--timeout", "40", "--json"]), 0)
+    assertEq(cmdDispatch(["relay", "--bind", "127.0.0.1", "--port", "0", "--serve-ms", "30", "--json"]), 0)
+    assertEq(cmdDispatch(["host", "--name", "jhost", "--bind", "127.0.0.1", "--ip", "127.0.0.1", "--no-web", "--serve-ms", "30", "--json"]), 0)
+    assertEq(cmdDispatch(["send", "--limit-rate", "bad"]), 1)
+    assertEq(cmdDispatch(["file", "--limit-rate", "bad", "x"]), 1)
+    assertEq(cmdDispatch(["recv", "--code", code, "--name", "vip-peer", "--timeout", "40"]), 1)
+
+    # Verify policy JSON directly on a standalone hub instance
+    polHub = GroupHub("pol-h", "127.0.0.1", "127.0.0.1", 0, "", false, 0)
+    polHub.setAccessMode("allowlist")
+    polHub.allowPeer("alice")
+    assert(polHub.disallowPeer("alice"))
+    assert(!polHub.disallowPeer("alice"))
+    polHub.allowPeer("bob")
+    polHub.setMaxPeers(5)
+    pj = polHub.roomPolicyJson()
+    assert(pj.contains("allowlist") && pj.contains("bob"))
+
+    # Pipe sendBytesAsFile + directory send via CLI `file --json` verification
+    dirSrc = path.join(tmpBase, "cli_dir_src")
+    file.mkdirAll(dirSrc)
+    file.writeAll(path.join(dirSrc, "hello.txt"), "directory-stream-payload")
+    assertEq(cmdDispatch(["file", "stress-host", dirSrc, "--code", code, "--name", "vip-peer", "--compress", "deflate", "--limit-rate", "10M", "--json"]), 0)
+    assertEq(cmdDispatch(["send", "stress-host", "hello-json-ok", "--code", code, "--name", "vip-peer", "--json"]), 0)
+    assertEq(cmdDispatch(["clip", "stress-host", "clip-json-ok", "--code", code, "--name", "vip-peer", "--json"]), 0)
+
+    rxPipe = GroupClient()
+    rxPipe.receivedDir = path.join(tmpBase, "rx_pipe")
+    assert(rxPipe.connect(code, "vip-peer", "", 1500))
+    pData = bytes.alloc(12)
+    _ = pData.ptr().writeStr(0, "PIPED-SQL-01")
+    assert(rxPipe.sendBytesAsFile("stress-host", "pipe", "dump.sql", pData, 0) >= 2)
+    rxPipe.disconnect()
+
+    # Web UI build-time asset override (`UPCOM_WEB_UI_DIR`)
+    webDir = path.join(tmpBase, "web_dist")
+    file.mkdirAll(webDir)
+    file.writeAll(path.join(webDir, "index.html"), "<html>override-bundle</html>")
+    prevWebDir = os.env("UPCOM_WEB_UI_DIR")
+    os.setEnv("UPCOM_WEB_UI_DIR", webDir)
+    assertEq(webIndexHtml(), "<html>override-bundle</html>")
+    os.setEnv("UPCOM_WEB_UI_DIR", prevWebDir)
+
+    # Open hub for live `upcom recv` (msg, file --out, dir .updir --out) & `upcom discover` & `upcom relay` (human mode)
+    openCodeFile = path.join(tmpBase, "open_code.txt")
+    stopO = atomic.new(0); readyO = atomic.new(0)
+    fOpen = up bgStressHub(stopO, readyO, tmpBase, openCodeFile, 0, false)
+    out {
+        atomic.store(stopO, 1)
+        _ = down fOpen
+        atomic.free(stopO)
+        atomic.free(readyO)
+    }
+    for i in range(100) {
+        if atomic.load(readyO) != 0 { break }
+        time.sleepMs(10)
+    }
+    assertEq(atomic.load(readyO), 1)
+    openCode = file.readAll(openCodeFile).trim()
+
+    # 1) Live `upcom recv` receiving message into `--out` and `--json`
+    fS1 = up bgDelayedSender(tmpBase, openCode, "msg", "recv-msg-payload")
+    outMsgPath = path.join(tmpBase, "recv_msg.txt")
+    assertEq(cmdDispatch(["recv", "--code", openCode, "--name", "rx-cli", "--channel", "ops", "--out", outMsgPath, "--timeout", "2500"]), 0)
+    assertEq(down fS1, 0)
+    assertEq(file.readAll(outMsgPath), "recv-msg-payload")
+
+    fS1j = up bgDelayedSender(tmpBase, openCode, "msg", "recv-json-payload")
+    assertEq(cmdDispatch(["recv", "--code", openCode, "--name", "rx-cli-j", "--channel", "ops", "--timeout", "2500", "--json"]), 0)
+    assertEq(down fS1j, 0)
+
+    # 2) Live `upcom recv` receiving a binary file with `--out` + `--json`
+    srcF = path.join(tmpBase, "recv_src.bin")
+    file.writeAll(srcF, "BINARY-FILE-CONTENT-12345")
+    outF = path.join(tmpBase, "recv_out.bin")
+    fS2 = up bgDelayedSender(tmpBase, openCode, "file", srcF)
+    assertEq(cmdDispatch(["recv", "--code", openCode, "--name", "rx-file", "--out", outF, "--timeout", "2500", "--json"]), 0)
+    assertEq(down fS2, 0)
+    assertEq(file.readAll(outF), "BINARY-FILE-CONTENT-12345")
+
+    # 3) Live `upcom recv` receiving and safely unpacking a `.updir` directory bundle into `--out`
+    outDir = path.join(tmpBase, "recv_dir_out")
+    fS3 = up bgDelayedSender(tmpBase, openCode, "dir", dirSrc)
+    assertEq(cmdDispatch(["recv", "--code", openCode, "--name", "rx-dir", "--out", outDir, "--timeout", "2500", "--json"]), 0)
+    assertEq(down fS3, 0)
+    assertEq(file.readAll(path.join(outDir, "hello.txt")), "directory-stream-payload")
+
+    # 4) Live `upcom discover` (human + JSON) and `upcom relay` (human mode)
+    discPortFile = path.join(tmpBase, "disc_port.txt")
+    stopD = atomic.new(0); readyD = atomic.new(0)
+    fDisc = up bgCliDiscoverResponder(stopD, readyD, discPortFile)
+    out {
+        atomic.store(stopD, 1)
+        _ = down fDisc
+        atomic.free(stopD)
+        atomic.free(readyD)
+    }
+    for i in range(100) {
+        if atomic.load(readyD) != 0 { break }
+        time.sleepMs(10)
+    }
+    dPort = file.readAll(discPortFile).trim()
+    assertEq(cmdDispatch(["discover", "--host", "127.0.0.1", "--port", dPort, "--timeout", "150"]), 0)
+    assertEq(cmdDispatch(["discover", "--host", "127.0.0.1", "--port", dPort, "--timeout", "150", "--json"]), 0)
+    assertEq(cmdDispatch(["relay", "--bind", "127.0.0.1", "--port", "0", "--serve-ms", "20"]), 0)
+}
+
+test "stress: 52MB O(1)-RAM encrypted streaming file transfer and 10 concurrent peers contention" {
+    tmpBase = path.join(file.tempDir().replace("\\", "/"), "upcom_stress_" + str(os.pid()))
+    file.mkdirAll(tmpBase)
+    prevHome = os.env("UPCOM_HOME")
+    prevIpc = os.env("UPCOM_DISABLE_IPC")
+    os.setEnv("UPCOM_HOME", tmpBase)
+    os.setEnv("UPCOM_DISABLE_IPC", "1")
+    out {
+        os.setEnv("UPCOM_HOME", prevHome)
+        os.setEnv("UPCOM_DISABLE_IPC", prevIpc)
+    }
+
+    codeFile = path.join(tmpBase, "stress_code.txt")
+    stopA = atomic.new(0)
+    readyA = atomic.new(0)
+    fHub = up bgStressHub(stopA, readyA, tmpBase, codeFile, 0, false)
+    out {
+        atomic.store(stopA, 1)
+        _ = down fHub
+        atomic.free(stopA)
+        atomic.free(readyA)
+    }
+    for i in range(100) {
+        if atomic.load(readyA) != 0 { break }
+        time.sleepMs(10)
+    }
+    assertEq(atomic.load(readyA), 1)
+    code = file.readAll(codeFile).trim()
+
+    # Part A: 10 concurrent peers connected simultaneously sending messages + files
+    peers = List<GroupClient>()
+    for i in range(10) {
+        c10 = GroupClient()
+        c10.receivedDir = path.join(tmpBase, "rx_p" + str(i))
+        file.mkdirAll(c10.receivedDir)
+        assert(c10.connect(code, "peer-" + str(i), "", 3000))
+        peers.push(c10)
+    }
+    # All 10 peers send a room broadcast + a direct message to the next peer
+    for i in range(10) {
+        assert(peers[i].sendMessage("all", "bcast-from-" + str(i)))
+        nextIdx = (i + 1) % 10
+        assert(peers[i].sendMessage("peer-" + str(nextIdx), "dm-" + str(i) + "-to-" + str(nextIdx)))
+    }
+    # Peer 0 sends a binary file to Peer 9 while all 10 are active
+    smallBin = bytes.alloc(8192)
+    for bi in range(8192) { smallBin.ptr().writeU8(bi, (bi * 29) & 255) }
+    smallPath = path.join(tmpBase, "room_8k.bin")
+    _ = file.writeBytes(smallPath, smallBin)
+    smallSha = sha256RawHex(smallBin.ptr(), 8192)
+    assert(peers[0].sendFile("peer-9", smallPath) >= 2)
+
+    # Drain all 10 peers until every peer received 9 broadcasts + 1 direct message (and peer 9 received the file)
+    gotMsgs = List<int>()
+    for i in range(10) { gotMsgs.push(0) }
+    p9FileSha = ""
+    deadline10 = time.nowMs() + 5000
+    while time.nowMs() < deadline10 {
+        allDone = (p9FileSha != "")
+        for i in range(10) {
+            _ = peers[i].waitReactive(5)
+            for mi in range(len(peers[i].inbox)) {
+                env = peers[i].inbox[mi]
+                if env.kind == "msg" { gotMsgs[i] = gotMsgs[i] + 1 }
+                else if env.kind == "file" && i == 9 {
+                    rb = file.readBytes(env.body)
+                    p9FileSha = sha256RawHex(rb.ptr(), rb.len())
+                }
+            }
+            peers[i].inbox.clear()
+            if gotMsgs[i] < 10 { allDone = false }
+        }
+        if allDone { break }
+    }
+    for i in range(10) {
+        assertEq(gotMsgs[i], 10)
+        peers[i].disconnect()
+    }
+    assertEq(p9FileSha, smallSha)
+
+    # Part B: 52 MB (54,525,952 bytes) O(1)-RAM encrypted streaming file transfer!
+    # Create 52 MB file in O(1) memory by writing 832 x 64 KiB deterministic blocks
+    bigPath = path.join(tmpBase, "stream_52mb.bin")
+    bigSize = 52 * 1024 * 1024
+    blk64 = bytes.alloc(65536)
+    bp64 = blk64.ptr()
+    for i in range(65536) { bp64.writeU8(i, ((i * 31) ^ 170) & 255) }
+    wfd = rawFileOpenWrite(bigPath)
+    if wfd >= 0 {
+        for bIdx in range(832) {
+            assert(rawFileWriteAll(wfd, bp64, 65536))
+        }
+        rawFileClose(wfd)
+    } else {
+        # Windows fallback: smaller 4 MB buffer to stay fast without rawFileOpenWrite
+        bigSize = 4 * 1024 * 1024
+        fb = bytes.alloc(bigSize)
+        for bi in range(64) { fb.ptr().offset(bi * 65536).copyFrom(bp64, 65536) }
+        _ = file.writeBytes(bigPath, fb)
+    }
+    assertEq(file.size(bigPath), bigSize)
+    expChunks = bigSize / 65536
+
+    rxDoneA = atomic.new(0)
+    rxReadyA = atomic.new(0)
+    rxInfoFile = path.join(tmpBase, "rx_big_info.txt")
+    fRx = up bgLargeReceiver(rxDoneA, rxReadyA, tmpBase, code, rxInfoFile)
+    out {
+        atomic.free(rxDoneA)
+        atomic.free(rxReadyA)
+    }
+    for i in range(100) {
+        if atomic.load(rxReadyA) != 0 { break }
+        time.sleepMs(10)
+    }
+    assertEq(atomic.load(rxReadyA), 1)
+
+    rssBeforeKb = readSelfVmRssKb()
+    txBig = GroupClient()
+    assert(txBig.connect(code, "tx-big", "", 3000))
+    framesBig = txBig.sendFile("rx-big", bigPath)
+    assertEq(framesBig, 1 + expChunks)
+    rxSize = down fRx
+    rssAfterKb = readSelfVmRssKb()
+    txBig.disconnect()
+
+    assertEq(atomic.load(rxDoneA), 1)
+    assertEq(rxSize, bigSize)
+    rxParts = file.readAll(rxInfoFile).trim().split("|")
+    assertEq(len(rxParts), 3)
+    assert(file.exists(rxParts[0]))
+    assertEq(file.size(rxParts[0]), bigSize)
+    # Clean up 104 MB of temporary files immediately
+    _ = file.remove(bigPath)
+    _ = file.remove(rxParts[0])
+
+    # Verify O(1)-RAM bound on Linux: RSS growth during 52 MB transfer stayed far below 52 MB (< 24 MB)
+    if rssBeforeKb > 0 && rssAfterKb > 0 {
+        deltaKb = rssAfterKb - rssBeforeKb
+        assert(deltaKb < 24576)
+    }
+}

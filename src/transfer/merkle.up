@@ -1,0 +1,428 @@
+##! Block-level SHA-256 Merkle tree integrity proofs, sliding-window chunk scheduler, token-bucket bandwidth limiter (`--limit-rate`), and precision ETA/throughput telemetry.
+
+import c
+import crypto
+import file
+import json
+import time
+import sha256RawHex, sha256StreamInit, sha256StreamUpdate, sha256StreamFinalHex, sha256AccelAvailable from core.sha256_raw
+
+## Computes the domain-separated SHA-256 leaf digest for chunk `chunkIdx` over raw bytes at `dataPtr`.
+## @param chunkIdx Zero-based chunk index.
+## @param dataPtr Pointer to raw chunk bytes.
+## @param dataLen Number of raw chunk bytes.
+## @returns 64-character lowercase hex leaf digest.
+func merkleLeafHash(chunkIdx: int, dataPtr: Ptr, dataLen: int) -> str {
+    prefix = "upcom-merkle-leaf|" + str(chunkIdx) + "|"
+    pLen = len(prefix)
+    n = dataLen
+    if n < 0 { n = 0 }
+    if sha256AccelAvailable() {
+        ctx = c.alloc(256)
+        _ = sha256StreamInit(ctx.ptr())
+        pBuf = c.alloc(pLen + 1)
+        _ = pBuf.ptr().writeStr(0, prefix)
+        _ = sha256StreamUpdate(ctx.ptr(), pBuf.ptr(), pLen)
+        if n > 0 {
+            _ = sha256StreamUpdate(ctx.ptr(), dataPtr, n)
+        }
+        out32 = c.alloc(32)
+        return sha256StreamFinalHex(ctx.ptr(), out32.ptr())
+    }
+    buf = c.alloc(pLen + n + 1)
+    bp = buf.ptr()
+    _ = bp.writeStr(0, prefix)
+    if n > 0 {
+        bp.offset(pLen).copyFrom(dataPtr, n)
+    }
+    return sha256RawHex(bp, pLen + n)
+}
+
+## Computes the domain-separated SHA-256 internal Merkle node digest from `leftHex` and `rightHex`.
+## @param leftHex Left child 64-char hex digest.
+## @param rightHex Right child 64-char hex digest.
+## @returns Parent 64-char hex digest.
+func merkleCombine(leftHex: str, rightHex: str) -> str {
+    return crypto.sha256("upcom-merkle-node|" + leftHex + "|" + rightHex)
+}
+
+## Builds the SHA-256 Merkle tree root from an ordered list of chunk leaf digests.
+## @param leafHashes Ordered list of 64-char hex leaf digests.
+## @returns 64-char hex Merkle root (empty hash when `leafHashes` is empty).
+func merkleBuildRoot(leafHashes: List<str>) -> str {
+    if len(leafHashes) == 0 {
+        return crypto.sha256("upcom-merkle-empty")
+    }
+    level = List<str>()
+    for i in range(len(leafHashes)) {
+        level.push(leafHashes[i])
+    }
+    while len(level) > 1 {
+        next = List<str>()
+        i = 0
+        while i < len(level) {
+            left = level[i]
+            right = left
+            if i + 1 < len(level) {
+                right = level[i + 1]
+            }
+            next.push(merkleCombine(left, right))
+            i += 2
+        }
+        level = next
+    }
+    return level[0]
+}
+
+## Generates a Merkle inclusion proof (sibling hashes from leaf to root) for `targetIdx`.
+## @param leafHashes Ordered list of all leaf digests.
+## @param targetIdx Zero-based leaf index to prove.
+## @returns Ordered list of sibling 64-char hex digests (empty if invalid index).
+func merkleBuildProof(leafHashes: List<str>, targetIdx: int) -> List<str> {
+    proof = List<str>()
+    n = len(leafHashes)
+    if targetIdx < 0 || targetIdx >= n || n <= 1 {
+        return proof
+    }
+    level = List<str>()
+    for i in range(n) { level.push(leafHashes[i]) }
+    idx = targetIdx
+    while len(level) > 1 {
+        sibIdx = idx + 1
+        if (idx % 2) == 1 {
+            sibIdx = idx - 1
+        }
+        if sibIdx >= len(level) {
+            sibIdx = idx
+        }
+        proof.push(level[sibIdx])
+        next = List<str>()
+        i = 0
+        while i < len(level) {
+            left = level[i]
+            right = left
+            if i + 1 < len(level) { right = level[i + 1] }
+            next.push(merkleCombine(left, right))
+            i += 2
+        }
+        level = next
+        idx = idx / 2
+    }
+    return proof
+}
+
+## Verifies a Merkle inclusion proof for `leafHash` at `targetIdx` against `expectedRoot`.
+## @param leafHash 64-char hex digest of the target chunk.
+## @param targetIdx Zero-based chunk index.
+## @param totalLeaves Total number of leaves in the tree.
+## @param proof Sibling hashes produced by `merkleBuildProof`.
+## @param expectedRoot Expected 64-char hex Merkle root.
+## @returns True if and only if the proof reconstructs `expectedRoot` in constant time.
+func merkleVerifyProof(leafHash: str, targetIdx: int, totalLeaves: int, proof: List<str>, expectedRoot: str) -> bool {
+    if totalLeaves <= 0 || targetIdx < 0 || targetIdx >= totalLeaves { return false }
+    if totalLeaves == 1 {
+        return len(proof) == 0 && crypto.constEq(leafHash, expectedRoot)
+    }
+    cur = leafHash
+    idx = targetIdx
+    for i in range(len(proof)) {
+        if (idx % 2) == 1 {
+            cur = merkleCombine(proof[i], cur)
+        } else {
+            cur = merkleCombine(cur, proof[i])
+        }
+        idx = idx / 2
+    }
+    return crypto.constEq(cur, expectedRoot)
+}
+
+## Computes the chunk-level Merkle root of a local file in O(1) memory by streaming `chunkBytes` slices.
+## @param localPath Path to the local file.
+## @param chunkBytes Chunk size in bytes (defaults to 65536 if <= 0).
+## @returns 64-char hex Merkle root, or empty string if file is missing/unreadable.
+func merkleFileRoot(localPath: str, chunkBytes: int) -> str {
+    if !file.exists(localPath) || file.isDir(localPath) { return "" }
+    cb = chunkBytes
+    if cb <= 0 { cb = 65536 }
+    sz = file.size(localPath)
+    if sz <= 0 {
+        empty = c.alloc(1)
+        leaves0 = [merkleLeafHash(0, empty.ptr(), 0)]
+        return merkleBuildRoot(leaves0)
+    }
+    leaves = List<str>()
+    off = 0
+    idx = 0
+    while off < sz {
+        want = cb
+        if off + want > sz { want = sz - off }
+        blk = file.readBytesRange(localPath, off, want)
+        leaves.push(merkleLeafHash(idx, blk.ptr(), blk.len()))
+        off += want
+        idx += 1
+    }
+    return merkleBuildRoot(leaves)
+}
+
+## Sliding-window chunk transfer scheduler supporting parallel batches, resume skipping, and selective retransmission.
+class TransferWindow {
+    chunkTotal: int
+    windowSize: int
+    acked: Map<int, int>
+    inFlight: Map<int, int>
+    retryQueue: List<int>
+    nextIdx: int
+    retransmits: int
+
+    ## Creates a sliding-window scheduler for `chunkTotal` chunks with up to `windowSize` concurrent chunks in flight.
+    ## @param chunkTotal Total chunks in the transfer.
+    ## @param windowSize Maximum unacknowledged chunks in flight (defaults to 8 if <= 0).
+    func init(chunkTotal: int, windowSize: int) {
+        this.chunkTotal = chunkTotal
+        if this.chunkTotal < 0 { this.chunkTotal = 0 }
+        this.windowSize = windowSize
+        if this.windowSize <= 0 { this.windowSize = 8 }
+        this.acked = Map<int, int>()
+        this.inFlight = Map<int, int>()
+        this.retryQueue = List<int>()
+        this.nextIdx = 0
+        this.retransmits = 0
+    }
+
+    ## Marks already-received chunk indices as completed so resumed transfers skip them with zero duplicate transmission.
+    ## @param completedIndices List of chunk indices already verified on the receiver.
+    func skipCompleted(completedIndices: List<int>) -> nil {
+        for i in range(len(completedIndices)) {
+            idx = completedIndices[i]
+            if idx >= 0 && idx < this.chunkTotal {
+                this.acked[idx] = 1
+                if this.inFlight.has(idx) { this.inFlight.delete(idx) }
+            }
+        }
+    }
+
+    ## Returns the next batch of chunk indices that fit inside the available sliding window (prioritizing selective retransmits).
+    ## @returns Ordered list of chunk indices to send now.
+    func nextBatch() -> List<int> {
+        batch = List<int>()
+        while len(this.inFlight) < this.windowSize && len(this.retryQueue) > 0 {
+            rIdx = this.retryQueue[0]
+            this.retryQueue.remove(0)
+            if !this.acked.has(rIdx) && !this.inFlight.has(rIdx) {
+                this.inFlight[rIdx] = 1
+                this.retransmits += 1
+                batch.push(rIdx)
+            }
+        }
+        while len(this.inFlight) < this.windowSize && this.nextIdx < this.chunkTotal {
+            cIdx = this.nextIdx
+            this.nextIdx += 1
+            if this.acked.has(cIdx) || this.inFlight.has(cIdx) { continue }
+            this.inFlight[cIdx] = 1
+            batch.push(cIdx)
+        }
+        return batch
+    }
+
+    ## Acknowledges receipt of chunk `idx` and frees its sliding-window slot.
+    ## @param idx Zero-based chunk index.
+    ## @returns True if `idx` was valid and newly acknowledged.
+    func ack(idx: int) -> bool {
+        if idx < 0 || idx >= this.chunkTotal { return false }
+        if this.inFlight.has(idx) { this.inFlight.delete(idx) }
+        if this.acked.has(idx) { return false }
+        this.acked[idx] = 1
+        return true
+    }
+
+    ## Schedules specific missing chunks for selective retransmission (e.g. after reconnect `file_resume`).
+    ## @param missingIndices Missing chunk indices reported by the receiver.
+    func markMissing(missingIndices: List<int>) -> nil {
+        for i in range(len(missingIndices)) {
+            idx = missingIndices[i]
+            if idx < 0 || idx >= this.chunkTotal { continue }
+            if this.acked.has(idx) { continue }
+            if this.inFlight.has(idx) { this.inFlight.delete(idx) }
+            this.retryQueue.push(idx)
+        }
+    }
+
+    ## Returns the count of completed chunks.
+    ## @returns Number of acknowledged chunks.
+    func completedCount() -> int {
+        return len(this.acked)
+    }
+
+    ## Returns the count of currently in-flight chunks.
+    ## @returns Active window occupancy.
+    func inFlightCount() -> int {
+        return len(this.inFlight)
+    }
+
+    ## Checks whether every chunk `0..chunkTotal-1` has been acknowledged.
+    ## @returns True when transfer is complete.
+    func isComplete() -> bool {
+        return len(this.acked) >= this.chunkTotal
+    }
+}
+
+## Parses a human-friendly bandwidth rate specification (`512K`, `2M`, `10MB`, `1G`, or raw bytes/sec) into bytes per second.
+## @param spec Rate specification string (empty or `"0"` returns `0` = unlimited).
+## @returns Rate limit in bytes per second (`0` for unlimited, `-1` for invalid input).
+func transferParseRateLimit(spec: str) -> int {
+    s = spec.trim().toUpper()
+    if s == "" || s == "0" { return 0 }
+    mult = 1
+    if s.endsWith("GB/S") { s = s.readN(0, len(s) - 4).toStr(); mult = 1073741824 }
+    else if s.endsWith("MB/S") { s = s.readN(0, len(s) - 4).toStr(); mult = 1048576 }
+    else if s.endsWith("KB/S") { s = s.readN(0, len(s) - 4).toStr(); mult = 1024 }
+    else if s.endsWith("B/S") { s = s.readN(0, len(s) - 3).toStr(); mult = 1 }
+    else if s.endsWith("GB") { s = s.readN(0, len(s) - 2).toStr(); mult = 1073741824 }
+    else if s.endsWith("MB") { s = s.readN(0, len(s) - 2).toStr(); mult = 1048576 }
+    else if s.endsWith("KB") { s = s.readN(0, len(s) - 2).toStr(); mult = 1024 }
+    else if s.endsWith("G") { s = s.readN(0, len(s) - 1).toStr(); mult = 1073741824 }
+    else if s.endsWith("M") { s = s.readN(0, len(s) - 1).toStr(); mult = 1048576 }
+    else if s.endsWith("K") { s = s.readN(0, len(s) - 1).toStr(); mult = 1024 }
+    s = s.trim()
+    if s == "" { return -1 }
+    for i in range(len(s)) {
+        b = s.byteAt(i)
+        if b < 48 || b > 57 { return -1 }
+    }
+    val = s.toInt()
+    if val <= 0 { return 0 }
+    return val * mult
+}
+
+## Token-bucket bandwidth throttle enforcing `--limit-rate` smoothly across streamed chunks.
+class RateThrottle {
+    bytesPerSec: int
+    startMs: int
+    sentBytes: int
+
+    ## Initializes a bandwidth throttle (`bytesPerSec <= 0` disables throttling).
+    ## @param bytesPerSec Target maximum throughput in bytes per second.
+    ## @param nowMs Current millisecond timestamp.
+    func init(bytesPerSec: int, nowMs: int) {
+        this.bytesPerSec = bytesPerSec
+        this.startMs = nowMs
+        this.sentBytes = 0
+    }
+
+    ## Accounts for `numBytes` transmitted and returns the delay in milliseconds needed to respect `bytesPerSec`.
+    ## @param numBytes Bytes just sent.
+    ## @param nowMs Current millisecond timestamp.
+    ## @returns Delay in milliseconds (`0` when within budget or unlimited).
+    func consume(numBytes: int, nowMs: int) -> int {
+        if numBytes > 0 { this.sentBytes += numBytes }
+        if this.bytesPerSec <= 0 || this.sentBytes <= 0 { return 0 }
+        expectedMs = (this.sentBytes * 1000) / this.bytesPerSec
+        elapsedMs = nowMs - this.startMs
+        if elapsedMs < 0 { elapsedMs = 0 }
+        if expectedMs > elapsedMs {
+            return expectedMs - elapsedMs
+        }
+        return 0
+    }
+
+    ## Accounts for `numBytes` and sleeps if needed to enforce the configured rate cap.
+    ## @param numBytes Bytes just sent.
+    func throttle(numBytes: int) -> nil {
+        waitMs = this.consume(numBytes, time.nowMs())
+        if waitMs > 0 {
+            time.sleepMs(waitMs)
+        }
+    }
+}
+
+## Precision transfer progress, throughput, skipped-byte resume tracking, and ETA estimator.
+class TransferTelemetry {
+    transferId: str
+    fileName: str
+    totalBytes: int
+    doneBytes: int
+    skippedBytes: int
+    startMs: int
+    lastMs: int
+
+    ## Initializes transfer telemetry for a file or stream of `totalBytes`.
+    ## @param transferId Transfer identifier.
+    ## @param fileName Display filename.
+    ## @param totalBytes Total expected byte length.
+    ## @param nowMs Start timestamp in milliseconds.
+    func init(transferId: str, fileName: str, totalBytes: int, nowMs: int) {
+        this.transferId = transferId
+        this.fileName = fileName
+        this.totalBytes = totalBytes
+        this.doneBytes = 0
+        this.skippedBytes = 0
+        this.startMs = nowMs
+        this.lastMs = nowMs
+    }
+
+    ## Records newly transferred bytes.
+    ## @param n Newly transmitted bytes.
+    ## @param nowMs Current millisecond timestamp.
+    func addTransferred(n: int, nowMs: int) -> nil {
+        if n > 0 { this.doneBytes += n }
+        this.lastMs = nowMs
+    }
+
+    ## Records bytes skipped via chunk-level resume.
+    ## @param n Skipped bytes already present on receiver.
+    func addSkipped(n: int) -> nil {
+        if n > 0 {
+            this.skippedBytes += n
+            this.doneBytes += n
+        }
+    }
+
+    ## Returns completion percentage (`0.0`..`100.0`).
+    ## @returns Completion percentage.
+    func percent() -> float {
+        if this.totalBytes <= 0 { return 100.0 }
+        pct = (float(this.doneBytes) * 100.0) / float(this.totalBytes)
+        if pct > 100.0 { return 100.0 }
+        return pct
+    }
+
+    ## Computes observed effective wire throughput in bytes per second (excluding resumed/skipped bytes).
+    ## @param nowMs Current millisecond timestamp.
+    ## @returns Throughput in bytes per second.
+    func bytesPerSec(nowMs: int) -> float {
+        wireBytes = this.doneBytes - this.skippedBytes
+        if wireBytes <= 0 { return 0.0 }
+        elapsed = nowMs - this.startMs
+        if elapsed <= 0 { elapsed = 1 }
+        return (float(wireBytes) * 1000.0) / float(elapsed)
+    }
+
+    ## Estimates remaining time in milliseconds based on current throughput.
+    ## @param nowMs Current millisecond timestamp.
+    ## @returns Estimated milliseconds remaining (`0` when done, `-1` if throughput is zero).
+    func etaMs(nowMs: int) -> int {
+        rem = this.totalBytes - this.doneBytes
+        if rem <= 0 { return 0 }
+        bps = this.bytesPerSec(nowMs)
+        if bps <= 0.0 { return -1 }
+        return int((float(rem) * 1000.0) / bps)
+    }
+
+    ## Serializes a structured JSON progress telemetry event line suitable for `--json` streams.
+    ## @param nowMs Current millisecond timestamp.
+    ## @returns Compact JSON string.
+    func toJson(nowMs: int) -> str {
+        o = json.object()
+        o.setStr("event", "transfer_progress")
+        o.setStr("transferId", this.transferId)
+        o.setStr("fileName", this.fileName)
+        o.setInt("doneBytes", this.doneBytes)
+        o.setInt("totalBytes", this.totalBytes)
+        o.setInt("skippedBytes", this.skippedBytes)
+        o.setFloat("percent", this.percent())
+        o.setFloat("bytesPerSec", this.bytesPerSec(nowMs))
+        o.setInt("etaMs", this.etaMs(nowMs))
+        o.setInt("ts", nowMs)
+        return o.stringify()
+    }
+}

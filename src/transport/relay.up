@@ -1,0 +1,390 @@
+##! Zero-knowledge blind E2EE relay server, relay client, and automatic NAT direct-to-relay fallback (relay forwards opaque ChaCha20-Poly1305 frames and never sees room keys or plaintext).
+
+import net
+import time
+import crypto
+import E2eeSession from core.crypto_e2ee
+import WireEnvelope, protoSanitizePeerName, protoSealEnvelope, protoOpenEnvelope from core.protocol
+import rawWriteStr, rawReadStr from transport.raw_io
+
+## Derives a one-way blind relay room slot token from `roomKey` so the relay server never learns `roomKey` or passphrase.
+## @param roomKey Master room key.
+## @returns 64-character lowercase hex relay slot identifier.
+func relayDeriveSlotToken(roomKey: str) -> str {
+    return crypto.sha256("upcom-v1-relay-slot|" + roomKey)
+}
+
+## Connected client slot held inside a blind RelayServer.
+class RelayPeerSlot {
+    fd: int
+    slot: str
+    peerName: str
+    joined: bool
+    rxBuf: str
+
+    ## Initializes a RelayPeerSlot for an accepted TCP descriptor.
+    ## @param fd Accepted client socket descriptor.
+    func init(fd: int) {
+        this.fd = fd
+        this.slot = ""
+        this.peerName = ""
+        this.joined = false
+        this.rxBuf = ""
+    }
+}
+
+## Blind zero-knowledge TCP relay server forwarding opaque E2EE ciphertext frames between peers sharing a derived slot token.
+class RelayServer {
+    bindHost: str
+    port: int
+    listenFd: int
+    running: bool
+    peers: List<RelayPeerSlot>
+    forwardedFrames: int
+    forwardedBytes: int
+    auditLog: List<str>
+
+    ## Constructs a RelayServer bound to `bindHost:port` (`0` selects an ephemeral port).
+    ## @param bindHost Local IPv4 bind host.
+    ## @param port Listening TCP port (`0` for ephemeral).
+    func init(bindHost: str, port: int) {
+        this.bindHost = bindHost
+        if this.bindHost == "" { this.bindHost = "127.0.0.1" }
+        this.port = port
+        this.listenFd = -1
+        this.running = false
+        this.peers = List<RelayPeerSlot>()
+        this.forwardedFrames = 0
+        this.forwardedBytes = 0
+        this.auditLog = List<str>()
+    }
+
+    ## Starts listening on TCP for blind relay connections.
+    ## @returns True on successful bind.
+    func start() -> bool {
+        lfd = net.listenReuse(this.bindHost, this.port, 64)
+        if lfd < 0 { return false }
+        net.setNonBlocking(lfd, true)
+        this.listenFd = lfd
+        this.port = net.port(lfd)
+        this.running = true
+        return true
+    }
+
+    ## Accepts pending incoming TCP connections onto the relay peer list.
+    func acceptPending() -> nil {
+        if this.listenFd < 0 { return }
+        for tries in range(16) {
+            cfd = net.acceptNb(this.listenFd)
+            if cfd < 0 { break }
+            net.setNoDelay(cfd, true)
+            net.setNonBlocking(cfd, true)
+            this.peers.push(RelayPeerSlot(cfd))
+        }
+    }
+
+    ## Records an opaque forwarded wire frame into the bounded inspection ring (max 64 entries) for security auditing.
+    ## @param wireLine Raw forwarded wire line.
+    func recordAudit(wireLine: str) -> nil {
+        if len(this.auditLog) >= 64 {
+            this.auditLog.remove(0)
+        }
+        this.auditLog.push(wireLine)
+    }
+
+    ## Checks whether any wire buffer or audit entry observed by this relay contains the substring `needle`.
+    ## Used in adversarial security tests to verify plaintext never leaks into the relay.
+    ## @param needle Plaintext substring to search for.
+    ## @returns True if `needle` appeared anywhere in relay buffers or audit logs.
+    func bufferContainsPlaintext(needle: str) -> bool {
+        if needle == "" { return false }
+        for i in range(len(this.auditLog)) {
+            if this.auditLog[i].contains(needle) { return true }
+        }
+        for i in range(len(this.peers)) {
+            if this.peers[i].rxBuf.contains(needle) { return true }
+        }
+        return false
+    }
+
+    ## Processes one newline-delimited protocol line received from `p`.
+    ## @param p Source RelayPeerSlot.
+    ## @param line Trimmed protocol line.
+    func handleLine(p: RelayPeerSlot, line: str) -> nil {
+        if line.startsWith("RJOIN|") {
+            parts = line.split("|")
+            if len(parts) != 3 { return }
+            slot = parts[1].trim()
+            pName = protoSanitizePeerName(parts[2])
+            if len(slot) != 64 || pName == "" { return }
+            p.slot = slot
+            p.peerName = pName
+            p.joined = true
+            _ = rawWriteStr(p.fd, "ROK|" + slot + "|" + pName + "\n")
+            return
+        }
+        if !p.joined || !line.startsWith("RFRAME|") { return }
+        rest = line.slice(7, len(line))
+        sep = rest.indexOf("|")
+        if sep <= 0 { return }
+        toPeer = rest.slice(0, sep).trim()
+        opaque = rest.slice(sep + 1, len(rest))
+        if opaque == "" { return }
+        outLine = "RFRAME|" + p.peerName + "|" + opaque + "\n"
+        this.recordAudit(outLine)
+        for i in range(len(this.peers)) {
+            dst = this.peers[i]
+            if dst.fd == p.fd || !dst.joined || dst.slot != p.slot { continue }
+            if toPeer == "all" || toPeer == dst.peerName {
+                w = rawWriteStr(dst.fd, outLine)
+                if w > 0 {
+                    this.forwardedFrames += 1
+                    this.forwardedBytes += w
+                }
+            }
+        }
+    }
+
+    ## Advances the relay server by accepting connections and forwarding any ready opaque frames.
+    ## @param sleepMs Optional poll sleep duration when idle.
+    ## @returns Number of lines processed during this step.
+    func step(sleepMs: int) -> int {
+        if !this.running { return 0 }
+        this.acceptPending()
+        handled = 0
+        dead = List<int>()
+        for i in range(len(this.peers)) {
+            p = this.peers[i]
+            chunk = rawReadStr(p.fd, 65536)
+            if chunk != "" {
+                p.rxBuf = p.rxBuf + chunk
+                while true {
+                    nl = p.rxBuf.indexOf("\n")
+                    if nl < 0 { break }
+                    ln = p.rxBuf.readN(0, nl).toStr().trim()
+                    p.rxBuf = p.rxBuf.readN(nl + 1, len(p.rxBuf) - nl - 1).toStr()
+                    if ln != "" {
+                        this.handleLine(p, ln)
+                        handled += 1
+                    }
+                }
+            } else if net.peerClosed(p.fd) {
+                dead.push(p.fd)
+            }
+        }
+        for di in range(len(dead)) {
+            dfd = dead[di]
+            net.closeFd(dfd)
+            for j in range(len(this.peers)) {
+                if this.peers[j].fd == dfd {
+                    this.peers.remove(j)
+                    break
+                }
+            }
+        }
+        if handled == 0 && sleepMs > 0 {
+            time.sleepMs(sleepMs)
+        }
+        return handled
+    }
+
+    ## Stops the relay server and closes all active sockets.
+    func stop() -> nil {
+        this.running = false
+        for i in range(len(this.peers)) {
+            net.closeFd(this.peers[i].fd)
+        }
+        this.peers.clear()
+        if this.listenFd >= 0 {
+            net.closeFd(this.listenFd)
+            this.listenFd = -1
+        }
+    }
+}
+
+## Client endpoint speaking the blind E2EE relay framing over TCP while keeping all envelopes end-to-end encrypted.
+class RelayClient {
+    fd: int
+    slot: str
+    peerName: str
+    connected: bool
+    rxBuf: str
+    err: str
+
+    ## Constructs a disconnected RelayClient.
+    func init() {
+        this.fd = -1
+        this.slot = ""
+        this.peerName = ""
+        this.connected = false
+        this.rxBuf = ""
+        this.err = ""
+    }
+
+    ## Connects to a blind RelayServer and joins the derived room slot without revealing `roomKey`.
+    ## @param relayHost Relay server IPv4/hostname.
+    ## @param relayPort Relay server TCP port.
+    ## @param roomKey Master room key (hashed locally into a one-way slot token).
+    ## @param peerName Desired peer handle.
+    ## @param timeoutMs Connect and handshake timeout in milliseconds.
+    ## @returns True on successful slot join.
+    func connect(relayHost: str, relayPort: int, roomKey: str, peerName: str, timeoutMs: int) -> bool {
+        this.close()
+        toMs = timeoutMs
+        if toMs <= 0 { toMs = 1500 }
+        fd = net.connectTimeout(relayHost, relayPort, toMs)
+        if fd < 0 {
+            this.err = "relay connect failed"
+            return false
+        }
+        net.setNoDelay(fd, true)
+        net.setTimeout(fd, toMs, toMs)
+        slot = relayDeriveSlotToken(roomKey)
+        clean = protoSanitizePeerName(peerName)
+        joinLine = "RJOIN|" + slot + "|" + clean + "\n"
+        if rawWriteStr(fd, joinLine) != len(joinLine) {
+            net.closeFd(fd)
+            this.err = "relay join write failed"
+            return false
+        }
+        deadline = time.nowMs() + toMs
+        while time.nowMs() < deadline {
+            ch = rawReadStr(fd, 4096)
+            if ch != "" {
+                this.rxBuf = this.rxBuf + ch
+                nl = this.rxBuf.indexOf("\n")
+                if nl >= 0 {
+                    ln = this.rxBuf.readN(0, nl).toStr().trim()
+                    this.rxBuf = this.rxBuf.readN(nl + 1, len(this.rxBuf) - nl - 1).toStr()
+                    if ln.startsWith("ROK|" + slot + "|") {
+                        this.fd = fd
+                        this.slot = slot
+                        this.peerName = clean
+                        this.connected = true
+                        return true
+                    }
+                    break
+                }
+            } else {
+                time.sleepMs(5)
+            }
+        }
+        net.closeFd(fd)
+        this.err = "relay join handshake failed"
+        return false
+    }
+
+    ## Seals `env` end-to-end with `sess` and forwards the opaque ciphertext through the blind relay.
+    ## @param sess End-to-end E2eeSession shared only with the remote peer (unknown to the relay).
+    ## @param toPeer Target peer handle or `"all"`.
+    ## @param env Application WireEnvelope to encrypt and send.
+    ## @returns True if transmitted cleanly.
+    func sendEncrypted(sess: E2eeSession, toPeer: str, env: WireEnvelope) -> bool {
+        if !this.connected || this.fd < 0 { return false }
+        sealed = protoSealEnvelope(sess, env).trim()
+        frame = "RFRAME|" + toPeer + "|" + sealed + "\n"
+        return rawWriteStr(this.fd, frame) == len(frame)
+    }
+
+    ## Reads and end-to-end decrypts the next relayed frame using `sess`.
+    ## @param sess End-to-end E2eeSession shared only with the remote peer.
+    ## @param timeoutMs Maximum wait time in milliseconds.
+    ## @returns Decrypted WireEnvelope (empty `kind` on timeout or authentication failure).
+    func recvEncrypted(sess: E2eeSession, timeoutMs: int) -> WireEnvelope {
+        empty = WireEnvelope()
+        if !this.connected || this.fd < 0 { return empty }
+        toMs = timeoutMs
+        if toMs <= 0 { toMs = 500 }
+        net.setNonBlocking(this.fd, true)
+        deadline = time.nowMs() + toMs
+        while time.nowMs() <= deadline {
+            nl = this.rxBuf.indexOf("\n")
+            if nl >= 0 {
+                ln = this.rxBuf.readN(0, nl).toStr().trim()
+                this.rxBuf = this.rxBuf.readN(nl + 1, len(this.rxBuf) - nl - 1).toStr()
+                if ln.startsWith("RFRAME|") {
+                    rest = ln.readN(7, len(ln) - 7).toStr()
+                    sep = rest.indexOf("|")
+                    if sep > 0 {
+                        sealed = rest.readN(sep + 1, len(rest) - sep - 1).toStr()
+                        return protoOpenEnvelope(sess, sealed)
+                    }
+                }
+                continue
+            }
+            ch = rawReadStr(this.fd, 65536)
+            if ch != "" {
+                this.rxBuf = this.rxBuf + ch
+            } else {
+                time.sleepMs(5)
+            }
+        }
+        return empty
+    }
+
+    ## Closes the relay socket connection cleanly.
+    func close() -> nil {
+        if this.fd >= 0 {
+            net.closeFd(this.fd)
+            this.fd = -1
+        }
+        this.connected = false
+        this.rxBuf = ""
+    }
+}
+
+## Outcome of automatic direct-TCP-with-E2EE-relay-fallback dialing.
+class RelayFallbackResult {
+    ok: bool
+    mode: str
+    directFd: int
+    relay: RelayClient
+    err: str
+
+    ## Constructs an empty RelayFallbackResult.
+    func init() {
+        this.ok = false
+        this.mode = ""
+        this.directFd = -1
+        this.relay = RelayClient()
+        this.err = ""
+    }
+}
+
+## Attempts a direct TCP connection to `directHost:directPort`, automatically falling back to the blind E2EE relay (`relayHost:relayPort`) when direct connectivity fails (NAT/firewall).
+## @param directHost Direct peer IPv4/hostname.
+## @param directPort Direct peer TCP port.
+## @param relayHost Fallback blind relay IPv4/hostname.
+## @param relayPort Fallback blind relay TCP port.
+## @param roomKey Master room key (never sent to relay).
+## @param peerName Peer handle.
+## @param timeoutMs Per-attempt timeout in milliseconds.
+## @returns RelayFallbackResult with `mode == "direct"` or `mode == "relay"`.
+func relayDialWithFallback(directHost: str, directPort: int, relayHost: str, relayPort: int, roomKey: str, peerName: str, timeoutMs: int) -> RelayFallbackResult {
+    res = RelayFallbackResult()
+    toMs = timeoutMs
+    if toMs <= 0 { toMs = 500 }
+    if directHost != "" && directPort > 0 {
+        dfd = net.connectTimeout(directHost, directPort, toMs)
+        if dfd >= 0 {
+            net.setNoDelay(dfd, true)
+            res.ok = true
+            res.mode = "direct"
+            res.directFd = dfd
+            return res
+        }
+    }
+    if relayHost != "" && relayPort > 0 {
+        rc = RelayClient()
+        if rc.connect(relayHost, relayPort, roomKey, peerName, toMs) {
+            res.ok = true
+            res.mode = "relay"
+            res.relay = rc
+            return res
+        }
+        res.err = rc.err
+        return res
+    }
+    res.err = "direct connection failed and no relay configured"
+    return res
+}

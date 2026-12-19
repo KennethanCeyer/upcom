@@ -1,0 +1,273 @@
+##! GroupHub frame encoding, zero-allocation peer-to-peer relay, true-E2EE Poly1305 re-tag forwarding, broadcast fan-out, and backpressure/telemetry accounting.
+
+import aeadHeaderBytes, aeadTagBytes, aeadBytesToHex from core.aead_bin
+import WireEnvelope, protoSealEnvelope, protoEncodeFastEnvelope, protoEnvelopeToJson, protoBinKindCode, protoBinPayloadSize, protoEncodeBinEnvelope, protoBinBytesEqStr from core.protocol
+import rawWriteAllFast, rawWriteStr, RawTxBuf from transport.raw_io
+import HubPeer from session.hub_room
+
+## Per-hub dispatch and backpressure telemetry counters updated across frame sends and relays.
+class HubDispatchStats {
+    txFrames: int
+    rxFrames: int
+    txBytes: int
+    rxBytes: int
+    backpressureDrops: int
+
+    ## Initializes zeroed dispatch counters.
+    func init() {
+        this.txFrames = 0
+        this.rxFrames = 0
+        this.txBytes = 0
+        this.rxBytes = 0
+        this.backpressureDrops = 0
+    }
+}
+
+## Encodes a WireEnvelope as a text line (`P|` for fast local IPC, `E|` for v1 encrypted TCP).
+## @param p Target HubPeer.
+## @param env WireEnvelope to encode.
+## @returns Newline-terminated wire frame string.
+func hubEncodeForPeer(p: HubPeer, env: WireEnvelope) -> str {
+    if p.fastPlain {
+        return protoEncodeFastEnvelope(env)
+    }
+    return protoSealEnvelope(p.sess, env)
+}
+
+## Sends a WireEnvelope to `p` using zero-copy v2 binary AEAD on TCP or fast local IPC/v1 fallback.
+## @param p Target HubPeer.
+## @param env WireEnvelope to transmit.
+## @param workBuf Reusable plaintext scratch buffer.
+## @param txBuf Reusable wire transmit buffer.
+## @param stats HubDispatchStats updated with frame/byte counts.
+## @returns True if all bytes were written cleanly.
+func hubSendEnvelopeToPeer(p: HubPeer, env: WireEnvelope, workBuf: RawTxBuf, txBuf: RawTxBuf, stats: HubDispatchStats) -> bool {
+    if !p.fastPlain && p.useBinV2 && p.sess.hasRawKeys {
+        kc = protoBinKindCode(env.kind)
+        ptLen = -1
+        if kc > 0 && kc != 4 {
+            need = protoBinPayloadSize(env)
+            if need > 0 {
+                ptPtr = workBuf.ensure(need + 1)
+                ptLen = protoEncodeBinEnvelope(env, ptPtr)
+            }
+        }
+        if ptLen < 0 {
+            kc = 0
+            rawJson = protoEnvelopeToJson(env)
+            ptLen = len(rawJson)
+            ptPtr = workBuf.ensure(ptLen + 1)
+            _ = ptPtr.writeStr(0, rawJson)
+        }
+        hdrTag = aeadHeaderBytes() + aeadTagBytes()
+        outPtr = txBuf.ensure(ptLen + hdrTag + 1)
+        frameLen = p.sess.sealBinFrame(kc, workBuf.mem.ptr(), ptLen, outPtr)
+        if frameLen <= 0 { return false }
+        if !rawWriteAllFast(p.fd, outPtr, frameLen, p.rxRaw.pk) {
+            stats.backpressureDrops += 1
+            return false
+        }
+        stats.txFrames += 1
+        stats.txBytes += frameLen
+        return true
+    }
+    frame = hubEncodeForPeer(p, env)
+    w = rawWriteStr(p.fd, frame)
+    if w == len(frame) {
+        stats.txFrames += 1
+        stats.txBytes += w
+        return true
+    }
+    stats.backpressureDrops += 1
+    return false
+}
+
+## Attempts a zero-allocation in-place direct relay for a `kindCode == 12` true-E2EE file chunk addressed to a single TCP v2 peer.
+## Returns `1` if relayed cleanly, `0` if full routing is needed, or `-(deadFd + 1)` if the destination socket failed.
+## @param p Source HubPeer.
+## @param peers Connected peer list.
+## @param hostName Host peer handle.
+## @param rp Pointer to start of verified v2 frame (`0x02` magic).
+## @param bodyLen Frame payload byte count.
+## @param stats Dispatch telemetry counters.
+## @returns `1` relayed, `0` fallback, or `-(deadFd + 1)` on write error.
+func hubTryFastE2eeRelay(p: HubPeer, peers: List<HubPeer>, hostName: str, rp: Ptr, bodyLen: int, stats: HubDispatchStats) -> int {
+    if bodyLen < 12 { return 0 }
+    ptPtr = rp.offset(aeadHeaderBytes())
+    fl = int(ptPtr.readU8(0)) & 255
+    tl = int(ptPtr.readU8(1)) & 255
+    if 12 + fl + tl > bodyLen || tl == 0 || !protoBinBytesEqStr(ptPtr.offset(12), fl, p.name) {
+        return 0
+    }
+    toPtr = ptPtr.offset(12 + fl)
+    if protoBinBytesEqStr(toPtr, tl, "all") || protoBinBytesEqStr(toPtr, tl, hostName) {
+        return 0
+    }
+    for di in range(len(peers)) {
+        dst = peers[di]
+        if dst.fd != p.fd && protoBinBytesEqStr(toPtr, tl, dst.name) && !dst.fastPlain && dst.useBinV2 && dst.sess.hasRawKeys {
+            flen = dst.sess.sealLinkAuthFrame(12, bodyLen, rp)
+            if flen > 0 && rawWriteAllFast(dst.fd, rp, flen, dst.rxRaw.pk) {
+                stats.txFrames += 1
+                stats.txBytes += flen
+                return 1
+            }
+            stats.backpressureDrops += 1
+            return -(dst.fd + 1)
+        }
+    }
+    return 0
+}
+
+## Attempts a zero-allocation in-place direct relay for a decrypted v2 binary envelope addressed to a single TCP v2 peer.
+## Returns `1` if relayed cleanly, `0` if full decoding/routing is needed, or `-(deadFd + 1)` if the destination write failed.
+## @param p Source HubPeer.
+## @param peers Connected peer list.
+## @param hostName Host peer handle.
+## @param kc Binary frame kind code (`1`, `2`, `3`, `5`, `11`).
+## @param rp Pointer to start of v2 frame buffer.
+## @param ptPtr Pointer to decrypted payload inside `rp`.
+## @param bodyLen Decrypted payload length.
+## @param stats Dispatch telemetry counters.
+## @returns `1` relayed, `0` fallback, or `-(deadFd + 1)` on write error.
+func hubTryFastDirectRelay(p: HubPeer, peers: List<HubPeer>, hostName: str, kc: int, rp: Ptr, ptPtr: Ptr, bodyLen: int, stats: HubDispatchStats) -> int {
+    hdrOff = 12
+    if kc == 3 { hdrOff = 32 }
+    if bodyLen < hdrOff { return 0 }
+    fl = int(ptPtr.readU8(0)) & 255
+    tl = int(ptPtr.readU8(1)) & 255
+    il = int(ptPtr.readU8(3)) & 255
+    if (kc == 1 || kc == 2) && il != 0 { return 0 }
+    if hdrOff + fl + tl > bodyLen || tl == 0 || !protoBinBytesEqStr(ptPtr.offset(hdrOff), fl, p.name) {
+        return 0
+    }
+    toPtr = ptPtr.offset(hdrOff + fl)
+    if protoBinBytesEqStr(toPtr, tl, "all") || protoBinBytesEqStr(toPtr, tl, hostName) {
+        return 0
+    }
+    for di in range(len(peers)) {
+        dst = peers[di]
+        if dst.fd != p.fd && protoBinBytesEqStr(toPtr, tl, dst.name) && !dst.fastPlain && dst.useBinV2 && dst.sess.hasRawKeys {
+            flen = dst.sess.sealBinFrame(kc, ptPtr, bodyLen, rp)
+            if flen > 0 && rawWriteAllFast(dst.fd, rp, flen, dst.rxRaw.pk) {
+                stats.txFrames += 1
+                stats.txBytes += flen
+                return 1
+            }
+            stats.backpressureDrops += 1
+            return -(dst.fd + 1)
+        }
+    }
+    return 0
+}
+
+## Fans out an envelope to every connected peer matching `env.toPeer` (excluding `senderName`) and returns any dead descriptors.
+## @param peers Connected peer list.
+## @param senderName Sender handle excluded from echo (pass `""` for host-originated broadcasts).
+## @param env WireEnvelope to fan out.
+## @param workBuf Reusable plaintext buffer.
+## @param txBuf Reusable transmit buffer.
+## @param stats Dispatch telemetry counters.
+## @returns List of peer descriptors that failed to write.
+func hubBroadcastEnvelope(peers: List<HubPeer>, senderName: str, env: WireEnvelope, workBuf: RawTxBuf, txBuf: RawTxBuf, stats: HubDispatchStats) -> List<int> {
+    dead = List<int>()
+    for i in range(len(peers)) {
+        p = peers[i]
+        if senderName != "" && p.name == senderName { continue }
+        if env.toPeer == "all" || env.toPeer == p.name {
+            if !hubSendEnvelopeToPeer(p, env, workBuf, txBuf, stats) {
+                dead.push(p.fd)
+            }
+        }
+    }
+    return dead
+}
+
+## Relays an unchanged true-E2EE (`kindCode == 12`) file chunk to all matching TCP v2 peers by Poly1305 re-tagging only.
+## Returns true if any matching recipient requires plaintext bridging (host or legacy/IPC peer).
+## @param senderName Authenticated sender handle.
+## @param peers Connected peer list.
+## @param hostName Host peer handle.
+## @param toPeer Target handle or `"all"`.
+## @param framePtr Start of verified v2 frame buffer.
+## @param bodyLen Byte length of E2EE chunk body.
+## @param stats Dispatch telemetry counters.
+## @param deadOut Output list appended with failed peer descriptors.
+## @returns True if plaintext decryption is required for host or legacy/IPC peers.
+func hubRelayE2eeToPeers(senderName: str, peers: List<HubPeer>, hostName: str, toPeer: str, framePtr: Ptr, bodyLen: int, stats: HubDispatchStats, deadOut: List<int>) -> bool {
+    needPlain = (toPeer == "all" || toPeer == hostName)
+    for i in range(len(peers)) {
+        dst = peers[i]
+        if dst.name == senderName { continue }
+        if toPeer == "all" || toPeer == dst.name {
+            if !dst.fastPlain && dst.useBinV2 && dst.sess.hasRawKeys {
+                flen = dst.sess.sealLinkAuthFrame(12, bodyLen, framePtr)
+                if flen > 0 && rawWriteAllFast(dst.fd, framePtr, flen, dst.rxRaw.pk) {
+                    stats.txFrames += 1
+                    stats.txBytes += flen
+                } else {
+                    stats.backpressureDrops += 1
+                    deadOut.push(dst.fd)
+                }
+            } else {
+                needPlain = true
+            }
+        }
+    }
+    return needPlain
+}
+
+## Bridges a decrypted true-E2EE chunk into v1 hex `file_chunk` frames for any matching legacy/IPC peer.
+## @param peers Connected peer list.
+## @param senderName Authenticated sender handle.
+## @param toPeer Target handle or `"all"`.
+## @param chanName Logical channel name.
+## @param tid Transfer identifier.
+## @param chunkIdx Zero-based chunk index.
+## @param chunkTotal Total chunk count.
+## @param ctPtr Pointer to decrypted plaintext chunk bytes.
+## @param ctLen Byte length of plaintext chunk.
+## @param workBuf Reusable plaintext buffer.
+## @param txBuf Reusable transmit buffer.
+## @param stats Dispatch telemetry counters.
+## @param deadOut Output list appended with failed peer descriptors.
+func hubBridgeE2eeToLegacy(peers: List<HubPeer>, senderName: str, toPeer: str, chanName: str, tid: str, chunkIdx: int, chunkTotal: int, ctPtr: Ptr, ctLen: int, workBuf: RawTxBuf, txBuf: RawTxBuf, stats: HubDispatchStats, deadOut: List<int>) -> nil {
+    for i in range(len(peers)) {
+        dst = peers[i]
+        if dst.name == senderName { continue }
+        if (toPeer == "all" || toPeer == dst.name) && (dst.fastPlain || !dst.useBinV2 || !dst.sess.hasRawKeys) {
+            env = WireEnvelope()
+            env.kind = "file_chunk"
+            env.fromPeer = senderName
+            env.toPeer = toPeer
+            env.channel = chanName
+            env.msgId = tid
+            env.chunkIdx = chunkIdx
+            env.chunkTotal = chunkTotal
+            env.dataHex = aeadBytesToHex(ctPtr, ctLen)
+            if !hubSendEnvelopeToPeer(dst, env, workBuf, txBuf, stats) {
+                deadOut.push(dst.fd)
+            }
+        }
+    }
+}
+
+## Computes the advertised IP string for a hub given its bind address and optional explicit override.
+## @param bindHost Local bind address.
+## @param advertisedHost Explicit advertised host override (may be empty).
+## @param localV6 Local IPv6 address candidate.
+## @param localV4 Local IPv4 address candidate.
+## @param bindIsV6 True when `bindHost` is an IPv6 literal.
+## @returns Resolved host string to embed inside the join code.
+func hubResolveAdvertisedHost(bindHost: str, advertisedHost: str, localV6: str, localV4: str, bindIsV6: bool) -> str {
+    adv = advertisedHost.trim()
+    if adv != "" { return adv }
+    if bindHost == "::1" { return "::1" }
+    if bindHost == "::" {
+        if localV6 != "" { return localV6 }
+        return localV4
+    }
+    if bindIsV6 { return bindHost }
+    if bindHost == "127.0.0.1" { return "127.0.0.1" }
+    return localV4
+}

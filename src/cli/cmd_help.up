@@ -1,0 +1,265 @@
+##! CLI help text, typo suggestion engine, shell completion generators, argument preparation, and `--json` NDJSON event formatting.
+
+import os
+import json
+import time
+import term
+import uiHeader, uiErr, uiInfo from cli.ui
+
+## Emits a single-line NDJSON CLI event object to stdout for automation pipelines.
+## @param event Event name (e.g. `"host_ready"`, `"sent"`, `"received"`, `"peer_discovered"`).
+## @param payload Extra JSON object fields serialized as a JSON string (or `"{}"`).
+func cmdPrintJsonEvent(event: str, payload: str) -> nil {
+    doc = json.parse(payload)
+    o = json.object()
+    if doc.isValid() && doc.kind() == "object" {
+        o = doc
+    }
+    o.setStr("event", event)
+    o.setInt("ts", time.nowMs())
+    print(o.stringify())
+}
+
+## Prints concise, usage-first help text for the `upcom` CLI.
+func cmdPrintHelp() -> nil {
+    print(uiHeader("upcom 0.1.0", "encrypted zero-server peer & agent communication"))
+    print("""
+Usage:
+  upcom host [--name N] [--local] [--ipv6] [--port P] [--ip IP] [--pass S] [--web-port P] [--no-web] [--2fa|--no-2fa] [--access open|allowlist] [--max-peers N] [--chat] [--json]
+  upcom join [<code>] [--name N] [--pass S] [--timeout MS] [--channel CH] [--listen] [--json]
+  upcom send [peer] <message|-> [--code C] [--name N] [--pass S] [--channel CH] [--limit-rate R] [--json]
+  upcom recv [--code C] [--from P] [--channel CH] [--out PATH] [--timeout MS] [--json]
+  upcom file [peer] <file|dir> [--code C] [--name N] [--pass S] [--channel CH] [--compress auto|deflate|zstd|none] [--limit-rate R] [--resume-id ID --chunks CSV] [--json]
+  upcom clip [peer] [text] [--code C] [--name N] [--pass S] [--json]
+  upcom discover [--port P] [--timeout MS] [--json]
+  upcom relay [--bind H] [--port P] [--serve-ms MS] [--json]
+  upcom peers [--code C] [--pass S] [--json]
+  upcom inbox [--json] [--clear]
+  upcom code [<code>] [--json]
+  upcom 2fa <status|setup|confirm|verify|recover|regen|disable|reset>
+  upcom doctor [<code>] [--json]
+  upcom plug [agent|all]
+  upcom unplug [agent|all]
+  upcom mcp
+  upcom upgrade [--check] [-v ver] [--from-source] [--dry-run] [--json]
+  upcom completion <bash|zsh|fish|pwsh>
+  upcom version""")
+}
+
+## Computes the Levenshtein edit distance between lowercase strings `a` and `b` for CLI typo suggestions.
+## @param a First string.
+## @param b Second string.
+## @returns Minimum single-character edits required to transform `a` into `b`.
+func cmdHelpEditDistance(a: str, b: str) -> int {
+    la = len(a)
+    lb = len(b)
+    if la == 0 { return lb }
+    if lb == 0 { return la }
+    prev = List<int>()
+    curr = List<int>()
+    for j in range(lb + 1) {
+        prev.push(j)
+        curr.push(0)
+    }
+    for i in range(1, la + 1) {
+        curr[0] = i
+        ca = a.byteAt(i - 1)
+        for j in range(1, lb + 1) {
+            cost = 1
+            if ca == b.byteAt(j - 1) { cost = 0 }
+            delC = prev[j] + 1
+            insC = curr[j - 1] + 1
+            subC = prev[j - 1] + cost
+            best = delC
+            if insC < best { best = insC }
+            if subC < best { best = subC }
+            curr[j] = best
+        }
+        for j in range(lb + 1) { prev[j] = curr[j] }
+    }
+    return prev[lb]
+}
+
+## Finds the closest matching command name from `candidates` for a mistyped `input` token.
+## @param input Unknown user-supplied command token.
+## @param candidates List of valid command names.
+## @returns Closest candidate if within edit-distance threshold, or empty string.
+func cmdHelpDidYouMean(input: str, candidates: List<str>) -> str {
+    q = input.trim().toLower()
+    if q == "" { return "" }
+    bestCand = ""
+    bestDist = 999
+    for i in range(len(candidates)) {
+        cand = candidates[i]
+        d = cmdHelpEditDistance(q, cand)
+        if cand.startsWith(q) && len(q) >= 2 && d > 1 { d = 1 }
+        if d < bestDist { bestDist = d; bestCand = cand }
+    }
+    maxDist = 2
+    if len(bestCand) >= 6 { maxDist = 3 }
+    if bestDist <= maxDist { return bestCand }
+    return ""
+}
+
+## Returns the bash completion script for `upcom`.
+## @returns Bash completion script text.
+func cmdCompBash() -> str {
+    return """# upcom bash completion — eval "$(upcom completion bash)"
+_upcom_complete() {
+    local cur prev words cword
+    cur="${COMP_WORDS[COMP_CWORD]}"
+    prev="${COMP_WORDS[COMP_CWORD-1]}"
+    local cmds="host join send recv file clip discover relay peers inbox code 2fa doctor plug unplug mcp upgrade completion version help"
+    if [[ ${COMP_CWORD} -eq 1 ]]; then
+        COMPREPLY=( $(compgen -W "${cmds}" -- "${cur}") )
+        return 0
+    fi
+    case "${COMP_WORDS[1]}" in
+        host) COMPREPLY=( $(compgen -W "--name --bind --ip --ipv6 --port --pass --local --web --no-web --web-port --2fa --no-2fa --access --max-peers --chat --json --no-color" -- "${cur}") ) ;;
+        join) COMPREPLY=( $(compgen -W "--name --pass --channel --timeout --listen --json --no-color" -- "${cur}") ) ;;
+        send) COMPREPLY=( $(compgen -W "--code --name --pass --channel --limit-rate --stdin --json --no-color" -- "${cur}") ) ;;
+        recv) COMPREPLY=( $(compgen -W "--code --from --channel --out --timeout --json --no-color" -- "${cur}") ) ;;
+        file) COMPREPLY=( $(compgen -W "--code --name --pass --channel --compress --limit-rate --resume-id --chunks --json --no-color" -- "${cur}") ) ;;
+        discover) COMPREPLY=( $(compgen -W "--port --timeout --host --json --no-color" -- "${cur}") ) ;;
+        relay) COMPREPLY=( $(compgen -W "--bind --port --serve-ms --json --no-color" -- "${cur}") ) ;;
+        clip|peers) COMPREPLY=( $(compgen -W "--code --name --pass --json --no-color" -- "${cur}") ) ;;
+        inbox) COMPREPLY=( $(compgen -W "--json --clear --no-color" -- "${cur}") ) ;;
+        doctor) COMPREPLY=( $(compgen -W "--json --no-color" -- "${cur}") ) ;;
+        2fa) COMPREPLY=( $(compgen -W "status setup confirm verify recover regen disable reset" -- "${cur}") ) ;;
+        plug|unplug) COMPREPLY=( $(compgen -W "all claude gemini codex cursor copilot opencode" -- "${cur}") ) ;;
+        upgrade) COMPREPLY=( $(compgen -W "--check --version --force --from-source --dry-run --pre --json --help" -- "${cur}") ) ;;
+        completion) COMPREPLY=( $(compgen -W "bash zsh fish pwsh" -- "${cur}") ) ;;
+    esac
+}
+complete -F _upcom_complete upcom"""
+}
+
+## Returns the zsh completion script for `upcom`.
+## @returns Zsh completion script text.
+func cmdCompZsh() -> str {
+    return """#compdef upcom
+# upcom zsh completion — eval "$(upcom completion zsh)"
+_upcom() {
+    local -a commands
+    commands=(
+        'host:start an encrypted P2P host and optional mobile web UI'
+        'join:join an encrypted group by code'
+        'send:send a message or piped stdin stream'
+        'recv:receive encrypted message or file stream to stdout or file'
+        'file:send a SHA-256 verified file or compressed directory stream'
+        'clip:push clipboard text to remote peer(s)'
+        'discover:discover LAN peers via UDP broadcast'
+        'relay:start a zero-knowledge blind E2EE relay server'
+        'peers:list connected peers'
+        'inbox:display persisted incoming messages'
+        'code:inspect or decode a join code'
+        '2fa:manage optional TOTP 2FA and recovery codes'
+        'doctor:check local network, protocol, and firewall reachability'
+        'plug:attach upcom MCP server and skill to AI coding agents'
+        'unplug:detach upcom MCP server from AI coding agents'
+        'mcp:run the stdio JSON-RPC 2.0 MCP server'
+        'upgrade:check or install upcom updates'
+        'completion:generate shell completion scripts'
+        'version:print upcom version'
+        'help:show CLI usage'
+    )
+    if (( CURRENT == 2 )); then _describe 'command' commands; return; fi
+    case "$words[2]" in
+        2fa) _values '2fa' status setup confirm verify recover regen disable reset ;;
+        plug|unplug) _values 'agent' all claude gemini codex cursor copilot opencode ;;
+        completion) _values 'shell' bash zsh fish pwsh ;;
+        upgrade) _arguments '--check' '--version' '--force' '--from-source' '--dry-run' '--pre' '--json' '--help' ;;
+        *) _arguments '--json' '--no-color' ;;
+    esac
+}
+compdef _upcom upcom"""
+}
+
+## Returns the fish completion script for `upcom`.
+## @returns Fish completion script text.
+func cmdCompFish() -> str {
+    return """# upcom fish completion — upcom completion fish | source
+set -l __upcom_cmds host join send recv file clip discover relay peers inbox code 2fa doctor plug unplug mcp upgrade completion version help
+complete -c upcom -n "not __fish_seen_subcommand_from $__upcom_cmds" -a "$__upcom_cmds"
+complete -c upcom -n "__fish_seen_subcommand_from 2fa" -a "status setup confirm verify recover regen disable reset"
+complete -c upcom -n "__fish_seen_subcommand_from plug unplug" -a "all claude gemini codex cursor copilot opencode"
+complete -c upcom -n "__fish_seen_subcommand_from completion" -a "bash zsh fish pwsh"
+complete -c upcom -n "__fish_seen_subcommand_from doctor discover peers host send recv file" -l json -d "JSON output"
+complete -c upcom -n "__fish_seen_subcommand_from upgrade" -l check -l force -l from-source -l dry-run -l pre -l json"""
+}
+
+## Returns the PowerShell completion script for `upcom`.
+## @returns PowerShell completion script text.
+func cmdCompPwsh() -> str {
+    return """# upcom PowerShell completion — upcom completion pwsh | Out-String | Invoke-Expression
+Register-ArgumentCompleter -Native -CommandName upcom -ScriptBlock {
+    param($wordToComplete, $commandAst, $cursorPosition)
+    $tokens = $commandAst.CommandElements
+    $cmds = @('host','join','send','recv','file','clip','discover','relay','peers','inbox','code','2fa','doctor','plug','unplug','mcp','upgrade','completion','version','help')
+    if ($tokens.Count -le 2) {
+        $cmds | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) }
+        return
+    }
+    $sub = $tokens[1].ToString()
+    $opts = switch ($sub) {
+        '2fa' { @('status','setup','confirm','verify','recover','regen','disable','reset') }
+        'plug' { @('all','claude','gemini','codex','cursor','copilot','opencode') }
+        'unplug' { @('all','claude','gemini','codex','cursor','copilot','opencode') }
+        'completion' { @('bash','zsh','fish','pwsh') }
+        'upgrade' { @('--check','--version','--force','--from-source','--dry-run','--pre','--json') }
+        default { @('--json','--no-color','--help') }
+    }
+    $opts | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) }
+}"""
+}
+
+## Generates a shell completion script for `bash`, `zsh`, `fish`, or `pwsh`.
+## @param shellName Target shell identifier.
+## @returns Ready-to-source completion script, or empty string for unsupported shell names.
+func cmdHelpCompletionScript(shellName: str) -> str {
+    sh = shellName.trim().toLower()
+    if sh == "bash" { return cmdCompBash() }
+    if sh == "zsh" { return cmdCompZsh() }
+    if sh == "fish" { return cmdCompFish() }
+    if sh == "pwsh" || sh == "powershell" { return cmdCompPwsh() }
+    return ""
+}
+
+## Runs `upcom completion <bash|zsh|fish|pwsh>` to print clean, pipe-safe shell completion scripts.
+## @param args CLI arguments starting after `completion`.
+## @returns Process exit code.
+func cmdCompletion(args: List<str>) -> int {
+    if len(args) < 1 {
+        print(uiErr("usage: upcom completion <bash|zsh|fish|pwsh>"))
+        return 1
+    }
+    script = cmdHelpCompletionScript(args[0])
+    if script == "" {
+        print(uiErr("unsupported shell: " + args[0]))
+        sugg = cmdHelpDidYouMean(args[0], ["bash", "zsh", "fish", "pwsh", "powershell"])
+        if sugg != "" { print(uiInfo("did you mean: upcom completion " + sugg + "?")) }
+        return 1
+    }
+    print(script)
+    return 0
+}
+
+## Configures ANSI color mode cleanly for TTY vs piped non-TTY output and strips `--no-color`/`--plain` flags.
+## @param rawArgs Raw command-line arguments.
+## @param isTty True when stdout is connected to an interactive terminal.
+## @returns Filtered argument list.
+func cmdHelpPrepareArgs(rawArgs: List<str>, isTty: bool) -> List<str> {
+    args = List<str>()
+    noColor = !isTty
+    if os.env("NO_COLOR") != "" { noColor = true }
+    if os.env("FORCE_COLOR") == "1" { noColor = false }
+    for i in range(len(rawArgs)) {
+        if rawArgs[i] == "--no-color" || rawArgs[i] == "--plain" {
+            noColor = true
+        } else {
+            args.push(rawArgs[i])
+        }
+    }
+    if noColor { term.setColor(false) }
+    return args
+}

@@ -1,0 +1,281 @@
+##! Operational and security CLI subcommands (`doctor`, `discover`, `relay`, `plug`/`unplug`, and `2fa` TOTP management).
+
+import os
+import io
+import json
+import net
+import term
+import time
+import signal
+import codeFormatHostPort from core.code
+import net6Supported from transport.net6
+import ipcSupported from transport.ipc_peer
+import rawIoSupported from transport.raw_io
+import udpDiscoveryPort, udpDiscoverLanPeers from transport.udp_probe
+import RelayServer from transport.relay
+import protoDefaultPeerName from core.protocol
+import storeTotpFile from session.store
+import totpLoadFile, totpSaveFile, totpFormatSecret from core.totp
+import fwRunDoctor from platform.firewall
+import plugAttach, plugDetach from agent.plug
+import uiHeader, uiOk, uiWarn, uiErr, uiInfo, uiKv from cli.ui
+import cmdHelpDidYouMean, cmdPrintJsonEvent from cli.cmd_help
+
+## Runs `upcom doctor [<code>] [--json]` to inspect local network, protocol capabilities, clipboard, and optional remote reachability.
+## @param args CLI arguments starting after `doctor`.
+## @returns Process exit code.
+func cmdDoctorImpl(args: List<str>) -> int {
+    codeStr = ""; jsonMode = false
+    for i in range(len(args)) {
+        if args[i] == "--json" { jsonMode = true }
+        else if !args[i].startsWith("-") && codeStr == "" { codeStr = args[i] }
+    }
+    rep = fwRunDoctor(codeStr, 1500)
+    protoVer = "v1-text"
+    if rawIoSupported() { protoVer = "v2-aead-bin" }
+    if jsonMode {
+        o = json.object()
+        o.setStr("localIpv4", rep.localIp)
+        if rep.localIpv6 != "" { o.setStr("localIpv6", rep.localIpv6) }
+        o.setBool("tcpBindOk", rep.tcpBindOk); o.setBool("ipv6BindOk", rep.ipv6BindOk)
+        o.setBool("udpBindOk", rep.udpBindOk); o.setBool("ipcSupported", ipcSupported())
+        o.setBool("ipv6Supported", net6Supported()); o.setStr("protocolVersion", protoVer)
+        o.setStr("clipboard", rep.clipBackend)
+        if rep.targetChecked {
+            o.setStr("targetHost", rep.targetHost); o.setInt("targetPort", rep.targetPort)
+            o.setBool("targetReachable", rep.targetReachable)
+        }
+        nArr = json.array()
+        for ni in range(len(rep.notes)) { nArr.pushStr(rep.notes[ni]) }
+        o.set("notes", nArr)
+        print(o.stringify())
+        return 0
+    }
+    print(uiHeader("upcom doctor", "network & firewall check"))
+    print(uiKv("local ipv4", rep.localIp))
+    if rep.localIpv6 != "" { print(uiKv("local ipv6", rep.localIpv6)) }
+    if rep.tcpBindOk { print(uiOk("tcp ipv4 listener bind")) } else { print(uiErr("tcp ipv4 listener bind")) }
+    if rep.ipv6BindOk { print(uiOk("tcp ipv6 listener bind")) } else { print(uiWarn("tcp ipv6 listener bind")) }
+    if rep.udpBindOk { print(uiOk("udp probe bind")) } else { print(uiErr("udp probe bind")) }
+    print(uiKv("protocol", protoVer))
+    print(uiKv("clipboard", rep.clipBackend))
+    if rep.targetChecked {
+        if rep.targetReachable { print(uiOk("reachable " + codeFormatHostPort(rep.targetHost, rep.targetPort))) }
+        else { print(uiWarn("unreachable " + codeFormatHostPort(rep.targetHost, rep.targetPort))) }
+    }
+    for i in range(len(rep.notes)) { print("  " + term.dim(rep.notes[i])) }
+    return 0
+}
+
+## Runs `upcom discover [--host H] [--port P] [--timeout MS] [--json]` to discover active LAN peers via UDP broadcast.
+## @param args CLI arguments starting after `discover`.
+## @returns Process exit code.
+func cmdDiscoverImpl(args: List<str>) -> int {
+    queryHost = "255.255.255.255"; port = udpDiscoveryPort(); toMs = 500; jsonMode = false
+    i = 0
+    while i < len(args) {
+        if args[i] == "--host" && i + 1 < len(args) { i += 1; queryHost = args[i] }
+        else if args[i] == "--port" && i + 1 < len(args) { i += 1; port = args[i].toInt() }
+        else if args[i] == "--timeout" && i + 1 < len(args) { i += 1; toMs = args[i].toInt() }
+        else if args[i] == "--json" { jsonMode = true }
+        i += 1
+    }
+    peers = udpDiscoverLanPeers(queryHost, port, "", toMs)
+    if jsonMode {
+        o = json.object(); arr = json.array()
+        for pi in range(len(peers)) { arr.push(json.parse(peers[pi].toJson())) }
+        o.set("peers", arr); o.setInt("count", len(peers))
+        cmdPrintJsonEvent("lan_discovered", o.stringify())
+        return 0
+    }
+    if len(peers) == 0 {
+        print(uiInfo("no LAN peers discovered on " + queryHost + ":" + str(port)))
+        return 0
+    }
+    print(uiHeader("upcom discover", str(len(peers)) + " LAN peer(s) found"))
+    for pi in range(len(peers)) {
+        p = peers[pi]
+        print(uiKv(p.name, p.host + ":" + str(p.port) + " [" + p.source + "]"))
+    }
+    return 0
+}
+
+## Runs `upcom relay [--bind H] [--port P] [--serve-ms MS] [--json]` to host a zero-knowledge blind E2EE relay server.
+## @param args CLI arguments starting after `relay`.
+## @returns Process exit code.
+func cmdRelayImpl(args: List<str>) -> int {
+    bindHost = "0.0.0.0"; port = 0; serveMs = 0; jsonMode = false
+    i = 0
+    while i < len(args) {
+        if args[i] == "--bind" && i + 1 < len(args) { i += 1; bindHost = args[i] }
+        else if args[i] == "--port" && i + 1 < len(args) { i += 1; port = args[i].toInt() }
+        else if args[i] == "--serve-ms" && i + 1 < len(args) { i += 1; serveMs = args[i].toInt() }
+        else if args[i] == "--json" { jsonMode = true }
+        i += 1
+    }
+    srv = RelayServer(bindHost, port)
+    if !srv.start() { print(uiErr("failed to bind relay on " + bindHost + ":" + str(port))); return 1 }
+    if jsonMode {
+        o = json.object(); o.setStr("bind", bindHost); o.setInt("port", srv.port)
+        cmdPrintJsonEvent("relay_ready", o.stringify())
+    } else {
+        print(uiHeader("upcom relay", "zero-knowledge blind E2EE relay"))
+        print(uiKv("listen", bindHost + ":" + str(srv.port)))
+    }
+    io.flush()
+    endMs = 0
+    if serveMs > 0 { endMs = time.nowMs() + serveMs }
+    else { signal.watch(signal.sigInt()); signal.watch(signal.sigTerm()) }
+    while srv.running {
+        if serveMs > 0 {
+            if time.nowMs() >= endMs { break }
+            _ = srv.step(10)
+        } else {
+            if signal.received(signal.sigInt()) || signal.received(signal.sigTerm()) { break }
+            _ = srv.step(25)
+        }
+    }
+    srv.stop()
+    return 0
+}
+
+## Runs `upcom plug [agent|all]` or `upcom unplug [agent|all]` for one-line AI agent integration.
+## @param detach True for `unplug`, false for `plug`.
+## @param args CLI arguments after `plug`/`unplug`.
+## @returns Process exit code.
+func cmdPlugImpl(detach: bool, args: List<str>) -> int {
+    target = "all"
+    if len(args) >= 1 { target = args[0] }
+    if detach {
+        removed = plugDetach(target)
+        if len(removed) == 0 { print(uiInfo("no attached agents found")); return 0 }
+        print(uiOk("detached from " + removed.join(", ")))
+        return 0
+    }
+    res = plugAttach(target)
+    if len(res.agents) == 0 {
+        print(uiWarn("no matching AI agents detected (pass claude, gemini, codex, cursor, copilot, or opencode)"))
+        return 1
+    }
+    print(uiOk("attached upcom skill + MCP to " + res.agents.join(", ")))
+    return 0
+}
+
+## Handles `upcom 2fa setup` and `upcom 2fa status` operations.
+## @param sub Subcommand (`"status"` or `"setup"`).
+## @param args Full arguments list after `2fa`.
+## @param fp Path to TOTP state file.
+## @param nowMs Current millisecond timestamp.
+## @returns Process exit code.
+func cmdTwoFactorSetupStatus(sub: str, args: List<str>, fp: str, nowMs: int) -> int {
+    st = totpLoadFile(fp)
+    if sub == "status" {
+        print(uiHeader("upcom 2fa", "optional TOTP (Google Authenticator / KeePass)"))
+        enStr = "off (optional)"; if st.enabled { enStr = "enabled" }
+        print(uiKv("status", enStr))
+        if st.enabled {
+            print(uiKv("label", st.label))
+            print(uiKv("account", st.issuer + ":" + st.account))
+            print(uiKv("recovery", str(st.remainingCodes()) + "/" + str(len(st.recoveryCodes)) + " codes left"))
+        }
+        remLock = st.lockoutRemainingSec(nowMs)
+        if remLock > 0 { print(uiWarn("locked for " + str(remLock) + "s")) }
+        return 0
+    }
+    issuer = "upcom"; account = protoDefaultPeerName(os.hostname(), net.localIpv4())
+    label = "Google Authenticator / KeePass"; curCode = ""
+    i = 1
+    while i < len(args) {
+        if args[i] == "--issuer" && i + 1 < len(args) { i += 1; issuer = args[i] }
+        else if args[i] == "--account" && i + 1 < len(args) { i += 1; account = args[i] }
+        else if args[i] == "--label" && i + 1 < len(args) { i += 1; label = args[i] }
+        else if args[i] == "--current" && i + 1 < len(args) { i += 1; curCode = args[i] }
+        i += 1
+    }
+    if st.enabled {
+        if curCode == "" { print(uiErr("2FA is already enabled; pass --current <totp|recovery> to rotate")); return 1 }
+        vr = st.verify(curCode, nowMs, true)
+        if !vr.ok { totpSaveFile(fp, st); print(uiErr(vr.err)); return 1 }
+    }
+    uri = st.beginSetup(issuer, account, label, nowMs)
+    totpSaveFile(fp, st)
+    print(uiHeader("upcom 2fa setup", "add to Google Authenticator or KeePassXC"))
+    print(uiKv("secret", totpFormatSecret(st.pendingSecret)))
+    print(uiKv("otpauth", uri))
+    print(uiInfo("next: run `upcom 2fa confirm <6-digit-code>` within 10 minutes"))
+    return 0
+}
+
+## Runs `upcom 2fa <status|setup|confirm|verify|recover|regen|disable|reset>` to manage optional TOTP 2FA and recovery codes.
+## @param args CLI arguments starting after `2fa`.
+## @returns Process exit code.
+func cmdTwoFactorImpl(args: List<str>) -> int {
+    fp = storeTotpFile(); nowMs = time.nowMs()
+    sub = "status"
+    if len(args) >= 1 { sub = args[0] }
+    if sub == "status" || sub == "setup" { return cmdTwoFactorSetupStatus(sub, args, fp, nowMs) }
+    st = totpLoadFile(fp)
+
+    if sub == "confirm" {
+        if len(args) < 2 { print(uiErr("usage: upcom 2fa confirm <6-digit-code>")); return 1 }
+        codes = st.confirmSetup(args[1], nowMs); totpSaveFile(fp, st)
+        if len(codes) == 0 { print(uiErr("invalid or expired verification code")); return 1 }
+        print(uiOk("2FA enabled (" + st.label + ")"))
+        print(uiWarn("save these 10 single-use recovery codes in KeePass or offline (shown once only):"))
+        for ci in range(len(codes)) { print("  " + codes[ci]) }
+        return 0
+    }
+    if sub == "verify" {
+        if len(args) < 2 { print(uiErr("usage: upcom 2fa verify <6-digit-code|recovery-code>")); return 1 }
+        vr = st.verify(args[1], nowMs, true); totpSaveFile(fp, st)
+        if !vr.ok { print(uiErr(vr.err)); return 1 }
+        print(uiOk("2FA verified via " + vr.method + " (" + str(vr.remainingRecoveryCodes) + " recovery codes left)"))
+        return 0
+    }
+    if sub == "recover" {
+        if len(args) < 2 { print(uiErr("usage: upcom 2fa recover <recovery-code> [--disable]")); return 1 }
+        doDisable = false
+        for i in range(2, len(args)) { if args[i] == "--disable" { doDisable = true } }
+        if doDisable {
+            vr = st.recoverAndDisable(args[1], nowMs); totpSaveFile(fp, st)
+            if !vr.ok { print(uiErr(vr.err)); return 1 }
+            print(uiOk("recovery code accepted; 2FA disabled safely. Run `upcom 2fa setup` to re-enroll."))
+            return 0
+        }
+        vr = st.verify(args[1], nowMs, true); totpSaveFile(fp, st)
+        if !vr.ok { print(uiErr(vr.err)); return 1 }
+        print(uiOk("recovery code accepted (" + str(vr.remainingRecoveryCodes) + " codes left)"))
+        return 0
+    }
+    if sub == "regen" {
+        if len(args) < 2 { print(uiErr("usage: upcom 2fa regen <6-digit-totp>")); return 1 }
+        codes = st.regenerateRecoveryCodes(args[1], nowMs); totpSaveFile(fp, st)
+        if len(codes) == 0 { print(uiErr("valid 6-digit TOTP code required to regenerate recovery codes")); return 1 }
+        print(uiOk("10 new single-use recovery codes generated (old codes invalidated):"))
+        for ci in range(len(codes)) { print("  " + codes[ci]) }
+        return 0
+    }
+    if sub == "disable" {
+        if len(args) < 2 { print(uiErr("usage: upcom 2fa disable <6-digit-totp|recovery-code>")); return 1 }
+        vr = st.disableWithCode(args[1], nowMs); totpSaveFile(fp, st)
+        if !vr.ok { print(uiErr(vr.err)); return 1 }
+        print(uiOk("2FA disabled"))
+        return 0
+    }
+    if sub == "reset" {
+        hasBg = false; confirmed = false; i = 1
+        while i < len(args) {
+            if args[i] == "--break-glass" { hasBg = true }
+            else if args[i] == "--confirm" && i + 1 < len(args) && args[i + 1] == "RESET_2FA" { i += 1; confirmed = true }
+            i += 1
+        }
+        if !hasBg || !confirmed { print(uiErr("refused: local break-glass reset requires `--break-glass --confirm RESET_2FA`")); return 1 }
+        st.disableUnchecked(); totpSaveFile(fp, st)
+        print(uiWarn("2FA disabled via local break-glass reset. Run `upcom 2fa setup` to re-enroll."))
+        return 0
+    }
+    print(uiErr("unknown 2fa subcommand: " + sub))
+    sugg2fa = cmdHelpDidYouMean(sub, ["status", "setup", "confirm", "verify", "recover", "regen", "disable", "reset"])
+    if sugg2fa != "" { print(uiInfo("did you mean: upcom 2fa " + sugg2fa + "?")) }
+    return 1
+}

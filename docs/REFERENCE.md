@@ -410,13 +410,26 @@ Detaches `upcom` from one named agent or all detected local agents while keeping
 
 ---
 
-# Module `cli.commands`
+# Module `cli.cmd_help`
 
-Source: `src/cli/commands.up`
+Source: `src/cli/cmd_help.up`
 
-Command-line router for all upcom subcommands with concise minimalist output and firewall fallback guidance.
+CLI help text, typo suggestion engine, shell completion generators, argument preparation, and `--json` NDJSON event formatting.
 
 ## Functions
+
+### `cmdPrintJsonEvent`
+
+```up
+func cmdPrintJsonEvent(event: str, payload: str)
+```
+
+Emits a single-line NDJSON CLI event object to stdout for automation pipelines.
+
+| Parameter | Description |
+| --- | --- |
+| `event` | Event name (e.g. `"host_ready"`, `"sent"`, `"received"`, `"peer_discovered"`). |
+| `payload` | Extra JSON object fields serialized as a JSON string (or `"{}"`). |
 
 ### `cmdPrintHelp`
 
@@ -425,6 +438,397 @@ func cmdPrintHelp()
 ```
 
 Prints concise, usage-first help text for the `upcom` CLI.
+
+### `cmdHelpEditDistance`
+
+```up
+func cmdHelpEditDistance(a: str, b: str) -> int
+```
+
+Computes the Levenshtein edit distance between lowercase strings `a` and `b` for CLI typo suggestions.
+
+| Parameter | Description |
+| --- | --- |
+| `a` | First string. |
+| `b` | Second string. |
+
+**Returns:** Minimum single-character edits required to transform `a` into `b`.
+
+### `cmdHelpDidYouMean`
+
+```up
+func cmdHelpDidYouMean(input: str, candidates: List<str>) -> str
+```
+
+Finds the closest matching command name from `candidates` for a mistyped `input` token.
+
+| Parameter | Description |
+| --- | --- |
+| `input` | Unknown user-supplied command token. |
+| `candidates` | List of valid command names. |
+
+**Returns:** Closest candidate if within edit-distance threshold, or empty string.
+
+### `cmdCompBash`
+
+```up
+func cmdCompBash() -> str
+```
+
+Returns the bash completion script for `upcom`.
+
+**Returns:** Bash completion script text.
+
+### `cmdCompZsh`
+
+```up
+func cmdCompZsh() -> str
+```
+
+Returns the zsh completion script for `upcom`.
+
+**Returns:** Zsh completion script text.
+
+### `cmdCompFish`
+
+```up
+func cmdCompFish() -> str
+```
+
+Returns the fish completion script for `upcom`.
+
+**Returns:** Fish completion script text.
+
+### `cmdCompPwsh`
+
+```up
+func cmdCompPwsh() -> str
+```
+
+Returns the PowerShell completion script for `upcom`.
+
+**Returns:** PowerShell completion script text.
+
+### `cmdHelpCompletionScript`
+
+```up
+func cmdHelpCompletionScript(shellName: str) -> str
+```
+
+Generates a shell completion script for `bash`, `zsh`, `fish`, or `pwsh`.
+
+| Parameter | Description |
+| --- | --- |
+| `shellName` | Target shell identifier. |
+
+**Returns:** Ready-to-source completion script, or empty string for unsupported shell names.
+
+### `cmdCompletion`
+
+```up
+func cmdCompletion(args: List<str>) -> int
+```
+
+Runs `upcom completion <bash|zsh|fish|pwsh>` to print clean, pipe-safe shell completion scripts.
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `completion`. |
+
+**Returns:** Process exit code.
+
+### `cmdHelpPrepareArgs`
+
+```up
+func cmdHelpPrepareArgs(rawArgs: List<str>, isTty: bool) -> List<str>
+```
+
+Configures ANSI color mode cleanly for TTY vs piped non-TTY output and strips `--no-color`/`--plain` flags.
+
+| Parameter | Description |
+| --- | --- |
+| `rawArgs` | Raw command-line arguments. |
+| `isTty` | True when stdout is connected to an interactive terminal. |
+
+**Returns:** Filtered argument list.
+
+---
+
+# Module `cli.cmd_ops`
+
+Source: `src/cli/cmd_ops.up`
+
+Operational and security CLI subcommands (`doctor`, `discover`, `relay`, `plug`/`unplug`, and `2fa` TOTP management).
+
+## Functions
+
+### `cmdDoctorImpl`
+
+```up
+func cmdDoctorImpl(args: List<str>) -> int
+```
+
+Runs `upcom doctor [<code>] [--json]` to inspect local network, protocol capabilities, clipboard, and optional remote reachability.
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `doctor`. |
+
+**Returns:** Process exit code.
+
+### `cmdDiscoverImpl`
+
+```up
+func cmdDiscoverImpl(args: List<str>) -> int
+```
+
+Runs `upcom discover [--host H] [--port P] [--timeout MS] [--json]` to discover active LAN peers via UDP broadcast.
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `discover`. |
+
+**Returns:** Process exit code.
+
+### `cmdRelayImpl`
+
+```up
+func cmdRelayImpl(args: List<str>) -> int
+```
+
+Runs `upcom relay [--bind H] [--port P] [--serve-ms MS] [--json]` to host a zero-knowledge blind E2EE relay server.
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `relay`. |
+
+**Returns:** Process exit code.
+
+### `cmdPlugImpl`
+
+```up
+func cmdPlugImpl(detach: bool, args: List<str>) -> int
+```
+
+Runs `upcom plug [agent|all]` or `upcom unplug [agent|all]` for one-line AI agent integration.
+
+| Parameter | Description |
+| --- | --- |
+| `detach` | True for `unplug`, false for `plug`. |
+| `args` | CLI arguments after `plug`/`unplug`. |
+
+**Returns:** Process exit code.
+
+### `cmdTwoFactorSetupStatus`
+
+```up
+func cmdTwoFactorSetupStatus(sub: str, args: List<str>, fp: str, nowMs: int) -> int
+```
+
+Handles `upcom 2fa setup` and `upcom 2fa status` operations.
+
+| Parameter | Description |
+| --- | --- |
+| `sub` | Subcommand (`"status"` or `"setup"`). |
+| `args` | Full arguments list after `2fa`. |
+| `fp` | Path to TOTP state file. |
+| `nowMs` | Current millisecond timestamp. |
+
+**Returns:** Process exit code.
+
+### `cmdTwoFactorImpl`
+
+```up
+func cmdTwoFactorImpl(args: List<str>) -> int
+```
+
+Runs `upcom 2fa <status|setup|confirm|verify|recover|regen|disable|reset>` to manage optional TOTP 2FA and recovery codes.
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `2fa`. |
+
+**Returns:** Process exit code.
+
+---
+
+# Module `cli.cmd_session`
+
+Source: `src/cli/cmd_session.up`
+
+Session lifecycle CLI subcommands (`host`, `join`, `peers`, `inbox`, `code`) with multi-recipient room ACL options and `--json` NDJSON event streams.
+
+## Functions
+
+### `cmdHostImpl`
+
+```up
+func cmdHostImpl(args: List<str>) -> int
+```
+
+Runs `upcom host` to bind TCP/UDP (and optional uplift Web UI) and serve the encrypted group with optional room ACL and `--json` events.
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `host`. |
+
+**Returns:** Process exit code.
+
+### `cmdJoinImpl`
+
+```up
+func cmdJoinImpl(args: List<str>) -> int
+```
+
+Runs `upcom join [<code>]` to connect to a hosted group (interactive shell or headless `--listen` / `--json` event stream).
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `join`. |
+
+**Returns:** Process exit code.
+
+### `cmdPeersImpl`
+
+```up
+func cmdPeersImpl(args: List<str>) -> int
+```
+
+Runs `upcom peers [--code C] [--pass S] [--json]` to inspect active peers in the group.
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `peers`. |
+
+**Returns:** Process exit code.
+
+### `cmdInboxImpl`
+
+```up
+func cmdInboxImpl(args: List<str>) -> int
+```
+
+Runs `upcom inbox [--json] [--clear]` to display persisted incoming messages and received files.
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `inbox`. |
+
+**Returns:** Process exit code.
+
+### `cmdCodeImpl`
+
+```up
+func cmdCodeImpl(args: List<str>) -> int
+```
+
+Runs `upcom code [<code>] [--json]` to inspect the active code or decode a provided join code.
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `code`. |
+
+**Returns:** Process exit code.
+
+---
+
+# Module `cli.cmd_transfer`
+
+Source: `src/cli/cmd_transfer.up`
+
+Data transfer CLI subcommands (`send`, `recv`, `file`, `clip`) supporting stdin-to-stdout pipe streaming, safe directory streaming with adaptive compression, `--limit-rate`, chunk resume, and `--json` events.
+
+## Functions
+
+### `cmdReadStdinBytes`
+
+```up
+func cmdReadStdinBytes() -> Bytes
+```
+
+Reads all available binary bytes from stdin until EOF (`io.readByte() < 0`) into a contiguous `Bytes` buffer.
+
+**Returns:** Raw stdin bytes.
+
+### `cmdWriteStdoutBytes`
+
+```up
+func cmdWriteStdoutBytes(data: Bytes) -> bool
+```
+
+Writes raw binary `Bytes` directly to stdout (using POSIX `write(1, ...)` for binary safety, falling back to `io.print`).
+
+| Parameter | Description |
+| --- | --- |
+| `data` | Raw bytes to write to stdout. |
+
+**Returns:** True if all bytes were written.
+
+### `cmdSendImpl`
+
+```up
+func cmdSendImpl(args: List<str>) -> int
+```
+
+Runs `upcom send [peer] <message|->` supporting one-shot encrypted messages and stdin pipe streaming (`cat dump.sql | upcom send`).
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `send`. |
+
+**Returns:** Process exit code.
+
+### `cmdRecvImpl`
+
+```up
+func cmdRecvImpl(args: List<str>) -> int
+```
+
+Runs `upcom recv [--code C] [--from P] [--channel CH] [--out PATH] [--timeout MS] [--json]` to receive an encrypted stream or message to stdout or disk (`upcom recv > dump.sql`).
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `recv`. |
+
+**Returns:** Process exit code.
+
+### `cmdFileImpl`
+
+```up
+func cmdFileImpl(args: List<str>) -> int
+```
+
+Runs `upcom file [peer] <file|dir>` for binary-safe encrypted file or safe directory streaming with adaptive compression, `--limit-rate`, and chunk resume.
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `file`. |
+
+**Returns:** Process exit code.
+
+### `cmdClipImpl`
+
+```up
+func cmdClipImpl(args: List<str>) -> int
+```
+
+Runs `upcom clip <peer|all> [text]` to push local clipboard or text to remote peer(s).
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `clip`. |
+
+**Returns:** Process exit code.
+
+---
+
+# Module `cli.commands`
+
+Source: `src/cli/commands.up`
+
+Thin top-level CLI router dispatching `upcom` subcommands to modular `cmd_help`, `cmd_session`, `cmd_transfer`, and `cmd_ops` handlers.
+
+## Functions
 
 ### `cmdEditDistance`
 
@@ -439,7 +843,7 @@ Computes the Levenshtein edit distance between lowercase strings `a` and `b` for
 | `a` | First string. |
 | `b` | Second string. |
 
-**Returns:** Minimum single-character edits required to transform `a` into `b`.
+**Returns:** Minimum single-character edit distance.
 
 ### `cmdDidYouMean`
 
@@ -466,23 +870,9 @@ Generates a shell completion script for `bash`, `zsh`, `fish`, or `pwsh`.
 
 | Parameter | Description |
 | --- | --- |
-| `shellName` | Target shell identifier (`bash`, `zsh`, `fish`, `pwsh`, or `powershell`). |
+| `shellName` | Target shell identifier. |
 
-**Returns:** Ready-to-source completion script, or empty string for unsupported shell names.
-
-### `cmdCompletion`
-
-```up
-func cmdCompletion(args: List<str>) -> int
-```
-
-Runs `upcom completion <bash|zsh|fish|pwsh>` to print clean, pipe-safe shell completion scripts.
-
-| Parameter | Description |
-| --- | --- |
-| `args` | CLI arguments starting after `completion`. |
-
-**Returns:** Process exit code.
+**Returns:** Ready-to-source completion script, or empty string.
 
 ### `cmdPrepareArgs`
 
@@ -513,59 +903,17 @@ Runs `upcom host` to bind TCP/UDP (and optional uplift Web UI) and serve the enc
 
 **Returns:** Process exit code.
 
-### `cmdJoin`
-
-```up
-func cmdJoin(args: List<str>) -> int
-```
-
-Runs `upcom join [<code>]` to connect to a hosted group (interactive shell by default, or headless `--listen` mode).
-
-| Parameter | Description |
-| --- | --- |
-| `args` | CLI arguments starting after `join`. |
-
-**Returns:** Process exit code.
-
-### `cmdResolveCode`
-
-```up
-func cmdResolveCode(explicitCode: str) -> str
-```
-
-Resolves an explicit `--code` or falls back to the last persisted session code.
-
-| Parameter | Description |
-| --- | --- |
-| `explicitCode` | Code passed via CLI flag. |
-
-**Returns:** Resolved code string (empty if none available).
-
 ### `cmdSend`
 
 ```up
 func cmdSend(args: List<str>) -> int
 ```
 
-Runs `upcom send [peer] <message>` as a fast one-shot encrypted dispatch (defaults target to `all`).
+Runs `upcom send [peer] <message|->` for one-shot messages or stdin pipe streaming.
 
 | Parameter | Description |
 | --- | --- |
 | `args` | CLI arguments starting after `send`. |
-
-**Returns:** Process exit code.
-
-### `cmdFile`
-
-```up
-func cmdFile(args: List<str>) -> int
-```
-
-Runs `upcom file [peer] <path>` for binary-safe encrypted chunked transfer (defaults target to `all`, with optional `--channel` and `--resume-id`/`--chunks` resume).
-
-| Parameter | Description |
-| --- | --- |
-| `args` | CLI arguments starting after `file`. |
 
 **Returns:** Process exit code.
 
@@ -575,96 +923,11 @@ Runs `upcom file [peer] <path>` for binary-safe encrypted chunked transfer (defa
 func cmdClip(args: List<str>) -> int
 ```
 
-Runs `upcom clip <peer|all> [text]` to push local clipboard or text to remote peer(s).
+Runs `upcom clip [peer] [text]` to push local clipboard or text to remote peer(s).
 
 | Parameter | Description |
 | --- | --- |
 | `args` | CLI arguments starting after `clip`. |
-
-**Returns:** Process exit code.
-
-### `cmdCode`
-
-```up
-func cmdCode(args: List<str>) -> int
-```
-
-Runs `upcom code [<code>]` to inspect the active code or decode a provided join code.
-
-| Parameter | Description |
-| --- | --- |
-| `args` | CLI arguments starting after `code`. |
-
-**Returns:** Process exit code.
-
-### `cmdDoctor`
-
-```up
-func cmdDoctor(args: List<str>) -> int
-```
-
-Runs `upcom doctor [<code>] [--json]` to inspect local network, protocol capabilities, clipboard, and optional remote reachability.
-
-| Parameter | Description |
-| --- | --- |
-| `args` | CLI arguments starting after `doctor`. |
-
-**Returns:** Process exit code.
-
-### `cmdInbox`
-
-```up
-func cmdInbox(args: List<str>) -> int
-```
-
-Runs `upcom inbox [--json] [--clear]` to display persisted incoming messages and received files.
-
-| Parameter | Description |
-| --- | --- |
-| `args` | CLI arguments starting after `inbox`. |
-
-**Returns:** Process exit code.
-
-### `cmdPeers`
-
-```up
-func cmdPeers(args: List<str>) -> int
-```
-
-Runs `upcom peers [--code C]` to inspect active peers in the group.
-
-| Parameter | Description |
-| --- | --- |
-| `args` | CLI arguments starting after `peers`. |
-
-**Returns:** Process exit code.
-
-### `cmdPlug`
-
-```up
-func cmdPlug(detach: bool, args: List<str>) -> int
-```
-
-Runs `upcom plug [agent|all]` or `upcom unplug [agent|all]` for one-line AI agent integration.
-
-| Parameter | Description |
-| --- | --- |
-| `detach` | True for `unplug`, false for `plug`. |
-| `args` | CLI arguments after `plug`/`unplug`. |
-
-**Returns:** Process exit code.
-
-### `cmdTwoFactor`
-
-```up
-func cmdTwoFactor(args: List<str>) -> int
-```
-
-Runs `upcom 2fa <status|setup|confirm|verify|recover|regen|disable|reset>` to manage optional Google Authenticator / KeePass TOTP and recovery codes.
-
-| Parameter | Description |
-| --- | --- |
-| `args` | CLI arguments starting after `2fa`. |
 
 **Returns:** Process exit code.
 
@@ -2220,6 +2483,567 @@ Verifies a Mobile Web UI session token in constant time.
 | `tokenHex` | Candidate token string. |
 
 **Returns:** True if valid.
+
+---
+
+# Module `core.pake`
+
+Source: `src/core/pake.up`
+
+Password-Authenticated Ephemeral Key Exchange (PAKE / SPAKE2-X25519) with RFC 7748 Curve25519, RFC 5869 HKDF-SHA256, Perfect Forward Secrecy (PFS), Short Authentication Strings (SAS words/emoji/numeric), and brute-force lockout guard.
+
+## Classes
+
+### `PakeSession`
+
+```up
+class PakeSession
+```
+
+Ephemeral SPAKE2-X25519 PAKE handshake session providing Perfect Forward Secrecy (PFS), mutual key confirmation, and SAS fingerprints.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `isInitiator` | `isInitiator: bool` |
+| `roomKey` | `roomKey: str` |
+| `privHex` | `privHex: str` |
+| `pubHex` | `pubHex: str` |
+| `localNonce` | `localNonce: str` |
+| `peerNonce` | `peerNonce: str` |
+| `peerPubHex` | `peerPubHex: str` |
+| `sharedHex` | `sharedHex: str` |
+| `c2sKeyHex` | `c2sKeyHex: str` |
+| `s2cKeyHex` | `s2cKeyHex: str` |
+| `sasHex` | `sasHex: str` |
+| `sasWords` | `sasWords: str` |
+| `sasEmoji` | `sasEmoji: str` |
+| `sasCode` | `sasCode: str` |
+| `confirmLocal` | `confirmLocal: str` |
+| `confirmPeer` | `confirmPeer: str` |
+| `established` | `established: bool` |
+| `err` | `err: str` |
+
+#### `init`
+
+```up
+func init(roomKey: str, isInitiator: bool)
+```
+
+Creates a fresh ephemeral PAKE session with a new random X25519 keypair for Perfect Forward Secrecy.
+
+| Parameter | Description |
+| --- | --- |
+| `roomKey` | Master password/code-derived key. |
+| `isInitiator` | True for the joining client, false for the host responder. |
+
+#### `createOffer`
+
+```up
+func createOffer() -> str
+```
+
+Builds the password-masked, authenticated PAKE initiation offer (`P1|<nonceA>|<maskedPubA>|<tagA>`).
+
+**Returns:** Wire-safe PAKE offer string.
+
+#### `deriveKeys`
+
+```up
+func deriveKeys(nonceA: str, nonceB: str, pubA: str, pubB: str) -> bool
+```
+
+Derives directional PFS keys, key confirmation tags, and SAS fingerprints from the completed X25519 transcript.
+
+| Parameter | Description |
+| --- | --- |
+| `nonceA` | Initiator nonce. |
+| `nonceB` | Responder nonce. |
+| `pubA` | Initiator ephemeral X25519 public key. |
+| `pubB` | Responder ephemeral X25519 public key. |
+
+**Returns:** True if shared secret is valid (non-zero) and keys derived cleanly.
+
+#### `acceptOffer`
+
+```up
+func acceptOffer(offer: str) -> str
+```
+
+Processes an incoming initiator offer on the responder side and emits the authenticated reply (`P2|<nonceB>|<maskedPubB>|<confirmB>`).
+
+| Parameter | Description |
+| --- | --- |
+| `offer` | Incoming `P1|...` offer string. |
+
+**Returns:** Wire-safe `P2|...` response string, or empty string if authentication fails.
+
+#### `completeInitiator`
+
+```up
+func completeInitiator(reply: str) -> str
+```
+
+Completes the PAKE handshake on the initiator side using the responder's `P2|...` reply and emits `P3|<confirmA>`.
+
+| Parameter | Description |
+| --- | --- |
+| `reply` | Incoming `P2|...` response string. |
+
+**Returns:** Final confirmation frame `P3|<confirmA>`, or empty string if verification fails.
+
+#### `verifyInitiatorConfirm`
+
+```up
+func verifyInitiatorConfirm(confirmFrame: str) -> bool
+```
+
+Verifies the initiator's final `P3|<confirmA>` confirmation frame on the responder side.
+
+| Parameter | Description |
+| --- | --- |
+| `confirmFrame` | Incoming `P3|...` frame string. |
+
+**Returns:** True if mutual key confirmation succeeded.
+
+### `PakeGuard`
+
+```up
+class PakeGuard
+```
+
+Brute-force lockout guard protecting PAKE and code attempts (5 strikes triggers exponential lockout).
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `limiter` | `limiter: RateLimiter` |
+| `maxAttempts` | `maxAttempts: int` |
+
+#### `init`
+
+```up
+func init(maxAttempts: int, baseLockMs: int)
+```
+
+Initializes a PAKE brute-force guard (default 5 attempts before lockout).
+
+| Parameter | Description |
+| --- | --- |
+| `maxAttempts` | Maximum failed attempts before lockout (defaults to 5 if <= 0). |
+| `baseLockMs` | Base lockout duration in milliseconds (defaults to 30000 if <= 0). |
+
+#### `isLocked`
+
+```up
+func isLocked(sourceId: str, nowMs: int) -> bool
+```
+
+Checks if `sourceId` (IP or peer ID) is currently locked out at `nowMs`.
+
+| Parameter | Description |
+| --- | --- |
+| `sourceId` | Remote IP address or peer identifier. |
+| `nowMs` | Current millisecond timestamp. |
+
+**Returns:** True if locked out.
+
+#### `recordFailure`
+
+```up
+func recordFailure(sourceId: str, nowMs: int) -> int
+```
+
+Records a failed PAKE or join-code verification attempt for `sourceId`.
+
+| Parameter | Description |
+| --- | --- |
+| `sourceId` | Remote IP address or peer identifier. |
+| `nowMs` | Current millisecond timestamp. |
+
+**Returns:** Remaining attempts before lockout (`0` when locked out).
+
+#### `recordSuccess`
+
+```up
+func recordSuccess(sourceId: str)
+```
+
+Resets strike counters after a successful PAKE handshake.
+
+| Parameter | Description |
+| --- | --- |
+| `sourceId` | Remote IP address or peer identifier. |
+
+## Functions
+
+### `x25519Zero`
+
+```up
+func x25519Zero() -> List<int>
+```
+
+Allocates a 16-limb signed 64-bit Curve25519 field element initialized to zero.
+
+**Returns:** Zeroed 16-element `List<int>`.
+
+### `x25519Unpack`
+
+```up
+func x25519Unpack(src: Ptr) -> List<int>
+```
+
+Decodes 32 little-endian bytes at `src` into a 16-limb Curve25519 field element (masking top bit per RFC 7748).
+
+| Parameter | Description |
+| --- | --- |
+| `src` | Pointer to 32 raw bytes. |
+
+**Returns:** 16-limb field element.
+
+### `x25519Carry`
+
+```up
+func x25519Carry(o: List<int>)
+```
+
+Performs one constant-time carry propagation pass modulo `2^255 - 19`.
+
+| Parameter | Description |
+| --- | --- |
+| `o` | 16-limb field element updated in-place. |
+
+### `x25519Cswap`
+
+```up
+func x25519Cswap(p: List<int>, q: List<int>, b: int)
+```
+
+Conditionally swaps two 16-limb field elements in constant time when `b == 1`.
+
+| Parameter | Description |
+| --- | --- |
+| `p` | First field element. |
+| `q` | Second field element. |
+| `b` | Swap bit (`0` or `1`). |
+
+### `x25519Pack`
+
+```up
+func x25519Pack(n: List<int>, dst: Ptr)
+```
+
+Encodes a 16-limb Curve25519 field element into canonical 32 little-endian bytes at `dst`.
+
+| Parameter | Description |
+| --- | --- |
+| `n` | Input field element. |
+| `dst` | Output 32-byte buffer pointer. |
+
+### `x25519Add`
+
+```up
+func x25519Add(a: List<int>, b: List<int>) -> List<int>
+```
+
+Adds two Curve25519 field elements (`a + b`).
+
+| Parameter | Description |
+| --- | --- |
+| `a` | Left operand. |
+| `b` | Right operand. |
+
+**Returns:** Field sum.
+
+### `x25519Sub`
+
+```up
+func x25519Sub(a: List<int>, b: List<int>) -> List<int>
+```
+
+Subtracts two Curve25519 field elements (`a - b`).
+
+| Parameter | Description |
+| --- | --- |
+| `a` | Left operand. |
+| `b` | Right operand. |
+
+**Returns:** Field difference.
+
+### `x25519Mul`
+
+```up
+func x25519Mul(a: List<int>, b: List<int>) -> List<int>
+```
+
+Multiplies two Curve25519 field elements modulo `2^255 - 19`.
+
+| Parameter | Description |
+| --- | --- |
+| `a` | Left operand. |
+| `b` | Right operand. |
+
+**Returns:** Field product.
+
+### `x25519Sq`
+
+```up
+func x25519Sq(a: List<int>) -> List<int>
+```
+
+Squares a Curve25519 field element modulo `2^255 - 19`.
+
+| Parameter | Description |
+| --- | --- |
+| `a` | Operand. |
+
+**Returns:** Field square `a^2`.
+
+### `x25519Inv`
+
+```up
+func x25519Inv(inp: List<int>) -> List<int>
+```
+
+Computes the modular multiplicative inverse `i^(p-2) mod (2^255 - 19)` via Fermat's Little Theorem.
+
+| Parameter | Description |
+| --- | --- |
+| `inp` | Field element to invert. |
+
+**Returns:** Field inverse.
+
+### `x25519ScalarMult`
+
+```up
+func x25519ScalarMult(scalarHex: str, uHex: str) -> str
+```
+
+Computes RFC 7748 X25519 scalar multiplication `scalar * uCoord` in constant time.
+
+| Parameter | Description |
+| --- | --- |
+| `scalarHex` | 64-character hex 32-byte private scalar. |
+| `uHex` | 64-character hex 32-byte u-coordinate (or basepoint `"0900...00"`). |
+
+**Returns:** 64-character lowercase hex 32-byte shared u-coordinate, or empty string on invalid hex.
+
+### `x25519PublicKey`
+
+```up
+func x25519PublicKey(privHex: str) -> str
+```
+
+Computes the X25519 public key corresponding to a 32-byte private scalar hex string.
+
+| Parameter | Description |
+| --- | --- |
+| `privHex` | 64-character hex private scalar. |
+
+**Returns:** 64-character hex X25519 public key.
+
+### `x25519IsZeroHex`
+
+```up
+func x25519IsZeroHex(hex32: str) -> bool
+```
+
+Checks whether a 64-character hex string is the all-zero low-order Curve25519 point.
+
+| Parameter | Description |
+| --- | --- |
+| `hex32` | 64-character hex string. |
+
+**Returns:** True if empty, wrong length, or all zero bytes.
+
+### `pakeXorHex32`
+
+```up
+func pakeXorHex32(aHex: str, bHex: str) -> str
+```
+
+XORs two equal-length 64-character hex strings byte-by-byte (used for PAKE password blinding masks).
+
+| Parameter | Description |
+| --- | --- |
+| `aHex` | First 64-char hex string. |
+| `bHex` | Second 64-char hex string. |
+
+**Returns:** 64-char lowercase hex XOR result, or empty string on invalid input.
+
+### `pakeHmacSha256Raw`
+
+```up
+func pakeHmacSha256Raw(keyPtr: Ptr, keyLen: int, msgPtr: Ptr, msgLen: int) -> str
+```
+
+Computes binary-safe RFC 2104 HMAC-SHA256 over arbitrary raw byte pointers (preserving embedded NUL `0x00` bytes).
+
+| Parameter | Description |
+| --- | --- |
+| `keyPtr` | Pointer to key bytes. |
+| `keyLen` | Byte length of key. |
+| `msgPtr` | Pointer to message bytes. |
+| `msgLen` | Byte length of message. |
+
+**Returns:** 64-character lowercase hex HMAC-SHA256 digest.
+
+### `pakeHexToMem`
+
+```up
+func pakeHexToMem(hexStr: str) -> CMem
+```
+
+Decodes a hex string into a freshly allocated `CMem` buffer (`len(hexStr) / 2` bytes).
+
+| Parameter | Description |
+| --- | --- |
+| `hexStr` | Even-length hex string. |
+
+**Returns:** CMem buffer containing decoded bytes.
+
+### `hkdfExtractHex`
+
+```up
+func hkdfExtractHex(saltHex: str, ikmHex: str) -> str
+```
+
+Performs binary-safe RFC 5869 HKDF-Extract over hex-encoded salt and IKM (`PRK = HMAC-SHA256(salt, IKM)`).
+
+| Parameter | Description |
+| --- | --- |
+| `saltHex` | Hex-encoded salt (empty defaults to 32 zero bytes per RFC 5869). |
+| `ikmHex` | Hex-encoded input keying material. |
+
+**Returns:** 64-char hex pseudorandom key (PRK).
+
+### `hkdfExpandHex`
+
+```up
+func hkdfExpandHex(prkHex: str, infoHex: str, outBytes: int) -> str
+```
+
+Performs binary-safe RFC 5869 HKDF-Expand over hex-encoded PRK and info string.
+
+| Parameter | Description |
+| --- | --- |
+| `prkHex` | 64-char hex PRK. |
+| `infoHex` | Hex-encoded info bytes. |
+| `outBytes` | Desired output byte count (`1..1024`). |
+
+**Returns:** Lowercase hex string of `outBytes * 2` characters.
+
+### `hkdfExtract`
+
+```up
+func hkdfExtract(salt: str, ikm: str) -> str
+```
+
+Performs RFC 5869 HKDF-Extract using HMAC-SHA256 (`PRK = HMAC-SHA256(salt, IKM)`).
+
+| Parameter | Description |
+| --- | --- |
+| `salt` | Raw salt string (empty defaults to 32 zero bytes). |
+| `ikm` | Input keying material string. |
+
+**Returns:** 64-char hex pseudorandom key (PRK).
+
+### `hkdfExpand`
+
+```up
+func hkdfExpand(prkHex: str, info: str, outBytes: int) -> str
+```
+
+Performs RFC 5869 HKDF-Expand using HMAC-SHA256 to derive `outBytes` bytes of output keying material.
+
+| Parameter | Description |
+| --- | --- |
+| `prkHex` | 64-char hex PRK from `hkdfExtract`. |
+| `info` | Context/application info string. |
+| `outBytes` | Desired output byte count (`1..1024`). |
+
+**Returns:** Lowercase hex string of `outBytes * 2` characters.
+
+### `hkdfSha256`
+
+```up
+func hkdfSha256(salt: str, ikm: str, info: str, outBytes: int) -> str
+```
+
+Performs full RFC 5869 HKDF-SHA256 (Extract + Expand) over raw string inputs.
+
+| Parameter | Description |
+| --- | --- |
+| `salt` | Optional salt string. |
+| `ikm` | Input keying material string. |
+| `info` | Domain separation info string. |
+| `outBytes` | Number of output bytes (`1..1024`). |
+
+**Returns:** Lowercase hex output key material.
+
+### `pakeSasWordList`
+
+```up
+func pakeSasWordList() -> List<str>
+```
+
+Returns the 64-word mnemonic vocabulary used for human-verifiable Short Authentication Strings (SAS).
+
+**Returns:** List of 64 distinct memorable ASCII words.
+
+### `pakeSasSymbolList`
+
+```up
+func pakeSasSymbolList() -> List<str>
+```
+
+Returns the 32-symbol icon/emoji vocabulary used for visual SAS comparison.
+
+**Returns:** List of 32 distinct symbol names/emojis.
+
+### `pakeSasWords`
+
+```up
+func pakeSasWords(sasHex: str) -> str
+```
+
+Derives a human-verifiable 3-word Short Authentication String (SAS) from a PAKE session transcript digest.
+
+| Parameter | Description |
+| --- | --- |
+| `sasHex` | 64-char hex SAS key material derived via HKDF-SHA256. |
+
+**Returns:** Hyphen-delimited 3-word SAS (e.g. `"amber-falcon-quartz"`).
+
+### `pakeSasEmoji`
+
+```up
+func pakeSasEmoji(sasHex: str) -> str
+```
+
+Derives a 4-symbol visual SAS signature from a PAKE session transcript digest.
+
+| Parameter | Description |
+| --- | --- |
+| `sasHex` | 64-char hex SAS key material derived via HKDF-SHA256. |
+
+**Returns:** Space-separated 4-symbol fingerprint.
+
+### `pakeSasCode`
+
+```up
+func pakeSasCode(sasHex: str) -> str
+```
+
+Derives a 6-digit numeric SAS verification code (`NNN-NNN`) from a PAKE session transcript digest.
+
+| Parameter | Description |
+| --- | --- |
+| `sasHex` | 64-char hex SAS key material derived via HKDF-SHA256. |
+
+**Returns:** Formatted 6-digit SAS code.
 
 ---
 
@@ -4702,6 +5526,22 @@ Sends a local file in binary-safe encrypted chunks with SHA-256 verification (64
 
 **Returns:** Number of frames transmitted (0 on error).
 
+#### `sendFileFastSmall`
+
+```up
+func sendFileFastSmall(rfd: int, byteSize: int, target: str, chClean: str, tid: str, metaS: WireEnvelope, cb: int, totalChunks: int) -> int
+```
+
+Sends a small file (`<= 256 KiB`) on POSIX TCP v2 with concurrent SHA-256 overlap and coalesced framing.
+
+#### `sendFileStreamLarge`
+
+```up
+func sendFileStreamLarge(rfd: int, byteSize: int, target: str, chClean: str, tid: str, metaS: WireEnvelope, cb: int, totalChunks: int, limitRateBps: int) -> int
+```
+
+Streams a large file in O(1) memory (64 KiB chunks) with incremental SHA-256 and optional `--limit-rate` pacing.
+
 #### `sendFileOnChannel`
 
 ```up
@@ -4710,13 +5550,29 @@ func sendFileOnChannel(toPeer: str, channel: str, localPath: str) -> int
 
 Sends a local file tagged with logical multiplexed `channel` using 64 KiB zero-copy binary AEAD chunks on TCP v2.
 
-| Parameter | Description |
-| --- | --- |
-| `toPeer` | Target peer handle or `"all"`. |
-| `channel` | Optional logical channel name. |
-| `localPath` | Path to the local file. |
+#### `sendFileWithRate`
 
-**Returns:** Number of frames transmitted (`1 meta + N chunks`), or 0 on error.
+```up
+func sendFileWithRate(toPeer: str, channel: str, localPath: str, limitRateBps: int) -> int
+```
+
+Sends a local file on `channel` with optional bandwidth cap `limitRateBps` (0 = unlimited).
+
+#### `sendBytesAsFile`
+
+```up
+func sendBytesAsFile(toPeer: str, channel: str, fileName: str, data: Bytes, limitRateBps: int) -> int
+```
+
+Sends an in-memory `Bytes` payload (e.g. piped stdin stream or `UPDR` directory bundle) as an E2EE verified file.
+
+#### `resumeFileWithCommit`
+
+```up
+func resumeFileWithCommit(toPeer: str, localPath: str, transferId: str, missingIndices: List<int>, chunkBytes: int, sendCommit: bool) -> int
+```
+
+Resumes an interrupted file transfer by retransmitting only `missingIndices` (optionally followed by `file_commit`).
 
 #### `resumeFile`
 
@@ -4725,16 +5581,6 @@ func resumeFile(toPeer: str, localPath: str, transferId: str, missingIndices: Li
 ```
 
 Resumes an interrupted file transfer by retransmitting only the missing chunk indices in `missingIndices`.
-
-| Parameter | Description |
-| --- | --- |
-| `toPeer` | Target peer handle or `"all"`. |
-| `localPath` | Path to the local source file. |
-| `transferId` | Existing transfer identifier to resume. |
-| `missingIndices` | Missing zero-based chunk indices to retransmit. |
-| `chunkBytes` | Chunk byte size matching the original transfer (0 defaults to 64 KiB on v2 / 16 KiB on v1). |
-
-**Returns:** Number of chunks retransmitted (0 on error).
 
 #### `requestFileResume`
 
@@ -4816,7 +5662,632 @@ Saves any incomplete binary transfers as `.part` files, flushes buffered inbox e
 
 Source: `src/session/hub.up`
 
-Event-driven (`asyncio` epoll) group host multiplexing E2EE TCP v2 binary AEAD peers, local Unix IPC peers, authenticated UDP reachability probes, and lazy-initialized uplift Web bridge.
+Event-driven (`asyncio` epoll) group host orchestrating room policy (`hub_room`), file transfer state machine (`hub_transfer`), and zero-copy relay/dispatch (`hub_dispatch`).
+
+## Classes
+
+### `GroupHub`
+
+```up
+class GroupHub
+```
+
+Multi-peer encrypted group host driven by a single non-blocking `asyncio` event loop.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `hostName` | `hostName: str` |
+| `bindHost` | `bindHost: str` |
+| `advertisedHost` | `advertisedHost: str` |
+| `port` | `port: int` |
+| `udpPort` | `udpPort: int` |
+| `webPort` | `webPort: int` |
+| `secretHex` | `secretHex: str` |
+| `passphrase` | `passphrase: str` |
+| `roomKey` | `roomKey: str` |
+| `joinCode` | `joinCode: str` |
+| `webEnabled` | `webEnabled: bool` |
+| `webRouterReady` | `webRouterReady: bool` |
+| `localOnly` | `localOnly: bool` |
+| `ipcPath` | `ipcPath: str` |
+| `ipcEp` | `ipcEp: IpcEndpoint` |
+| `tcpListenFd` | `tcpListenFd: int` |
+| `tcpIsV6` | `tcpIsV6: bool` |
+| `ipcListenFd` | `ipcListenFd: int` |
+| `udpFd` | `udpFd: int` |
+| `udpIsV6` | `udpIsV6: bool` |
+| `webListenFd` | `webListenFd: int` |
+| `loopId` | `loopId: int` |
+| `limiter` | `limiter: RateLimiter` |
+| `policy` | `policy: HubRoomPolicy` |
+| `stats` | `stats: HubDispatchStats` |
+| `peers` | `peers: List<HubPeer>` |
+| `peerStatus` | `peerStatus: Map<str,str>` |
+| `transfers` | `transfers: Map<str,FileTransferState>` |
+| `deduper` | `deduper: ProtoDeduper` |
+| `hostInbox` | `hostInbox: List<WireEnvelope>` |
+| `receivedDir` | `receivedDir: str` |
+| `webRouters` | `webRouters: List<Router>` |
+| `webState` | `webState: WebBridgeState` |
+| `workBuf` | `workBuf: RawTxBuf` |
+| `txBuf` | `txBuf: RawTxBuf` |
+| `running` | `running: bool` |
+| `autoClip` | `autoClip: bool` |
+| `paused` | `paused: bool` |
+| `bannedPeers` | `bannedPeers: Map<str,int>` |
+| `bannedIps` | `bannedIps: Map<str,int>` |
+| `lastHeartbeatMs` | `lastHeartbeatMs: int` |
+| `stepCount` | `stepCount: int` |
+| `txFrames` | `txFrames: int` |
+| `rxFrames` | `rxFrames: int` |
+| `txBytes` | `txBytes: int` |
+| `rxBytes` | `rxBytes: int` |
+
+#### `init`
+
+```up
+func init(hostName: str, bindHost: str, advertisedHost: str, port: int, passphrase: str, webEnabled: bool, webPort: int)
+```
+
+Constructs a GroupHub with lazy web router and directory initialization for minimal startup latency and RSS.
+
+#### `syncStats`
+
+```up
+func syncStats()
+```
+
+Synchronizes flat telemetry counters from `this.stats`.
+
+#### `runLoop`
+
+```up
+func runLoop(onceMs: int)
+```
+
+Runs the main headless host event loop until `onceMs` elapses (when > 0) or SIGINT/SIGTERM arrives.
+
+#### `runHeadlessCli`
+
+```up
+func runHeadlessCli(args: List<str>) -> int
+```
+
+Runs headless `upcom host` CLI directly on this GroupHub instance to keep host execution tightly localized with minimal binary RSS.
+
+#### `startNetworkSockets`
+
+```up
+func startNetworkSockets() -> bool
+```
+
+Binds TCP, UDP, and optional Web Bridge sockets and computes the advertised join code.
+
+#### `start`
+
+```up
+func start() -> bool
+```
+
+Binds local Unix IPC (plus TCP, UDP, and optional Web Bridge unless `localOnly` is set) and starts the `asyncio` loop.
+
+#### `step`
+
+```up
+func step(timeoutMs: int) -> int
+```
+
+Runs one non-blocking iteration of the `asyncio` event loop bounded by `timeoutMs`.
+
+#### `handleTcpAccept`
+
+```up
+func handleTcpAccept()
+```
+
+Accepts one incoming TCP connection, enforcing zero-banner knock auth, pause state, max peers, and room ACL.
+
+#### `processBinFrame`
+
+```up
+func processBinFrame(p: HubPeer) -> int
+```
+
+Processes one complete v2 binary AEAD frame buffered at the head of `p.rxRaw` (`1`=ok, `0`=need bytes, `-1`=dropped).
+
+#### `processTextFrame`
+
+```up
+func processTextFrame(p: HubPeer) -> int
+```
+
+Processes one newline-delimited v1 encrypted or fast-IPC text frame buffered in `p.rxRaw`.
+
+#### `handlePeerReadable`
+
+```up
+func handlePeerReadable(fd: int)
+```
+
+Reads and processes all complete v2 binary AEAD or v1 text frames ready on peer socket `fd`.
+
+#### `sendEnvelopeToPeer`
+
+```up
+func sendEnvelopeToPeer(p: HubPeer, env: WireEnvelope) -> bool
+```
+
+Sends a WireEnvelope to a single HubPeer using v2 binary AEAD or fast local IPC.
+
+#### `peerNames`
+
+```up
+func peerNames() -> List<str>
+```
+
+Returns the current ordered list of active peer handles (host + TCP/IPC peers + web peers).
+
+#### `broadcastPeers`
+
+```up
+func broadcastPeers()
+```
+
+Broadcasts the updated peer roster to all connected TCP and IPC peers and updates the Web Bridge state.
+
+#### `isDenied`
+
+```up
+func isDenied(peerName: str, remoteIp: str) -> bool
+```
+
+Checks whether `peerName` or `remoteIp` is blocked by room ACL or `/ban`.
+
+#### `pruneStalePeers`
+
+```up
+func pruneStalePeers() -> bool
+```
+
+Probes connected peer sockets for EOF/closed state and evicts dead peers before accepting reconnects.
+
+#### `syncPresenceToPeer`
+
+```up
+func syncPresenceToPeer(p: HubPeer)
+```
+
+Sends all currently cached peer presence snapshots to a newly connected peer.
+
+#### `removeDeadFds`
+
+```up
+func removeDeadFds(deadFds: List<int>) -> bool
+```
+
+Closes and removes dead peer descriptors from the roster without rebroadcasting.
+
+#### `dropPeerFd`
+
+```up
+func dropPeerFd(fd: int)
+```
+
+Removes and closes a disconnected or misbehaving TCP peer by descriptor.
+
+#### `stop`
+
+```up
+func stop()
+```
+
+Cleanly shuts down all peer sockets, listeners, and the `asyncio` event loop.
+
+#### `ensureReceivedDir`
+
+```up
+func ensureReceivedDir() -> str
+```
+
+Lazily resolves and caches the host's received-files directory on first file transfer or web bridge initialization.
+
+#### `ensureWebRouter`
+
+```up
+func ensureWebRouter() -> Router
+```
+
+Lazily initializes the uplift Router on the first incoming web request so `--no-web` hosts pay zero RSS.
+
+#### `configure`
+
+```up
+func configure(hostName: str, bindHost: str, advertisedHost: str, port: int, passphrase: str, webEnabled: bool, webPort: int)
+```
+
+Reconfigures hub parameters prior to calling `start()`.
+
+#### `setLocalOnly`
+
+```up
+func setLocalOnly(enabled: bool)
+```
+
+Enables or disables local-only IPC mode (zero TCP/UDP/Web sockets opened when IPC is supported).
+
+#### `setTwoFactor`
+
+```up
+func setTwoFactor(enabled: bool, totpPath: str)
+```
+
+Configures optional TOTP 2FA enforcement for the host's Mobile Web UI bridge.
+
+#### `encodeForPeer`
+
+```up
+func encodeForPeer(p: HubPeer, env: WireEnvelope) -> str
+```
+
+Encodes a WireEnvelope for a specific peer using zero-crypto `P|` framing on local IPC or `E|` AEAD on TCP.
+
+#### `pruneDeadFds`
+
+```up
+func pruneDeadFds(deadFds: List<int>)
+```
+
+Removes dead descriptors and broadcasts updated peer roster if any peer was pruned.
+
+#### `setHostStatus`
+
+```up
+func setHostStatus(statusJson: str)
+```
+
+Updates the host's own structured agent presence status and broadcasts it out-of-band to all connected peers.
+
+#### `statusSnapshotJson`
+
+```up
+func statusSnapshotJson(checkPath: str) -> str
+```
+
+Returns a compact JSON snapshot of active peer presence statuses and optional file/worktree conflict matches.
+
+#### `sendFromHost`
+
+```up
+func sendFromHost(env: WireEnvelope) -> int
+```
+
+Broadcasts or sends a host-originated envelope to matching connected TCP/IPC peers and web bridge.
+
+#### `setPaused`
+
+```up
+func setPaused(state: bool)
+```
+
+Pauses or resumes the room (suspending new joins and non-host traffic while paused).
+
+#### `setAccessMode`
+
+```up
+func setAccessMode(mode: str)
+```
+
+Sets the room access control mode (`"open"` or `"allowlist"`).
+
+#### `allowPeer`
+
+```up
+func allowPeer(peerName: str)
+```
+
+Adds a peer handle to the room allowlist.
+
+#### `disallowPeer`
+
+```up
+func disallowPeer(peerName: str) -> bool
+```
+
+Removes a peer handle from the room allowlist.
+
+#### `setMaxPeers`
+
+```up
+func setMaxPeers(maxPeers: int)
+```
+
+Configures the maximum concurrent peer capacity (`0` = unlimited).
+
+#### `roomPolicyJson`
+
+```up
+func roomPolicyJson() -> str
+```
+
+Returns a JSON summary of the room ACL policy and active peer count.
+
+#### `kickPeer`
+
+```up
+func kickPeer(target: str) -> bool
+```
+
+Disconnects a peer by handle (`kick`) without adding it to the permanent deny list.
+
+#### `banPeer`
+
+```up
+func banPeer(target: str) -> bool
+```
+
+Disconnects a peer by handle or IP and blocks it from rejoining until `unbanPeer` is called.
+
+#### `unbanPeer`
+
+```up
+func unbanPeer(target: str) -> bool
+```
+
+Removes a peer handle or IPv4 address from the deny list so it can join again.
+
+#### `deniedList`
+
+```up
+func deniedList() -> List<str>
+```
+
+Returns the list of currently denied peer handles and IPv4 addresses.
+
+#### `routeEnvelope`
+
+```up
+func routeEnvelope(senderName: str, env: WireEnvelope)
+```
+
+Routes an incoming authenticated envelope from `senderName` to target peer(s) and host inbox.
+
+#### `routeE2eeFileChunk`
+
+```up
+func routeE2eeFileChunk(p: HubPeer, framePtr: Ptr, bodyLen: int)
+```
+
+Processes a true E2EE (`kindCode == 12`) file chunk for host delivery and/or hybrid IPC/TCP broadcast.
+
+#### `handleIpcAccept`
+
+```up
+func handleIpcAccept()
+```
+
+Accepts one incoming same-machine Unix Domain Socket connection, enforcing room-key knock auth, pause state, and room ACL.
+
+#### `handleUdpReadable`
+
+```up
+func handleUdpReadable()
+```
+
+Handles one incoming UDP reachability probe or LAN discovery query packet with silent drop on invalid auth.
+
+#### `handleWebAccept`
+
+```up
+func handleWebAccept()
+```
+
+Accepts and serves one HTTP request on the lazily-initialized uplift Mobile Web Bridge socket.
+
+---
+
+# Module `session.hub_dispatch`
+
+Source: `src/session/hub_dispatch.up`
+
+GroupHub frame encoding, zero-allocation peer-to-peer relay, true-E2EE Poly1305 re-tag forwarding, broadcast fan-out, and backpressure/telemetry accounting.
+
+## Classes
+
+### `HubDispatchStats`
+
+```up
+class HubDispatchStats
+```
+
+Per-hub dispatch and backpressure telemetry counters updated across frame sends and relays.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `txFrames` | `txFrames: int` |
+| `rxFrames` | `rxFrames: int` |
+| `txBytes` | `txBytes: int` |
+| `rxBytes` | `rxBytes: int` |
+| `backpressureDrops` | `backpressureDrops: int` |
+
+#### `init`
+
+```up
+func init()
+```
+
+Initializes zeroed dispatch counters.
+
+## Functions
+
+### `hubEncodeForPeer`
+
+```up
+func hubEncodeForPeer(p: HubPeer, env: WireEnvelope) -> str
+```
+
+Encodes a WireEnvelope as a text line (`P|` for fast local IPC, `E|` for v1 encrypted TCP).
+
+| Parameter | Description |
+| --- | --- |
+| `p` | Target HubPeer. |
+| `env` | WireEnvelope to encode. |
+
+**Returns:** Newline-terminated wire frame string.
+
+### `hubSendEnvelopeToPeer`
+
+```up
+func hubSendEnvelopeToPeer(p: HubPeer, env: WireEnvelope, workBuf: RawTxBuf, txBuf: RawTxBuf, stats: HubDispatchStats) -> bool
+```
+
+Sends a WireEnvelope to `p` using zero-copy v2 binary AEAD on TCP or fast local IPC/v1 fallback.
+
+| Parameter | Description |
+| --- | --- |
+| `p` | Target HubPeer. |
+| `env` | WireEnvelope to transmit. |
+| `workBuf` | Reusable plaintext scratch buffer. |
+| `txBuf` | Reusable wire transmit buffer. |
+| `stats` | HubDispatchStats updated with frame/byte counts. |
+
+**Returns:** True if all bytes were written cleanly.
+
+### `hubTryFastE2eeRelay`
+
+```up
+func hubTryFastE2eeRelay(p: HubPeer, peers: List<HubPeer>, hostName: str, rp: Ptr, bodyLen: int, stats: HubDispatchStats) -> int
+```
+
+Attempts a zero-allocation in-place direct relay for a `kindCode == 12` true-E2EE file chunk addressed to a single TCP v2 peer.
+Returns `1` if relayed cleanly, `0` if full routing is needed, or `-(deadFd + 1)` if the destination socket failed.
+
+| Parameter | Description |
+| --- | --- |
+| `p` | Source HubPeer. |
+| `peers` | Connected peer list. |
+| `hostName` | Host peer handle. |
+| `rp` | Pointer to start of verified v2 frame (`0x02` magic). |
+| `bodyLen` | Frame payload byte count. |
+| `stats` | Dispatch telemetry counters. |
+
+**Returns:** `1` relayed, `0` fallback, or `-(deadFd + 1)` on write error.
+
+### `hubTryFastDirectRelay`
+
+```up
+func hubTryFastDirectRelay(p: HubPeer, peers: List<HubPeer>, hostName: str, kc: int, rp: Ptr, ptPtr: Ptr, bodyLen: int, stats: HubDispatchStats) -> int
+```
+
+Attempts a zero-allocation in-place direct relay for a decrypted v2 binary envelope addressed to a single TCP v2 peer.
+Returns `1` if relayed cleanly, `0` if full decoding/routing is needed, or `-(deadFd + 1)` if the destination write failed.
+
+| Parameter | Description |
+| --- | --- |
+| `p` | Source HubPeer. |
+| `peers` | Connected peer list. |
+| `hostName` | Host peer handle. |
+| `kc` | Binary frame kind code (`1`, `2`, `3`, `5`, `11`). |
+| `rp` | Pointer to start of v2 frame buffer. |
+| `ptPtr` | Pointer to decrypted payload inside `rp`. |
+| `bodyLen` | Decrypted payload length. |
+| `stats` | Dispatch telemetry counters. |
+
+**Returns:** `1` relayed, `0` fallback, or `-(deadFd + 1)` on write error.
+
+### `hubBroadcastEnvelope`
+
+```up
+func hubBroadcastEnvelope(peers: List<HubPeer>, senderName: str, env: WireEnvelope, workBuf: RawTxBuf, txBuf: RawTxBuf, stats: HubDispatchStats) -> List<int>
+```
+
+Fans out an envelope to every connected peer matching `env.toPeer` (excluding `senderName`) and returns any dead descriptors.
+
+| Parameter | Description |
+| --- | --- |
+| `peers` | Connected peer list. |
+| `senderName` | Sender handle excluded from echo (pass `""` for host-originated broadcasts). |
+| `env` | WireEnvelope to fan out. |
+| `workBuf` | Reusable plaintext buffer. |
+| `txBuf` | Reusable transmit buffer. |
+| `stats` | Dispatch telemetry counters. |
+
+**Returns:** List of peer descriptors that failed to write.
+
+### `hubRelayE2eeToPeers`
+
+```up
+func hubRelayE2eeToPeers(senderName: str, peers: List<HubPeer>, hostName: str, toPeer: str, framePtr: Ptr, bodyLen: int, stats: HubDispatchStats, deadOut: List<int>) -> bool
+```
+
+Relays an unchanged true-E2EE (`kindCode == 12`) file chunk to all matching TCP v2 peers by Poly1305 re-tagging only.
+Returns true if any matching recipient requires plaintext bridging (host or legacy/IPC peer).
+
+| Parameter | Description |
+| --- | --- |
+| `senderName` | Authenticated sender handle. |
+| `peers` | Connected peer list. |
+| `hostName` | Host peer handle. |
+| `toPeer` | Target handle or `"all"`. |
+| `framePtr` | Start of verified v2 frame buffer. |
+| `bodyLen` | Byte length of E2EE chunk body. |
+| `stats` | Dispatch telemetry counters. |
+| `deadOut` | Output list appended with failed peer descriptors. |
+
+**Returns:** True if plaintext decryption is required for host or legacy/IPC peers.
+
+### `hubBridgeE2eeToLegacy`
+
+```up
+func hubBridgeE2eeToLegacy(peers: List<HubPeer>, senderName: str, toPeer: str, chanName: str, tid: str, chunkIdx: int, chunkTotal: int, ctPtr: Ptr, ctLen: int, workBuf: RawTxBuf, txBuf: RawTxBuf, stats: HubDispatchStats, deadOut: List<int>)
+```
+
+Bridges a decrypted true-E2EE chunk into v1 hex `file_chunk` frames for any matching legacy/IPC peer.
+
+| Parameter | Description |
+| --- | --- |
+| `peers` | Connected peer list. |
+| `senderName` | Authenticated sender handle. |
+| `toPeer` | Target handle or `"all"`. |
+| `chanName` | Logical channel name. |
+| `tid` | Transfer identifier. |
+| `chunkIdx` | Zero-based chunk index. |
+| `chunkTotal` | Total chunk count. |
+| `ctPtr` | Pointer to decrypted plaintext chunk bytes. |
+| `ctLen` | Byte length of plaintext chunk. |
+| `workBuf` | Reusable plaintext buffer. |
+| `txBuf` | Reusable transmit buffer. |
+| `stats` | Dispatch telemetry counters. |
+| `deadOut` | Output list appended with failed peer descriptors. |
+
+### `hubResolveAdvertisedHost`
+
+```up
+func hubResolveAdvertisedHost(bindHost: str, advertisedHost: str, localV6: str, localV4: str, bindIsV6: bool) -> str
+```
+
+Computes the advertised IP string for a hub given its bind address and optional explicit override.
+
+| Parameter | Description |
+| --- | --- |
+| `bindHost` | Local bind address. |
+| `advertisedHost` | Explicit advertised host override (may be empty). |
+| `localV6` | Local IPv6 address candidate. |
+| `localV4` | Local IPv4 address candidate. |
+| `bindIsV6` | True when `bindHost` is an IPv6 literal. |
+
+**Returns:** Resolved host string to embed inside the join code.
+
+---
+
+# Module `session.hub_room`
+
+Source: `src/session/hub_room.up`
+
+GroupHub peer slot model, multi-recipient room access control (open/allowlist, max-peers, pause, kick, ban/unban), and peer roster lifecycle helpers.
 
 ## Classes
 
@@ -4857,185 +6328,70 @@ Initializes a HubPeer from an authenticated PeerChannel, preserving any coalesce
 | --- | --- |
 | `ch` | Authenticated server-side PeerChannel. |
 
-### `GroupHub`
+### `HubRoomPolicy`
 
 ```up
-class GroupHub
+class HubRoomPolicy
 ```
 
-Multi-peer encrypted group host driven by a single non-blocking `asyncio` event loop (bridging local zero-cost IPC, E2EE TCP v2 binary AEAD, UDP probes, and lazy Web UI).
+Multi-recipient room access control policy managing pause state, allowlists, deny lists, and max-peer capacity.
 
 #### Fields
 
 | Field | Declaration |
 | --- | --- |
-| `hostName` | `hostName: str` |
-| `bindHost` | `bindHost: str` |
-| `advertisedHost` | `advertisedHost: str` |
-| `port` | `port: int` |
-| `udpPort` | `udpPort: int` |
-| `webPort` | `webPort: int` |
-| `secretHex` | `secretHex: str` |
-| `passphrase` | `passphrase: str` |
-| `roomKey` | `roomKey: str` |
-| `joinCode` | `joinCode: str` |
-| `webEnabled` | `webEnabled: bool` |
-| `webRouterReady` | `webRouterReady: bool` |
-| `localOnly` | `localOnly: bool` |
-| `ipcPath` | `ipcPath: str` |
-| `ipcEp` | `ipcEp: IpcEndpoint` |
-| `tcpListenFd` | `tcpListenFd: int` |
-| `tcpIsV6` | `tcpIsV6: bool` |
-| `ipcListenFd` | `ipcListenFd: int` |
-| `udpFd` | `udpFd: int` |
-| `udpIsV6` | `udpIsV6: bool` |
-| `webListenFd` | `webListenFd: int` |
-| `loopId` | `loopId: int` |
-| `limiter` | `limiter: RateLimiter` |
-| `peers` | `peers: List<HubPeer>` |
-| `peerStatus` | `peerStatus: Map<str,str>` |
-| `transfers` | `transfers: Map<str,FileTransferState>` |
-| `deduper` | `deduper: ProtoDeduper` |
-| `hostInbox` | `hostInbox: List<WireEnvelope>` |
-| `receivedDir` | `receivedDir: str` |
-| `webRouters` | `webRouters: List<Router>` |
-| `webState` | `webState: WebBridgeState` |
-| `workBuf` | `workBuf: RawTxBuf` |
-| `txBuf` | `txBuf: RawTxBuf` |
-| `running` | `running: bool` |
-| `autoClip` | `autoClip: bool` |
 | `paused` | `paused: bool` |
+| `accessMode` | `accessMode: str` |
+| `maxPeers` | `maxPeers: int` |
+| `allowedPeers` | `allowedPeers: Map<str,int>` |
 | `bannedPeers` | `bannedPeers: Map<str,int>` |
 | `bannedIps` | `bannedIps: Map<str,int>` |
-| `lastHeartbeatMs` | `lastHeartbeatMs: int` |
-| `stepCount` | `stepCount: int` |
-| `txFrames` | `txFrames: int` |
-| `rxFrames` | `rxFrames: int` |
-| `txBytes` | `txBytes: int` |
-| `rxBytes` | `rxBytes: int` |
 
 #### `init`
 
 ```up
-func init(hostName: str, bindHost: str, advertisedHost: str, port: int, passphrase: str, webEnabled: bool, webPort: int)
+func init()
 ```
 
-Constructs a GroupHub with lazy web router and directory initialization for minimal startup latency and RSS.
+Constructs an open room access policy with no peer cap (`maxPeers = 0` means unlimited).
+
+#### `setAccessMode`
+
+```up
+func setAccessMode(mode: str)
+```
+
+Sets the room access control mode (`"open"` or `"allowlist"`).
 
 | Parameter | Description |
 | --- | --- |
-| `hostName` | Display handle for the host peer. |
-| `bindHost` | Local bind address (`"0.0.0.0"` or `"127.0.0.1"`). |
-| `advertisedHost` | IPv4 encoded inside the join code. |
-| `port` | Requested TCP port (0 picks a free ephemeral port). |
-| `passphrase` | Optional extra passphrase. |
-| `webEnabled` | True to start the uplift Mobile Web Bridge. |
-| `webPort` | Requested Web Bridge HTTP port (0 picks a free port). |
+| `mode` | Target room access mode. |
 
-#### `runLoop`
+#### `allowPeer`
 
 ```up
-func runLoop(onceMs: int)
+func allowPeer(peerName: str)
 ```
 
-Runs the main headless host event loop until `onceMs` elapses (when > 0) or SIGINT/SIGTERM arrives, printing incoming host inbox items.
+Adds a peer handle to the room allowlist (used when `accessMode == "allowlist"`).
 
 | Parameter | Description |
 | --- | --- |
-| `onceMs` | Optional bounded duration in milliseconds (0 runs until signal). |
+| `peerName` | Peer handle to allow. |
 
-#### `runHeadlessCli`
+#### `disallowPeer`
 
 ```up
-func runHeadlessCli(args: List<str>) -> int
+func disallowPeer(peerName: str) -> bool
 ```
 
-Runs headless `upcom host` CLI directly on this GroupHub instance to keep host execution tightly localized with minimal binary RSS.
-Returns `-99` to delegate `--chat` or active 2FA sessions to `cmdDispatch`.
+Removes a peer handle from the room allowlist.
 
 | Parameter | Description |
 | --- | --- |
-| `args` | Arguments following `host`. |
+| `peerName` | Peer handle to revoke. |
 
-**Returns:** Process exit code, or `-99` to fall back to `cmdDispatch`.
-
-#### `start`
-
-```up
-func start() -> bool
-```
-
-Binds local Unix Domain Socket IPC (plus TCP, UDP, and optional uplift Web Bridge unless `localOnly` is set) and registers them on the `asyncio` event loop.
-
-**Returns:** True on successful startup.
-
-#### `step`
-
-```up
-func step(timeoutMs: int) -> int
-```
-
-Runs one non-blocking iteration of the `asyncio` event loop bounded by `timeoutMs`.
-
-| Parameter | Description |
-| --- | --- |
-| `timeoutMs` | Maximum wait time in milliseconds (0 returns immediately). |
-
-**Returns:** Number of I/O events dispatched.
-
-#### `handleTcpAccept`
-
-```up
-func handleTcpAccept()
-```
-
-Accepts one incoming TCP connection, enforces zero-banner knock auth, pause state, and deny list.
-
-#### `handlePeerReadable`
-
-```up
-func handlePeerReadable(fd: int)
-```
-
-Reads and processes all complete v2 binary AEAD or v1 text frames ready on a connected peer socket.
-Uses a zero-allocation direct relay path for peer-to-peer v2 frames (verifying c2s Poly1305 tag & seq, re-sealing s2c with target peer's key & seq).
-
-| Parameter | Description |
-| --- | --- |
-| `fd` | Ready peer socket descriptor. |
-
-#### `sendEnvelopeToPeer`
-
-```up
-func sendEnvelopeToPeer(p: HubPeer, env: WireEnvelope) -> bool
-```
-
-Sends a WireEnvelope to a single HubPeer using v2 binary AEAD on TCP (zero-copy) or fast local IPC.
-
-| Parameter | Description |
-| --- | --- |
-| `p` | Target HubPeer. |
-| `env` | WireEnvelope to transmit. |
-
-**Returns:** True if all bytes were written cleanly.
-
-#### `peerNames`
-
-```up
-func peerNames() -> List<str>
-```
-
-Returns the current ordered list of active peer handles (host + TCP peers + web peers).
-
-**Returns:** List of peer handles.
-
-#### `broadcastPeers`
-
-```up
-func broadcastPeers()
-```
-
-Broadcasts the updated peer roster to all connected TCP and IPC peers and updates the Web Bridge state.
+**Returns:** True if the handle was present and removed.
 
 #### `isDenied`
 
@@ -5043,254 +6399,30 @@ Broadcasts the updated peer roster to all connected TCP and IPC peers and update
 func isDenied(peerName: str, remoteIp: str) -> bool
 ```
 
-Checks whether `peerName` or `remoteIp` is currently blocked by `/ban` or `/deny`.
+Checks whether `peerName` or `remoteIp` is denied by ban list or missing from an active allowlist.
 
 | Parameter | Description |
 | --- | --- |
-| `peerName` | Peer handle to check. |
-| `remoteIp` | Remote IPv4 string to check. |
+| `peerName` | Candidate peer handle. |
+| `remoteIp` | Candidate peer remote IP address. |
 
-**Returns:** True if denied.
+**Returns:** True if the peer must be denied.
 
-#### `pruneStalePeers`
-
-```up
-func pruneStalePeers() -> bool
-```
-
-Probes connected peer sockets for EOF/closed state and evicts dead peers before accepting reconnects.
-
-**Returns:** True if any stale peer was evicted.
-
-#### `syncPresenceToPeer`
+#### `canAdmit`
 
 ```up
-func syncPresenceToPeer(p: HubPeer)
+func canAdmit(peerName: str, remoteIp: str, activeCount: int) -> bool
 ```
 
-Sends all currently cached peer presence snapshots to a newly connected peer.
+Checks whether a new peer can join given current room pause state, capacity limit, and ACL.
 
 | Parameter | Description |
 | --- | --- |
-| `p` | Newly authenticated HubPeer. |
-
-#### `removeDeadFds`
-
-```up
-func removeDeadFds(deadFds: List<int>) -> bool
-```
-
-Closes and removes dead peer descriptors from the roster without rebroadcasting.
-
-| Parameter | Description |
-| --- | --- |
-| `deadFds` | List of dead socket descriptors. |
-
-**Returns:** True if at least one peer was removed.
-
-#### `dropPeerFd`
-
-```up
-func dropPeerFd(fd: int)
-```
-
-Removes and closes a disconnected or misbehaving TCP peer by descriptor.
-
-| Parameter | Description |
-| --- | --- |
-| `fd` | Peer socket descriptor. |
-
-#### `stop`
-
-```up
-func stop()
-```
-
-Cleanly shuts down all peer sockets, listeners, and the `asyncio` event loop.
-
-#### `ensureReceivedDir`
-
-```up
-func ensureReceivedDir() -> str
-```
-
-Lazily resolves and caches the received files directory on first file transfer or web download.
-
-**Returns:** Path to `~/.upcom/received`.
-
-#### `ensureWebRouter`
-
-```up
-func ensureWebRouter() -> Router
-```
-
-Lazily builds and returns the uplift HTTP router only when the first browser request arrives.
-
-**Returns:** Configured uplift Router instance.
-
-#### `configure`
-
-```up
-func configure(hostName: str, bindHost: str, advertisedHost: str, port: int, passphrase: str, webEnabled: bool, webPort: int)
-```
-
-Reconfigures this GroupHub in place before calling `start()`, preserving handle ownership.
-
-| Parameter | Description |
-| --- | --- |
-| `hostName` | Display handle for the host peer. |
-| `bindHost` | Local bind address. |
-| `advertisedHost` | IPv4 encoded in the join code. |
-| `port` | Requested TCP port (0 picks free port). |
-| `passphrase` | Optional shared passphrase. |
-| `webEnabled` | True to enable uplift Mobile Web Bridge. |
-| `webPort` | Requested Web Bridge HTTP port. |
-
-#### `setLocalOnly`
-
-```up
-func setLocalOnly(enabled: bool)
-```
-
-Switches the hub to zero-port local-only IPC mode (Unix Domain Socket only, no TCP/UDP/Web ports opened).
-
-| Parameter | Description |
-| --- | --- |
-| `enabled` | True to disable network sockets and serve only same-machine IPC peers. |
-
-#### `setTwoFactor`
-
-```up
-func setTwoFactor(enabled: bool, totpPath: str)
-```
-
-Enables or disables optional TOTP two-factor verification on the Mobile Web Bridge.
-
-| Parameter | Description |
-| --- | --- |
-| `enabled` | True to require a valid TOTP or single-use recovery code on `/api/auth`. |
-| `totpPath` | Path to `totp.json` (e.g. `~/.upcom/totp.json`). |
-
-#### `encodeForPeer`
-
-```up
-func encodeForPeer(p: HubPeer, env: WireEnvelope) -> str
-```
-
-Formats a v1 wire frame using the zero-crypto fast path for local IPC peers and v1 text AEAD fallback.
-
-| Parameter | Description |
-| --- | --- |
-| `p` | Target HubPeer. |
-| `env` | WireEnvelope to serialize. |
-
-**Returns:** Encoded newline-terminated wire frame.
-
-#### `pruneDeadFds`
-
-```up
-func pruneDeadFds(deadFds: List<int>)
-```
-
-Removes dead peer descriptors that failed socket writes, broadcasting updated roster once.
-
-| Parameter | Description |
-| --- | --- |
-| `deadFds` | List of dead socket descriptors. |
-
-#### `setHostStatus`
-
-```up
-func setHostStatus(statusJson: str)
-```
-
-Updates the host's structured presence snapshot and broadcasts it out-of-band without polluting chat inboxes.
-
-| Parameter | Description |
-| --- | --- |
-| `statusJson` | Compact presence JSON string. |
-
-#### `statusSnapshotJson`
-
-```up
-func statusSnapshotJson(checkPath: str) -> str
-```
-
-Returns a compact JSON presence snapshot and optional file/worktree conflict check across active sessions.
-
-| Parameter | Description |
-| --- | --- |
-| `checkPath` | Optional file or worktree path to test for conflicts. |
-
-**Returns:** JSON snapshot string.
-
-#### `sendFromHost`
-
-```up
-func sendFromHost(env: WireEnvelope) -> int
-```
-
-Sends an envelope from the host to a specific peer or broadcasts to all connected peers.
-
-| Parameter | Description |
-| --- | --- |
-| `env` | WireEnvelope to deliver. |
-
-**Returns:** Number of connected peers written to.
-
-#### `setPaused`
-
-```up
-func setPaused(state: bool)
-```
-
-Pauses or resumes accepting new peer joins and incoming peer traffic.
-
-| Parameter | Description |
-| --- | --- |
-| `state` | True to pause the room, false to resume. |
-
-#### `kickPeer`
-
-```up
-func kickPeer(target: str) -> bool
-```
-
-Disconnects an active TCP or Web peer by handle without adding them to the deny list.
-
-| Parameter | Description |
-| --- | --- |
-| `target` | Peer handle (with or without leading `@`). |
-
-**Returns:** True if at least one matching peer was removed.
-
-#### `banPeer`
-
-```up
-func banPeer(target: str) -> bool
-```
-
-Bans/denies a peer handle or IPv4 address from joining or sending, and disconnects any active matching session.
-
-| Parameter | Description |
-| --- | --- |
-| `target` | Peer handle (with or without `@`) or IPv4 address. |
-
-**Returns:** True when the entry was recorded (false if attempting to ban self).
-
-#### `unbanPeer`
-
-```up
-func unbanPeer(target: str) -> bool
-```
-
-Removes a peer handle or IPv4 address from the deny list so it can join again.
-
-| Parameter | Description |
-| --- | --- |
-| `target` | Peer handle or IPv4 address. |
-
-**Returns:** True if an entry was removed.
+| `peerName` | Candidate peer handle. |
+| `remoteIp` | Candidate peer remote IP. |
+| `activeCount` | Current number of connected peers. |
+
+**Returns:** True if admission is permitted.
 
 #### `deniedList`
 
@@ -5298,60 +6430,215 @@ Removes a peer handle or IPv4 address from the deny list so it can join again.
 func deniedList() -> List<str>
 ```
 
-Returns the list of currently denied peer handles and IPv4 addresses.
+Returns the combined list of denied peer handles and IP addresses.
 
 **Returns:** List of denied targets.
 
-#### `routeEnvelope`
+#### `toJson`
 
 ```up
-func routeEnvelope(senderName: str, env: WireEnvelope)
+func toJson(activePeers: int) -> str
 ```
 
-Routes an incoming authenticated envelope from `senderName` to target peer(s) and host inbox.
+Serializes the current room access control policy as compact JSON.
 
 | Parameter | Description |
 | --- | --- |
-| `senderName` | Verified peer handle of the sender. |
-| `env` | Decrypted WireEnvelope. |
+| `activePeers` | Current connected peer count. |
 
-#### `routeE2eeFileChunk`
+**Returns:** JSON policy summary string.
+
+## Functions
+
+### `hubFindPeerIdx`
 
 ```up
-func routeE2eeFileChunk(p: HubPeer, framePtr: Ptr, bodyLen: int)
+func hubFindPeerIdx(peers: List<HubPeer>, fd: int) -> int
 ```
 
-Processes a true E2EE (`kindCode == 12`) file chunk for host delivery and/or hybrid IPC/TCP broadcast without touching plaintext for TCP v2 relays.
+Finds the index of the `HubPeer` matching `fd` inside `peers`, or `-1` if absent.
 
 | Parameter | Description |
 | --- | --- |
-| `p` | Sender HubPeer. |
-| `framePtr` | Start of verified wire frame (`0x02` magic header). |
-| `bodyLen` | Byte length of the E2EE body (`meta + e2eeCiphertext + 16B e2eeTag`). |
+| `peers` | Active peer list. |
+| `fd` | Target socket descriptor. |
 
-#### `handleIpcAccept`
+**Returns:** Index in `peers`, or `-1`.
 
-```up
-func handleIpcAccept()
-```
-
-Accepts one incoming same-machine Unix Domain Socket connection, enforcing room-key knock auth, pause state, and deny list.
-
-#### `handleUdpReadable`
+### `hubCollectPeerNames`
 
 ```up
-func handleUdpReadable()
+func hubCollectPeerNames(hostName: str, peers: List<HubPeer>, webPeers: List<str>) -> List<str>
 ```
 
-Handles one incoming UDP reachability probe packet with silent drop on invalid auth.
+Collects the ordered list of active peer handles (host + TCP/IPC peers + unique web peers).
 
-#### `handleWebAccept`
+| Parameter | Description |
+| --- | --- |
+| `hostName` | Host peer handle. |
+| `peers` | Connected TCP/IPC peers. |
+| `webPeers` | Connected web bridge peer handles. |
+
+**Returns:** Ordered list of active peer handles.
+
+### `hubRemoveDeadFds`
 
 ```up
-func handleWebAccept()
+func hubRemoveDeadFds(loopId: int, peers: List<HubPeer>, peerStatus: Map<str,str>, deadFds: List<int>) -> bool
 ```
 
-Accepts and serves one HTTP request on the lazily-initialized uplift Mobile Web Bridge socket.
+Closes and removes every descriptor listed in `deadFds` from `loopId`, `peers`, and `peerStatus`.
+
+| Parameter | Description |
+| --- | --- |
+| `loopId` | Active asyncio loop identifier (0 if inactive). |
+| `peers` | Active peer list mutated in place. |
+| `peerStatus` | Peer presence map mutated in place. |
+| `deadFds` | Socket descriptors to close and evict. |
+
+**Returns:** True if at least one peer was removed.
+
+### `hubFindClosedFds`
+
+```up
+func hubFindClosedFds(peers: List<HubPeer>) -> List<int>
+```
+
+Probes every connected peer socket for EOF/closed state and returns the list of closed descriptors.
+
+| Parameter | Description |
+| --- | --- |
+| `peers` | Active peer list. |
+
+**Returns:** List of closed peer descriptors.
+
+### `hubKickPeerInList`
+
+```up
+func hubKickPeerInList(loopId: int, peers: List<HubPeer>, clean: str) -> bool
+```
+
+Disconnects every peer in `peers` matching handle `clean` and closes its descriptor.
+
+| Parameter | Description |
+| --- | --- |
+| `loopId` | Active asyncio loop identifier. |
+| `peers` | Active peer list mutated in place. |
+| `clean` | Sanitized target peer handle. |
+
+**Returns:** True if at least one peer was kicked.
+
+### `hubBanTargetInList`
+
+```up
+func hubBanTargetInList(loopId: int, policy: HubRoomPolicy, peers: List<HubPeer>, raw: str, clean: str) -> bool
+```
+
+Disconnects and records ban rules (handle or IPv4) against `policy` and active `peers`.
+
+| Parameter | Description |
+| --- | --- |
+| `loopId` | Active asyncio loop identifier. |
+| `policy` | Room access control policy mutated in place. |
+| `peers` | Active peer list mutated in place. |
+| `raw` | Raw handle or IPv4 address (trimmed, without `@`). |
+| `clean` | Sanitized handle form of `raw`. |
+
+**Returns:** True if any active peer socket was dropped.
+
+---
+
+# Module `session.hub_transfer`
+
+Source: `src/session/hub_transfer.up`
+
+GroupHub host-addressed file transfer state machine handling `file_meta`, `file_chunk`, `file_commit`, and true-E2EE (`kindCode == 12`) chunk reassembly.
+
+## Functions
+
+### `hubMakeFileDoneEnv`
+
+```up
+func hubMakeFileDoneEnv(senderName: str, toPeer: str, st: FileTransferState) -> WireEnvelope
+```
+
+Builds a completed `"file"` notification envelope once a host-addressed transfer finishes verification.
+
+| Parameter | Description |
+| --- | --- |
+| `senderName` | Authenticated sender peer handle. |
+| `toPeer` | Original destination target (`"all"` or host handle). |
+| `st` | Completed FileTransferState. |
+
+**Returns:** Populated `"file"` WireEnvelope.
+
+### `hubTransferOnMeta`
+
+```up
+func hubTransferOnMeta(transfers: Map<str,FileTransferState>, env: WireEnvelope)
+```
+
+Registers a new incoming host-addressed file transfer from a `file_meta` envelope.
+
+| Parameter | Description |
+| --- | --- |
+| `transfers` | Active transfer map mutated in place. |
+| `env` | Received `file_meta` envelope. |
+
+### `hubTransferOnCommit`
+
+```up
+func hubTransferOnCommit(transfers: Map<str,FileTransferState>, senderName: str, env: WireEnvelope, receivedDir: str) -> WireEnvelope
+```
+
+Applies a streaming `file_commit` SHA-256 digest to a pending host transfer.
+
+| Parameter | Description |
+| --- | --- |
+| `transfers` | Active transfer map. |
+| `senderName` | Verified sender handle. |
+| `env` | Received `file_commit` envelope. |
+| `receivedDir` | Host output directory for verified files. |
+
+**Returns:** Completed `"file"` WireEnvelope, or empty envelope if still pending/failed.
+
+### `hubTransferOnChunk`
+
+```up
+func hubTransferOnChunk(transfers: Map<str,FileTransferState>, senderName: str, env: WireEnvelope, receivedDir: str) -> WireEnvelope
+```
+
+Applies one v1 hex `file_chunk` envelope to a pending host transfer.
+
+| Parameter | Description |
+| --- | --- |
+| `transfers` | Active transfer map. |
+| `senderName` | Verified sender handle. |
+| `env` | Received `file_chunk` envelope. |
+| `receivedDir` | Host output directory for verified files. |
+
+**Returns:** Completed `"file"` WireEnvelope, or empty envelope if incomplete/failed.
+
+### `hubTransferOnE2eeChunk`
+
+```up
+func hubTransferOnE2eeChunk(transfers: Map<str,FileTransferState>, senderName: str, toPeer: str, tid: str, chunkIdx: int, ptPtr: Ptr, ptLen: int, receivedDir: str) -> WireEnvelope
+```
+
+Applies one decrypted v2 raw binary chunk (`kindCode == 12`) to a pending host transfer.
+
+| Parameter | Description |
+| --- | --- |
+| `transfers` | Active transfer map. |
+| `senderName` | Verified sender handle. |
+| `toPeer` | Original target peer handle. |
+| `tid` | Transfer identifier. |
+| `chunkIdx` | Zero-based chunk index. |
+| `ptPtr` | Pointer to decrypted plaintext chunk bytes. |
+| `ptLen` | Byte length of plaintext chunk. |
+| `receivedDir` | Host output directory for verified files. |
+
+**Returns:** Completed `"file"` WireEnvelope, or empty envelope if incomplete/failed.
 
 ---
 
@@ -5564,6 +6851,278 @@ func storeClearInbox()
 ```
 
 Clears `~/.upcom/inbox.jsonl`.
+
+---
+
+# Module `transfer.dir_stream`
+
+Source: `src/transfer/dir_stream.up`
+
+Safe directory streaming archive (`UPDR` v1) with path traversal and symlink-escape blocking, permission/timestamp preservation, adaptive Deflate/Zstd compression, and per-file SHA-256 verification.
+
+## Classes
+
+### `DirCompResult`
+
+```up
+class DirCompResult
+```
+
+Result of adaptive on-the-fly compression for one file entry.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `codecId` | `codecId: int` |
+| `data` | `data: Bytes` |
+| `skipped` | `skipped: bool` |
+
+#### `init`
+
+```up
+func init(codecId: int, data: Bytes, skipped: bool)
+```
+
+Constructs a compression result (`codecId`: `0`=raw, `1`=deflate, `2`=zstd).
+
+| Parameter | Description |
+| --- | --- |
+| `codecId` | Selected codec identifier. |
+| `data` | Output byte buffer. |
+| `skipped` | True when compression was bypassed (pre-compressed extension or incompressible payload). |
+
+### `DirStreamResult`
+
+```up
+class DirStreamResult
+```
+
+Summary statistics returned after packing or safely unpacking a directory stream.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `ok` | `ok: bool` |
+| `filesCount` | `filesCount: int` |
+| `rawBytes` | `rawBytes: int` |
+| `wireBytes` | `wireBytes: int` |
+| `skippedCompressCount` | `skippedCompressCount: int` |
+| `blockedPaths` | `blockedPaths: int` |
+| `err` | `err: str` |
+| `bundle` | `bundle: Bytes` |
+
+#### `init`
+
+```up
+func init()
+```
+
+Constructs an empty DirStreamResult.
+
+## Functions
+
+### `dirPosixReadlink`
+
+```up
+func dirPosixReadlink(filePath: str, buf: Ptr, bufsiz: int64) -> int64
+```
+
+POSIX `readlink(2)` binding for portable symlink detection on Linux and macOS.
+
+### `dirPosixStat`
+
+```up
+func dirPosixStat(filePath: str, buf: Ptr) -> int32
+```
+
+POSIX `stat(2)` binding for reading permission bits and modification time.
+
+### `dirPosixChmod`
+
+```up
+func dirPosixChmod(filePath: str, mode: int32) -> int32
+```
+
+POSIX `chmod(2)` binding for restoring safe file permission bits (`& 0o777`).
+
+### `dirPosixUtimes`
+
+```up
+func dirPosixUtimes(filePath: str, times: Ptr) -> int32
+```
+
+POSIX `utimes(2)` binding for restoring file modification timestamps.
+
+### `dirWinGetFileAttributes`
+
+```up
+func dirWinGetFileAttributes(filePath: str) -> int32
+```
+
+Windows `GetFileAttributesA` binding for symlink / reparse point detection.
+
+### `dirValidateRelPath`
+
+```up
+func dirValidateRelPath(relPath: str) -> bool
+```
+
+Validates that `relPath` is a strictly contained, portable relative path with zero traversal (`..`), absolute roots, drive prefixes, or control characters.
+
+| Parameter | Description |
+| --- | --- |
+| `relPath` | Candidate relative path inside a directory bundle. |
+
+**Returns:** True if and only if `relPath` is safe to extract under a target root directory.
+
+### `dirIsSymlink`
+
+```up
+func dirIsSymlink(fullPath: str) -> bool
+```
+
+Checks whether `fullPath` is a symbolic link or Windows reparse point using `readlink(2)` / `GetFileAttributesA`.
+
+| Parameter | Description |
+| --- | --- |
+| `fullPath` | Local filesystem path to inspect. |
+
+**Returns:** True if `fullPath` is a symlink/junction.
+
+### `dirHasSymlinkComponent`
+
+```up
+func dirHasSymlinkComponent(rootDir: str, relPath: str) -> bool
+```
+
+Checks whether any path prefix from `rootDir` down through `relPath` is a symbolic link that could escape `rootDir`.
+
+| Parameter | Description |
+| --- | --- |
+| `rootDir` | Trusted extraction root directory. |
+| `relPath` | Validated relative path (`a/b/c.txt`). |
+
+**Returns:** True if any component under `rootDir` is a symlink.
+
+### `dirReadMeta`
+
+```up
+func dirReadMeta(fullPath: str) -> List<int>
+```
+
+Reads safe POSIX permission mode (`0..0o777`) and modification time (Unix seconds) for `fullPath`.
+
+| Parameter | Description |
+| --- | --- |
+| `fullPath` | Local file path. |
+
+**Returns:** Two-element list `[mode, mtime]` (defaults to `[420, 0]` on unsupported platforms).
+
+### `dirApplyMeta`
+
+```up
+func dirApplyMeta(fullPath: str, mode: int, mtime: int)
+```
+
+Applies safe permission bits (stripping setuid/setgid/sticky via `& 0o777`) and mtime to `fullPath` on POSIX systems.
+
+| Parameter | Description |
+| --- | --- |
+| `fullPath` | Extracted local file path. |
+| `mode` | Permission bits (`0..511`). |
+| `mtime` | Unix modification timestamp in seconds (ignored if `<= 0`). |
+
+### `dirShouldSkipCompress`
+
+```up
+func dirShouldSkipCompress(fileName: str) -> bool
+```
+
+Returns true when `fileName` has an already-compressed extension (`.zip`, `.jpg`, `.mp4`, `.zst`, etc.) that should bypass compression.
+
+| Parameter | Description |
+| --- | --- |
+| `fileName` | File basename or relative path. |
+
+**Returns:** True if compression should be skipped automatically.
+
+### `dirCompressAdaptive`
+
+```up
+func dirCompressAdaptive(fileName: str, raw: Bytes, codec: str) -> DirCompResult
+```
+
+Adaptively compresses `raw` using `"deflate"`, `"zstd"`, or `"none"`, automatically skipping pre-compressed extensions or incompressible inputs.
+
+| Parameter | Description |
+| --- | --- |
+| `fileName` | File name used for extension detection. |
+| `raw` | Raw file payload bytes. |
+| `codec` | Preferred codec (`"deflate"`, `"zstd"`, `"auto"`, or `"none"`). |
+
+**Returns:** DirCompResult containing chosen codec and output bytes.
+
+### `dirDecompressAdaptive`
+
+```up
+func dirDecompressAdaptive(codecId: int, payload: Bytes) -> Bytes
+```
+
+Decompresses an adaptive directory entry payload according to its stored `codecId` (`0`=raw, `1`=deflate, `2`=zstd).
+
+| Parameter | Description |
+| --- | --- |
+| `codecId` | Stored codec identifier. |
+| `payload` | Stored payload bytes. |
+
+**Returns:** Decompressed raw bytes (empty on unknown codec).
+
+### `dirCollectFiles`
+
+```up
+func dirCollectFiles(rootDir: str, relPrefix: str, outPaths: List<str>, blockedRef: List<int>)
+```
+
+Recursively collects safe regular file relative paths inside `rootDir`, skipping symlinks and invalid names.
+
+| Parameter | Description |
+| --- | --- |
+| `rootDir` | Base directory path. |
+| `relPrefix` | Current relative subdirectory prefix (`""` at root). |
+| `outPaths` | Output list populated with validated relative paths. |
+| `blockedRef` | Single-element counter list `[blockedCount]` incremented when symlinks/unsafe entries are skipped. |
+
+### `dirPackBundle`
+
+```up
+func dirPackBundle(rootDir: str, codec: str) -> DirStreamResult
+```
+
+Packs a local directory tree into a self-verifying `UPDR` v1 binary stream bundle with adaptive compression, safe permissions/timestamps, and per-file SHA-256.
+
+| Parameter | Description |
+| --- | --- |
+| `rootDir` | Local directory to pack. |
+| `codec` | Preferred compression codec (`"auto"`, `"deflate"`, `"zstd"`, `"none"`). |
+
+**Returns:** DirStreamResult with `ok = true` and `bundle` populated on success.
+
+### `dirUnpackBundleSafe`
+
+```up
+func dirUnpackBundleSafe(bundle: Bytes, destDir: str) -> DirStreamResult
+```
+
+Safely unpacks an `UPDR` v1 binary stream bundle into `destDir`, blocking all path traversal (`../`), absolute paths, symlink escapes, and SHA-256 mismatches.
+
+| Parameter | Description |
+| --- | --- |
+| `bundle` | Raw `UPDR` v1 binary stream bytes. |
+| `destDir` | Target extraction directory. |
+
+**Returns:** DirStreamResult with `ok = true` on clean extraction, or `err` describing the blocked violation.
 
 ---
 
@@ -5975,6 +7534,404 @@ Reloads a previously saved partial binary transfer state from `destDir` for chun
 | `destDir` | Directory containing the `.part` and `.part.json` sidecar files. |
 
 **Returns:** Restored FileTransferState (`binaryMode = true` on success, `binaryMode = false` if not found).
+
+---
+
+# Module `transfer.merkle`
+
+Source: `src/transfer/merkle.up`
+
+Block-level SHA-256 Merkle tree integrity proofs, sliding-window chunk scheduler, token-bucket bandwidth limiter (`--limit-rate`), and precision ETA/throughput telemetry.
+
+## Classes
+
+### `TransferWindow`
+
+```up
+class TransferWindow
+```
+
+Sliding-window chunk transfer scheduler supporting parallel batches, resume skipping, and selective retransmission.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `chunkTotal` | `chunkTotal: int` |
+| `windowSize` | `windowSize: int` |
+| `acked` | `acked: Map<int,int>` |
+| `inFlight` | `inFlight: Map<int,int>` |
+| `retryQueue` | `retryQueue: List<int>` |
+| `nextIdx` | `nextIdx: int` |
+| `retransmits` | `retransmits: int` |
+
+#### `init`
+
+```up
+func init(chunkTotal: int, windowSize: int)
+```
+
+Creates a sliding-window scheduler for `chunkTotal` chunks with up to `windowSize` concurrent chunks in flight.
+
+| Parameter | Description |
+| --- | --- |
+| `chunkTotal` | Total chunks in the transfer. |
+| `windowSize` | Maximum unacknowledged chunks in flight (defaults to 8 if <= 0). |
+
+#### `skipCompleted`
+
+```up
+func skipCompleted(completedIndices: List<int>)
+```
+
+Marks already-received chunk indices as completed so resumed transfers skip them with zero duplicate transmission.
+
+| Parameter | Description |
+| --- | --- |
+| `completedIndices` | List of chunk indices already verified on the receiver. |
+
+#### `nextBatch`
+
+```up
+func nextBatch() -> List<int>
+```
+
+Returns the next batch of chunk indices that fit inside the available sliding window (prioritizing selective retransmits).
+
+**Returns:** Ordered list of chunk indices to send now.
+
+#### `ack`
+
+```up
+func ack(idx: int) -> bool
+```
+
+Acknowledges receipt of chunk `idx` and frees its sliding-window slot.
+
+| Parameter | Description |
+| --- | --- |
+| `idx` | Zero-based chunk index. |
+
+**Returns:** True if `idx` was valid and newly acknowledged.
+
+#### `markMissing`
+
+```up
+func markMissing(missingIndices: List<int>)
+```
+
+Schedules specific missing chunks for selective retransmission (e.g. after reconnect `file_resume`).
+
+| Parameter | Description |
+| --- | --- |
+| `missingIndices` | Missing chunk indices reported by the receiver. |
+
+#### `completedCount`
+
+```up
+func completedCount() -> int
+```
+
+Returns the count of completed chunks.
+
+**Returns:** Number of acknowledged chunks.
+
+#### `inFlightCount`
+
+```up
+func inFlightCount() -> int
+```
+
+Returns the count of currently in-flight chunks.
+
+**Returns:** Active window occupancy.
+
+#### `isComplete`
+
+```up
+func isComplete() -> bool
+```
+
+Checks whether every chunk `0..chunkTotal-1` has been acknowledged.
+
+**Returns:** True when transfer is complete.
+
+### `RateThrottle`
+
+```up
+class RateThrottle
+```
+
+Token-bucket bandwidth throttle enforcing `--limit-rate` smoothly across streamed chunks.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `bytesPerSec` | `bytesPerSec: int` |
+| `startMs` | `startMs: int` |
+| `sentBytes` | `sentBytes: int` |
+
+#### `init`
+
+```up
+func init(bytesPerSec: int, nowMs: int)
+```
+
+Initializes a bandwidth throttle (`bytesPerSec <= 0` disables throttling).
+
+| Parameter | Description |
+| --- | --- |
+| `bytesPerSec` | Target maximum throughput in bytes per second. |
+| `nowMs` | Current millisecond timestamp. |
+
+#### `consume`
+
+```up
+func consume(numBytes: int, nowMs: int) -> int
+```
+
+Accounts for `numBytes` transmitted and returns the delay in milliseconds needed to respect `bytesPerSec`.
+
+| Parameter | Description |
+| --- | --- |
+| `numBytes` | Bytes just sent. |
+| `nowMs` | Current millisecond timestamp. |
+
+**Returns:** Delay in milliseconds (`0` when within budget or unlimited).
+
+#### `throttle`
+
+```up
+func throttle(numBytes: int)
+```
+
+Accounts for `numBytes` and sleeps if needed to enforce the configured rate cap.
+
+| Parameter | Description |
+| --- | --- |
+| `numBytes` | Bytes just sent. |
+
+### `TransferTelemetry`
+
+```up
+class TransferTelemetry
+```
+
+Precision transfer progress, throughput, skipped-byte resume tracking, and ETA estimator.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `transferId` | `transferId: str` |
+| `fileName` | `fileName: str` |
+| `totalBytes` | `totalBytes: int` |
+| `doneBytes` | `doneBytes: int` |
+| `skippedBytes` | `skippedBytes: int` |
+| `startMs` | `startMs: int` |
+| `lastMs` | `lastMs: int` |
+
+#### `init`
+
+```up
+func init(transferId: str, fileName: str, totalBytes: int, nowMs: int)
+```
+
+Initializes transfer telemetry for a file or stream of `totalBytes`.
+
+| Parameter | Description |
+| --- | --- |
+| `transferId` | Transfer identifier. |
+| `fileName` | Display filename. |
+| `totalBytes` | Total expected byte length. |
+| `nowMs` | Start timestamp in milliseconds. |
+
+#### `addTransferred`
+
+```up
+func addTransferred(n: int, nowMs: int)
+```
+
+Records newly transferred bytes.
+
+| Parameter | Description |
+| --- | --- |
+| `n` | Newly transmitted bytes. |
+| `nowMs` | Current millisecond timestamp. |
+
+#### `addSkipped`
+
+```up
+func addSkipped(n: int)
+```
+
+Records bytes skipped via chunk-level resume.
+
+| Parameter | Description |
+| --- | --- |
+| `n` | Skipped bytes already present on receiver. |
+
+#### `percent`
+
+```up
+func percent() -> float
+```
+
+Returns completion percentage (`0.0`..`100.0`).
+
+**Returns:** Completion percentage.
+
+#### `bytesPerSec`
+
+```up
+func bytesPerSec(nowMs: int) -> float
+```
+
+Computes observed effective wire throughput in bytes per second (excluding resumed/skipped bytes).
+
+| Parameter | Description |
+| --- | --- |
+| `nowMs` | Current millisecond timestamp. |
+
+**Returns:** Throughput in bytes per second.
+
+#### `etaMs`
+
+```up
+func etaMs(nowMs: int) -> int
+```
+
+Estimates remaining time in milliseconds based on current throughput.
+
+| Parameter | Description |
+| --- | --- |
+| `nowMs` | Current millisecond timestamp. |
+
+**Returns:** Estimated milliseconds remaining (`0` when done, `-1` if throughput is zero).
+
+#### `toJson`
+
+```up
+func toJson(nowMs: int) -> str
+```
+
+Serializes a structured JSON progress telemetry event line suitable for `--json` streams.
+
+| Parameter | Description |
+| --- | --- |
+| `nowMs` | Current millisecond timestamp. |
+
+**Returns:** Compact JSON string.
+
+## Functions
+
+### `merkleLeafHash`
+
+```up
+func merkleLeafHash(chunkIdx: int, dataPtr: Ptr, dataLen: int) -> str
+```
+
+Computes the domain-separated SHA-256 leaf digest for chunk `chunkIdx` over raw bytes at `dataPtr`.
+
+| Parameter | Description |
+| --- | --- |
+| `chunkIdx` | Zero-based chunk index. |
+| `dataPtr` | Pointer to raw chunk bytes. |
+| `dataLen` | Number of raw chunk bytes. |
+
+**Returns:** 64-character lowercase hex leaf digest.
+
+### `merkleCombine`
+
+```up
+func merkleCombine(leftHex: str, rightHex: str) -> str
+```
+
+Computes the domain-separated SHA-256 internal Merkle node digest from `leftHex` and `rightHex`.
+
+| Parameter | Description |
+| --- | --- |
+| `leftHex` | Left child 64-char hex digest. |
+| `rightHex` | Right child 64-char hex digest. |
+
+**Returns:** Parent 64-char hex digest.
+
+### `merkleBuildRoot`
+
+```up
+func merkleBuildRoot(leafHashes: List<str>) -> str
+```
+
+Builds the SHA-256 Merkle tree root from an ordered list of chunk leaf digests.
+
+| Parameter | Description |
+| --- | --- |
+| `leafHashes` | Ordered list of 64-char hex leaf digests. |
+
+**Returns:** 64-char hex Merkle root (empty hash when `leafHashes` is empty).
+
+### `merkleBuildProof`
+
+```up
+func merkleBuildProof(leafHashes: List<str>, targetIdx: int) -> List<str>
+```
+
+Generates a Merkle inclusion proof (sibling hashes from leaf to root) for `targetIdx`.
+
+| Parameter | Description |
+| --- | --- |
+| `leafHashes` | Ordered list of all leaf digests. |
+| `targetIdx` | Zero-based leaf index to prove. |
+
+**Returns:** Ordered list of sibling 64-char hex digests (empty if invalid index).
+
+### `merkleVerifyProof`
+
+```up
+func merkleVerifyProof(leafHash: str, targetIdx: int, totalLeaves: int, proof: List<str>, expectedRoot: str) -> bool
+```
+
+Verifies a Merkle inclusion proof for `leafHash` at `targetIdx` against `expectedRoot`.
+
+| Parameter | Description |
+| --- | --- |
+| `leafHash` | 64-char hex digest of the target chunk. |
+| `targetIdx` | Zero-based chunk index. |
+| `totalLeaves` | Total number of leaves in the tree. |
+| `proof` | Sibling hashes produced by `merkleBuildProof`. |
+| `expectedRoot` | Expected 64-char hex Merkle root. |
+
+**Returns:** True if and only if the proof reconstructs `expectedRoot` in constant time.
+
+### `merkleFileRoot`
+
+```up
+func merkleFileRoot(localPath: str, chunkBytes: int) -> str
+```
+
+Computes the chunk-level Merkle root of a local file in O(1) memory by streaming `chunkBytes` slices.
+
+| Parameter | Description |
+| --- | --- |
+| `localPath` | Path to the local file. |
+| `chunkBytes` | Chunk size in bytes (defaults to 65536 if <= 0). |
+
+**Returns:** 64-char hex Merkle root, or empty string if file is missing/unreadable.
+
+### `transferParseRateLimit`
+
+```up
+func transferParseRateLimit(spec: str) -> int
+```
+
+Parses a human-friendly bandwidth rate specification (`512K`, `2M`, `10MB`, `1G`, or raw bytes/sec) into bytes per second.
+
+| Parameter | Description |
+| --- | --- |
+| `spec` | Rate specification string (empty or `"0"` returns `0` = unlimited). |
+
+**Returns:** Rate limit in bytes per second (`0` for unlimited, `-1` for invalid input).
 
 ---
 
@@ -6969,6 +8926,20 @@ Waits reactively until socket `fd` becomes writable (`POLLOUT`) using POSIX `pol
 
 **Returns:** True if writable or retryable, false on fatal poll error.
 
+### `rawFdReadableNow`
+
+```up
+func rawFdReadableNow(fd: int) -> bool
+```
+
+Performs a bounded `poll(2)` check (`POLLIN`, up to 25ms) to determine whether `fd` has readable piped data ready without blocking indefinitely.
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | File or pipe descriptor (e.g. `0` for stdin). |
+
+**Returns:** True if `POLLIN` is ready within 25ms.
+
 ### `rawWriteAllFast`
 
 ```up
@@ -7165,6 +9136,306 @@ Closes a POSIX file descriptor safely (no-op when `fd < 0`).
 | Parameter | Description |
 | --- | --- |
 | `fd` | File descriptor to close. |
+
+---
+
+# Module `transport.relay`
+
+Source: `src/transport/relay.up`
+
+Zero-knowledge blind E2EE relay server, relay client, and automatic NAT direct-to-relay fallback (relay forwards opaque ChaCha20-Poly1305 frames and never sees room keys or plaintext).
+
+## Classes
+
+### `RelayPeerSlot`
+
+```up
+class RelayPeerSlot
+```
+
+Connected client slot held inside a blind RelayServer.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `fd` | `fd: int` |
+| `slot` | `slot: str` |
+| `peerName` | `peerName: str` |
+| `joined` | `joined: bool` |
+| `rxBuf` | `rxBuf: str` |
+
+#### `init`
+
+```up
+func init(fd: int)
+```
+
+Initializes a RelayPeerSlot for an accepted TCP descriptor.
+
+| Parameter | Description |
+| --- | --- |
+| `fd` | Accepted client socket descriptor. |
+
+### `RelayServer`
+
+```up
+class RelayServer
+```
+
+Blind zero-knowledge TCP relay server forwarding opaque E2EE ciphertext frames between peers sharing a derived slot token.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `bindHost` | `bindHost: str` |
+| `port` | `port: int` |
+| `listenFd` | `listenFd: int` |
+| `running` | `running: bool` |
+| `peers` | `peers: List<RelayPeerSlot>` |
+| `forwardedFrames` | `forwardedFrames: int` |
+| `forwardedBytes` | `forwardedBytes: int` |
+| `auditLog` | `auditLog: List<str>` |
+
+#### `init`
+
+```up
+func init(bindHost: str, port: int)
+```
+
+Constructs a RelayServer bound to `bindHost:port` (`0` selects an ephemeral port).
+
+| Parameter | Description |
+| --- | --- |
+| `bindHost` | Local IPv4 bind host. |
+| `port` | Listening TCP port (`0` for ephemeral). |
+
+#### `start`
+
+```up
+func start() -> bool
+```
+
+Starts listening on TCP for blind relay connections.
+
+**Returns:** True on successful bind.
+
+#### `acceptPending`
+
+```up
+func acceptPending()
+```
+
+Accepts pending incoming TCP connections onto the relay peer list.
+
+#### `recordAudit`
+
+```up
+func recordAudit(wireLine: str)
+```
+
+Records an opaque forwarded wire frame into the bounded inspection ring (max 64 entries) for security auditing.
+
+| Parameter | Description |
+| --- | --- |
+| `wireLine` | Raw forwarded wire line. |
+
+#### `bufferContainsPlaintext`
+
+```up
+func bufferContainsPlaintext(needle: str) -> bool
+```
+
+Checks whether any wire buffer or audit entry observed by this relay contains the substring `needle`.
+Used in adversarial security tests to verify plaintext never leaks into the relay.
+
+| Parameter | Description |
+| --- | --- |
+| `needle` | Plaintext substring to search for. |
+
+**Returns:** True if `needle` appeared anywhere in relay buffers or audit logs.
+
+#### `handleLine`
+
+```up
+func handleLine(p: RelayPeerSlot, line: str)
+```
+
+Processes one newline-delimited protocol line received from `p`.
+
+| Parameter | Description |
+| --- | --- |
+| `p` | Source RelayPeerSlot. |
+| `line` | Trimmed protocol line. |
+
+#### `step`
+
+```up
+func step(sleepMs: int) -> int
+```
+
+Advances the relay server by accepting connections and forwarding any ready opaque frames.
+
+| Parameter | Description |
+| --- | --- |
+| `sleepMs` | Optional poll sleep duration when idle. |
+
+**Returns:** Number of lines processed during this step.
+
+#### `stop`
+
+```up
+func stop()
+```
+
+Stops the relay server and closes all active sockets.
+
+### `RelayClient`
+
+```up
+class RelayClient
+```
+
+Client endpoint speaking the blind E2EE relay framing over TCP while keeping all envelopes end-to-end encrypted.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `fd` | `fd: int` |
+| `slot` | `slot: str` |
+| `peerName` | `peerName: str` |
+| `connected` | `connected: bool` |
+| `rxBuf` | `rxBuf: str` |
+| `err` | `err: str` |
+
+#### `init`
+
+```up
+func init()
+```
+
+Constructs a disconnected RelayClient.
+
+#### `connect`
+
+```up
+func connect(relayHost: str, relayPort: int, roomKey: str, peerName: str, timeoutMs: int) -> bool
+```
+
+Connects to a blind RelayServer and joins the derived room slot without revealing `roomKey`.
+
+| Parameter | Description |
+| --- | --- |
+| `relayHost` | Relay server IPv4/hostname. |
+| `relayPort` | Relay server TCP port. |
+| `roomKey` | Master room key (hashed locally into a one-way slot token). |
+| `peerName` | Desired peer handle. |
+| `timeoutMs` | Connect and handshake timeout in milliseconds. |
+
+**Returns:** True on successful slot join.
+
+#### `sendEncrypted`
+
+```up
+func sendEncrypted(sess: E2eeSession, toPeer: str, env: WireEnvelope) -> bool
+```
+
+Seals `env` end-to-end with `sess` and forwards the opaque ciphertext through the blind relay.
+
+| Parameter | Description |
+| --- | --- |
+| `sess` | End-to-end E2eeSession shared only with the remote peer (unknown to the relay). |
+| `toPeer` | Target peer handle or `"all"`. |
+| `env` | Application WireEnvelope to encrypt and send. |
+
+**Returns:** True if transmitted cleanly.
+
+#### `recvEncrypted`
+
+```up
+func recvEncrypted(sess: E2eeSession, timeoutMs: int) -> WireEnvelope
+```
+
+Reads and end-to-end decrypts the next relayed frame using `sess`.
+
+| Parameter | Description |
+| --- | --- |
+| `sess` | End-to-end E2eeSession shared only with the remote peer. |
+| `timeoutMs` | Maximum wait time in milliseconds. |
+
+**Returns:** Decrypted WireEnvelope (empty `kind` on timeout or authentication failure).
+
+#### `close`
+
+```up
+func close()
+```
+
+Closes the relay socket connection cleanly.
+
+### `RelayFallbackResult`
+
+```up
+class RelayFallbackResult
+```
+
+Outcome of automatic direct-TCP-with-E2EE-relay-fallback dialing.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `ok` | `ok: bool` |
+| `mode` | `mode: str` |
+| `directFd` | `directFd: int` |
+| `relay` | `relay: RelayClient` |
+| `err` | `err: str` |
+
+#### `init`
+
+```up
+func init()
+```
+
+Constructs an empty RelayFallbackResult.
+
+## Functions
+
+### `relayDeriveSlotToken`
+
+```up
+func relayDeriveSlotToken(roomKey: str) -> str
+```
+
+Derives a one-way blind relay room slot token from `roomKey` so the relay server never learns `roomKey` or passphrase.
+
+| Parameter | Description |
+| --- | --- |
+| `roomKey` | Master room key. |
+
+**Returns:** 64-character lowercase hex relay slot identifier.
+
+### `relayDialWithFallback`
+
+```up
+func relayDialWithFallback(directHost: str, directPort: int, relayHost: str, relayPort: int, roomKey: str, peerName: str, timeoutMs: int) -> RelayFallbackResult
+```
+
+Attempts a direct TCP connection to `directHost:directPort`, automatically falling back to the blind E2EE relay (`relayHost:relayPort`) when direct connectivity fails (NAT/firewall).
+
+| Parameter | Description |
+| --- | --- |
+| `directHost` | Direct peer IPv4/hostname. |
+| `directPort` | Direct peer TCP port. |
+| `relayHost` | Fallback blind relay IPv4/hostname. |
+| `relayPort` | Fallback blind relay TCP port. |
+| `roomKey` | Master room key (never sent to relay). |
+| `peerName` | Peer handle. |
+| `timeoutMs` | Per-attempt timeout in milliseconds. |
+
+**Returns:** RelayFallbackResult with `mode == "direct"` or `mode == "relay"`.
 
 ---
 
@@ -7457,9 +9728,132 @@ Authenticates an accepted same-machine Unix Domain Socket peer on the host (`060
 
 Source: `src/transport/udp_probe.up`
 
-Authenticated UDP reachability probe and NAT keepalive responder built on up's first-class `udp` module.
+Authenticated UDP reachability probes, LocalSend-style LAN UDP broadcast discovery, and RFC 6762 mDNS `_upcom._tcp.local` service announcements built on up's `net` module.
+
+## Classes
+
+### `LanPeerInfo`
+
+```up
+class LanPeerInfo
+```
+
+Discovered LAN peer descriptor returned by UDP broadcast or mDNS `_upcom._tcp.local` announcements.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `name` | `name: str` |
+| `host` | `host: str` |
+| `port` | `port: int` |
+| `fingerprint` | `fingerprint: str` |
+| `source` | `source: str` |
+| `lastSeenMs` | `lastSeenMs: int` |
+| `valid` | `valid: bool` |
+
+#### `init`
+
+```up
+func init()
+```
+
+Constructs a LanPeerInfo descriptor.
+
+#### `toJson`
+
+```up
+func toJson() -> str
+```
+
+Serializes this LAN peer descriptor to a compact JSON object.
+
+**Returns:** JSON string representation.
+
+### `LanPeerRegistry`
+
+```up
+class LanPeerRegistry
+```
+
+TTL-expiring registry tracking discovered LAN peers across UDP broadcast and mDNS beacons.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `ttlMs` | `ttlMs: int` |
+| `peers` | `peers: Map<str,LanPeerInfo>` |
+
+#### `init`
+
+```up
+func init(ttlMs: int)
+```
+
+Initializes a LAN peer registry with configurable peer expiry TTL.
+
+| Parameter | Description |
+| --- | --- |
+| `ttlMs` | Expiry threshold in milliseconds (defaults to 30000 if <= 0). |
+
+#### `upsert`
+
+```up
+func upsert(peer: LanPeerInfo)
+```
+
+Inserts or refreshes a discovered LAN peer entry.
+
+| Parameter | Description |
+| --- | --- |
+| `peer` | Valid LanPeerInfo entry. |
+
+#### `pruneExpired`
+
+```up
+func pruneExpired(nowMs: int) -> int
+```
+
+Evicts peer entries older than `ttlMs` relative to `nowMs`.
+
+| Parameter | Description |
+| --- | --- |
+| `nowMs` | Current millisecond timestamp. |
+
+**Returns:** Count of evicted stale entries.
+
+#### `list`
+
+```up
+func list() -> List<LanPeerInfo>
+```
+
+Returns all active LAN peers in the registry.
+
+**Returns:** List of active LanPeerInfo records.
+
+#### `toJson`
+
+```up
+func toJson() -> str
+```
+
+Serializes all active LAN peers as a JSON array string.
+
+**Returns:** JSON array string.
 
 ## Functions
+
+### `udpDiscoveryPort`
+
+```up
+func udpDiscoveryPort() -> int
+```
+
+Returns the default LAN UDP discovery port (`45331`).
+
+**Returns:** Default discovery UDP port.
 
 ### `udpBuildProbe`
 
@@ -7523,6 +9917,167 @@ Sends an authenticated UDP reachability probe to `host:port` (IPv4 or IPv6) and 
 | `timeoutMs` | Receive timeout in milliseconds. |
 
 **Returns:** True if the host responded with a valid signed reply.
+
+### `udpBuildLanAnnounce`
+
+```up
+func udpBuildLanAnnounce(roomKey: str, peerName: str, host: str, port: int, fingerprint: str, tsMs: int) -> str
+```
+
+Builds a LAN UDP broadcast discovery announcement (`UPD1|<name>|<host>|<port>|<fp>|<ts>|<tag>`).
+When `roomKey` is non-empty, authenticates with HMAC-SHA256; when empty, emits an open LAN beacon (`tag = "open"`).
+
+| Parameter | Description |
+| --- | --- |
+| `roomKey` | Optional room key for authenticated beacons. |
+| `peerName` | Advertised peer name. |
+| `host` | Advertised IP address. |
+| `port` | Advertised TCP port. |
+| `fingerprint` | Short public key or SAS fingerprint. |
+| `tsMs` | Announcement timestamp in milliseconds. |
+
+**Returns:** Encoded UDP discovery packet.
+
+### `udpParseLanAnnounce`
+
+```up
+func udpParseLanAnnounce(roomKey: str, packet: str, fallbackHost: str, nowMs: int) -> LanPeerInfo
+```
+
+Parses and verifies a LAN UDP discovery announcement packet.
+
+| Parameter | Description |
+| --- | --- |
+| `roomKey` | Optional room key (when non-empty, rejects unauthenticated or tampered packets). |
+| `packet` | Raw UDP packet string. |
+| `fallbackHost` | Sender IP reported by socket if packet host is empty. |
+| `nowMs` | Receive timestamp in milliseconds. |
+
+**Returns:** Populated LanPeerInfo (`valid = true` on success).
+
+### `udpBuildLanQuery`
+
+```up
+func udpBuildLanQuery(nonce: str) -> str
+```
+
+Builds a LAN discovery query packet (`UPQ1|<nonce>`).
+
+| Parameter | Description |
+| --- | --- |
+| `nonce` | Random hex nonce. |
+
+**Returns:** Encoded LAN discovery query string.
+
+### `udpParseLanQuery`
+
+```up
+func udpParseLanQuery(packet: str) -> str
+```
+
+Checks whether `packet` is a valid LAN discovery query and returns its nonce, or `""` otherwise.
+
+| Parameter | Description |
+| --- | --- |
+| `packet` | Raw UDP packet string. |
+
+**Returns:** Query nonce or empty string.
+
+### `udpBroadcastAnnounce`
+
+```up
+func udpBroadcastAnnounce(targetHost: str, targetPort: int, payload: str) -> bool
+```
+
+Sends a UDP broadcast announcement packet (`SO_BROADCAST`) to `targetHost:targetPort`.
+
+| Parameter | Description |
+| --- | --- |
+| `targetHost` | Broadcast or unicast destination IPv4 (e.g. `"255.255.255.255"` or `"127.0.0.1"`). |
+| `targetPort` | Destination UDP port. |
+| `payload` | Discovery packet payload. |
+
+**Returns:** True if datagram was transmitted.
+
+### `udpDiscoverLanPeers`
+
+```up
+func udpDiscoverLanPeers(queryHost: str, queryPort: int, roomKey: str, timeoutMs: int) -> List<LanPeerInfo>
+```
+
+Discovers LAN peers by sending a discovery query to `queryHost:queryPort` and collecting replies for up to `timeoutMs`.
+
+| Parameter | Description |
+| --- | --- |
+| `queryHost` | Target broadcast/unicast IPv4 address (`"255.255.255.255"` for LAN, `"127.0.0.1"` for local tests). |
+| `queryPort` | Target UDP discovery port. |
+| `roomKey` | Optional room key filter (empty accepts open beacons). |
+| `timeoutMs` | Discovery listen window in milliseconds. |
+
+**Returns:** List of unique discovered LanPeerInfo records.
+
+### `mdnsWriteQname`
+
+```up
+func mdnsWriteQname(name: str, dst: Ptr, off: int) -> int
+```
+
+Encodes a DNS QNAME wire sequence (e.g. `"_upcom._tcp.local"`) into `buf` at `off`, returning the new offset.
+
+| Parameter | Description |
+| --- | --- |
+| `name` | Dotted DNS name. |
+| `dst` | Destination raw pointer. |
+| `off` | Starting byte offset. |
+
+**Returns:** Byte offset immediately after the trailing zero-length label.
+
+### `mdnsBuildQuery`
+
+```up
+func mdnsBuildQuery(serviceName: str) -> Bytes
+```
+
+Builds an RFC 6762 mDNS PTR query packet for `_upcom._tcp.local` (QTYPE=12, QCLASS=1).
+
+| Parameter | Description |
+| --- | --- |
+| `serviceName` | Service type (defaults to `"_upcom._tcp.local"` if empty). |
+
+**Returns:** Encoded mDNS query packet bytes.
+
+### `mdnsBuildAnnounce`
+
+```up
+func mdnsBuildAnnounce(peerName: str, host: str, port: int, fingerprint: str) -> Bytes
+```
+
+Builds an RFC 6762 mDNS response packet carrying a TXT record for `_upcom._tcp.local` (`peer=...;host=...;port=...;fp=...`).
+
+| Parameter | Description |
+| --- | --- |
+| `peerName` | Advertised peer handle. |
+| `host` | Advertised IP address. |
+| `port` | Advertised TCP port. |
+| `fingerprint` | Short SAS/key fingerprint. |
+
+**Returns:** Encoded mDNS response packet bytes.
+
+### `mdnsParseAnnounce`
+
+```up
+func mdnsParseAnnounce(pkt: Bytes, fallbackHost: str, nowMs: int) -> LanPeerInfo
+```
+
+Parses an RFC 6762 mDNS `_upcom._tcp.local` TXT announcement packet into a `LanPeerInfo`.
+
+| Parameter | Description |
+| --- | --- |
+| `pkt` | Raw mDNS UDP packet bytes. |
+| `fallbackHost` | Source IP fallback if host attribute is omitted. |
+| `nowMs` | Receive timestamp in milliseconds. |
+
+**Returns:** Parsed LanPeerInfo (`valid = true` on valid `_upcom._tcp.local` announcement).
 
 ---
 
@@ -7682,13 +10237,143 @@ Replaces the active peer roster displayed to connected web clients.
 
 ---
 
+# Module `web.ui_bundle_css`
+
+Source: `src/web/ui_bundle_css.up`
+
+Auto-generated build-time CSS bundle from `web_ui/dist/app.css` (`up run scripts/build_web_ui.up`). Do not edit by hand.
+
+## Functions
+
+### `webBundleCssPart1`
+
+```up
+func webBundleCssPart1() -> str
+```
+
+Returns base64 bundle chunk 1 of 2.
+
+**Returns:** Encoded chunk string.
+
+### `webBundleCssPart2`
+
+```up
+func webBundleCssPart2() -> str
+```
+
+Returns base64 bundle chunk 2 of 2.
+
+**Returns:** Encoded chunk string.
+
+### `webBundleCss`
+
+```up
+func webBundleCss() -> str
+```
+
+Decodes and returns the complete build-time bundled asset string.
+
+**Returns:** Decoded UTF-8 asset string.
+
+---
+
+# Module `web.ui_bundle_js`
+
+Source: `src/web/ui_bundle_js.up`
+
+Auto-generated build-time JS bundle from `web_ui/dist/app.js` (`up run scripts/build_web_ui.up`). Do not edit by hand.
+
+## Functions
+
+### `webBundleJsPart1`
+
+```up
+func webBundleJsPart1() -> str
+```
+
+Returns base64 bundle chunk 1 of 4.
+
+**Returns:** Encoded chunk string.
+
+### `webBundleJsPart2`
+
+```up
+func webBundleJsPart2() -> str
+```
+
+Returns base64 bundle chunk 2 of 4.
+
+**Returns:** Encoded chunk string.
+
+### `webBundleJsPart3`
+
+```up
+func webBundleJsPart3() -> str
+```
+
+Returns base64 bundle chunk 3 of 4.
+
+**Returns:** Encoded chunk string.
+
+### `webBundleJsPart4`
+
+```up
+func webBundleJsPart4() -> str
+```
+
+Returns base64 bundle chunk 4 of 4.
+
+**Returns:** Encoded chunk string.
+
+### `webBundleJs`
+
+```up
+func webBundleJs() -> str
+```
+
+Decodes and returns the complete build-time bundled asset string.
+
+**Returns:** Decoded UTF-8 asset string.
+
+---
+
 # Module `web.ui_html`
 
 Source: `src/web/ui_html.up`
 
-Auto-generated from `web_ui/src/*.upx` via `uptrans` (`up run scripts/build_web_ui.up`). Do not edit by hand.
+Loader for the build-time bundled upcom Mobile Web UI assets (`web_ui/dist/` override or single-binary embedded `ui_bundle_{css,js}`).
 
 ## Functions
+
+### `webShellHead`
+
+```up
+func webShellHead() -> str
+```
+
+Returns the HTML head shell preceding the build-time CSS bundle.
+
+**Returns:** Opening HTML document shell.
+
+### `webShellMid`
+
+```up
+func webShellMid() -> str
+```
+
+Returns the HTML middle section bridging the CSS bundle and JS bundle.
+
+**Returns:** Middle HTML markup.
+
+### `webShellTail`
+
+```up
+func webShellTail() -> str
+```
+
+Returns the closing HTML markup following the build-time JS bundle.
+
+**Returns:** Closing HTML tags.
 
 ### `webIndexHtml`
 
@@ -7696,7 +10381,8 @@ Auto-generated from `web_ui/src/*.upx` via `uptrans` (`up run scripts/build_web_
 func webIndexHtml() -> str
 ```
 
-Returns the complete self-contained responsive HTML/CSS/JS document compiled from `web_ui/src/*.upx` for the upcom Mobile Web UI.
+Returns the complete self-contained responsive HTML/CSS/JS document for the upcom Mobile Web UI.
+Uses external `UPCOM_WEB_UI_DIR/index.html` when configured, falling back to the single-binary build-time bundle.
 
 **Returns:** UTF-8 HTML document string.
 

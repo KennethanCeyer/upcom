@@ -1,0 +1,340 @@
+##! Strict cryptographic, PAKE/PFS/SAS, LAN UDP/mDNS discovery, and zero-knowledge blind E2EE relay fallback tests.
+
+import os
+import net
+import file
+import path
+import time
+import json
+import bytes
+import atomic
+import crypto
+import x25519ScalarMult, x25519PublicKey, x25519IsZeroHex, pakeXorHex32, hkdfExtractHex, hkdfExpandHex, hkdfExtract, hkdfExpand, hkdfSha256, pakeSasWords, pakeSasEmoji, pakeSasCode, PakeSession, PakeGuard from core.pake
+import E2eeSession, e2eeDeriveRoomKey from core.crypto_e2ee
+import protoMakeMsg from core.protocol
+import udpDiscoveryPort, LanPeerInfo, LanPeerRegistry, udpBuildLanAnnounce, udpParseLanAnnounce, udpBuildLanQuery, udpParseLanQuery, udpBroadcastAnnounce, udpDiscoverLanPeers, mdnsBuildQuery, mdnsBuildAnnounce, mdnsParseAnnounce from transport.udp_probe
+import relayDeriveSlotToken, RelayServer, RelayClient, relayDialWithFallback from transport.relay
+import GroupHub from session.hub
+import rawUdpRecvFrom from transport.raw_io
+
+## Background blind RelayServer runner for live NAT fallback and plaintext-isolation verification.
+func bgRelayRunner(stopAtom: int, readyAtom: int, portFile: str, secretMarker: str, leakFlag: int) -> int {
+    srv = RelayServer("127.0.0.1", 0)
+    if !srv.start() {
+        atomic.store(readyAtom, -1)
+        return 0
+    }
+    file.writeAll(portFile, str(srv.port))
+    atomic.store(readyAtom, 1)
+    deadline = time.nowMs() + 10000
+    while atomic.load(stopAtom) == 0 && time.nowMs() < deadline {
+        _ = srv.step(2)
+    }
+    if srv.bufferContainsPlaintext(secretMarker) {
+        atomic.store(leakFlag, 1)
+    }
+    frames = srv.forwardedFrames
+    srv.stop()
+    return frames
+}
+
+## Background UDP LAN discovery responder answering `UPQ1|...` queries on loopback.
+func bgLanResponder(stopAtom: int, readyAtom: int, portFile: str, roomKey: str) -> int {
+    ufd = net.udpBind("127.0.0.1", 0)
+    if ufd < 0 {
+        atomic.store(readyAtom, -1)
+        return 0
+    }
+    net.setTimeout(ufd, 30, 30)
+    p = net.port(ufd)
+    file.writeAll(portFile, str(p))
+    atomic.store(readyAtom, 1)
+    answered = 0
+    deadline = time.nowMs() + 6000
+    while atomic.load(stopAtom) == 0 && time.nowMs() < deadline {
+        pkt = rawUdpRecvFrom(ufd, 512)
+        if pkt.data != "" && udpParseLanQuery(pkt.data) != "" {
+            ann = udpBuildLanAnnounce(roomKey, "lan-peer-alpha", "127.0.0.1", 49123, "ab12cd34", time.nowMs())
+            if pkt.peerHost != "" && pkt.peerPort > 0 {
+                _ = net.udpSendTo(ufd, pkt.peerHost, pkt.peerPort, ann)
+                answered += 1
+            }
+        }
+    }
+    net.closeFd(ufd)
+    return answered
+}
+
+test "rfc7748 x25519 vectors, rfc5869 hkdf-sha256, pake pfs/sas, adversarial tampering, and 5-strike lockout" {
+    # RFC 7748 Section 6.1 official Diffie-Hellman test vector
+    alicePriv = "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a"
+    alicePubExp = "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a"
+    bobPriv = "5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb"
+    bobPubExp = "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f"
+    sharedExp = "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742"
+
+    alicePub = x25519PublicKey(alicePriv)
+    bobPub = x25519PublicKey(bobPriv)
+    assertEq(alicePub, alicePubExp)
+    assertEq(bobPub, bobPubExp)
+    shA = x25519ScalarMult(alicePriv, bobPub)
+    shB = x25519ScalarMult(bobPriv, alicePub)
+    assertEq(shA, sharedExp)
+    assertEq(shB, sharedExp)
+
+    # Reject invalid hex and low-order all-zero point
+    assertEq(x25519ScalarMult("bad", bobPub), "")
+    assert(x25519IsZeroHex("0000000000000000000000000000000000000000000000000000000000000000"))
+    assert(x25519IsZeroHex("short"))
+    assert(x25519IsZeroHex("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"))
+    assert(!x25519IsZeroHex(sharedExp))
+    assertEq(pakeXorHex32("bad", sharedExp), "")
+    xored = pakeXorHex32(alicePubExp, bobPubExp)
+    assertEq(pakeXorHex32(xored, bobPubExp), alicePubExp)
+
+    # RFC 5869 HKDF-SHA256 official Test Case 1 (exact binary-safe verification including 0x00 byte)
+    prk = hkdfExtractHex("000102030405060708090a0b0c", "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b")
+    assertEq(prk, "077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5")
+    okm = hkdfExpandHex(prk, "f0f1f2f3f4f5f6f7f8f9", 42)
+    assertEq(okm, "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865")
+    assertEq(hkdfSha256("", "seed", "ctx", 32) != "", true)
+    assertEq(hkdfExpand(prk, "info", 0), "")
+    assertEq(pakeSasWords("short"), "")
+    assertEq(pakeSasEmoji("short"), "")
+    assertEq(pakeSasCode("short"), "")
+
+    # Full SPAKE2-X25519 PAKE handshake + Perfect Forward Secrecy (PFS) + SAS symmetry
+    roomKey = e2eeDeriveRoomKey("0123456789abcdef0123", "hunter2-pass")
+    cli1 = PakeSession(roomKey, true)
+    srv1 = PakeSession(roomKey, false)
+    offer1 = cli1.createOffer()
+    reply1 = srv1.acceptOffer(offer1)
+    assert(reply1.startsWith("P2|"))
+    confirm1 = cli1.completeInitiator(reply1)
+    assert(confirm1.startsWith("P3|"))
+    assert(srv1.verifyInitiatorConfirm(confirm1))
+    assert(cli1.established && srv1.established)
+    assertEq(cli1.sharedHex, srv1.sharedHex)
+    assertEq(cli1.c2sKeyHex, srv1.c2sKeyHex)
+    assertEq(cli1.s2cKeyHex, srv1.s2cKeyHex)
+    assertEq(cli1.sasWords, srv1.sasWords)
+    assertEq(cli1.sasEmoji, srv1.sasEmoji)
+    assertEq(cli1.sasCode, srv1.sasCode)
+    assert(len(cli1.sasWords.split("-")) == 3)
+    assert(len(cli1.sasEmoji.split(" ")) == 4)
+    assertEq(len(cli1.sasCode), 7)
+
+    # PFS check: second session with IDENTICAL password derives completely different ephemeral keys & SAS
+    cli2 = PakeSession(roomKey, true)
+    srv2 = PakeSession(roomKey, false)
+    r2 = srv2.acceptOffer(cli2.createOffer())
+    c2 = cli2.completeInitiator(r2)
+    assert(srv2.verifyInitiatorConfirm(c2))
+    assert(cli1.sharedHex != cli2.sharedHex)
+    assert(cli1.c2sKeyHex != cli2.c2sKeyHex)
+    assert(cli1.sasCode != cli2.sasCode || cli1.sasWords != cli2.sasWords)
+
+    # Adversarial PAKE attacks: wrong password, tampered offer, tampered reply, bad confirm, zero point
+    wrongKey = e2eeDeriveRoomKey("0123456789abcdef0123", "wrong-pass")
+    badSrv = PakeSession(wrongKey, false)
+    assertEq(badSrv.acceptOffer(offer1), "")
+    assert(badSrv.err != "")
+    assertEq(badSrv.acceptOffer("P1|bad"), "")
+    assertEq(badSrv.acceptOffer("P1|short|short|short"), "")
+
+    # Low-order all-zero point disguised with valid MAC must be rejected
+    zNonce = crypto.randomHex(16)
+    zMask = crypto.sha256("upcom-pake-maskA|" + roomKey + "|" + zNonce)
+    zTag = crypto.hmacSha256(roomKey, "upcom-pake-offer|" + zNonce + "|" + zMask)
+    zeroSrv = PakeSession(roomKey, false)
+    assertEq(zeroSrv.acceptOffer("P1|" + zNonce + "|" + zMask + "|" + zTag), "")
+    assertEq(zeroSrv.err, "invalid peer public key")
+
+    # Tampered reply & confirm
+    cliBad = PakeSession(roomKey, true)
+    _ = cliBad.createOffer()
+    assertEq(cliBad.completeInitiator("P2|bad"), "")
+    assertEq(cliBad.completeInitiator("P2|short|short|short"), "")
+    tamperedReply = reply1.readN(0, len(reply1) - 1).toStr() + "0"
+    if tamperedReply == reply1 { tamperedReply = reply1.readN(0, len(reply1) - 1).toStr() + "1" }
+    assertEq(cli1.completeInitiator(tamperedReply), "")
+    assert(!srv1.verifyInitiatorConfirm("P3|bad"))
+    assert(!srv1.verifyInitiatorConfirm("P3|" + crypto.sha256("wrong")))
+
+    # Brute-force 5-strike lockout guard
+    guard = PakeGuard(5, 5000)
+    t0 = 100000
+    assert(!guard.isLocked("10.0.0.9", t0))
+    assertEq(guard.recordFailure("10.0.0.9", t0), 4)
+    assertEq(guard.recordFailure("10.0.0.9", t0 + 10), 3)
+    assertEq(guard.recordFailure("10.0.0.9", t0 + 20), 2)
+    assertEq(guard.recordFailure("10.0.0.9", t0 + 30), 1)
+    assert(!guard.isLocked("10.0.0.9", t0 + 35))
+    # 5th failed code attempt triggers immediate lockout
+    assertEq(guard.recordFailure("10.0.0.9", t0 + 40), 0)
+    assert(guard.isLocked("10.0.0.9", t0 + 50))
+    assert(guard.isLocked("10.0.0.9", t0 + 4999))
+    assert(!guard.isLocked("10.0.0.9", t0 + 6000))
+    guard.recordSuccess("10.0.0.9")
+    assert(!guard.isLocked("10.0.0.9", t0 + 50))
+}
+
+test "lan udp broadcast discovery, mDNS _upcom._tcp.local codec, registry ttl, and hub udp query" {
+    assertEq(udpDiscoveryPort(), 45331)
+    rk = e2eeDeriveRoomKey("abcdef0123456789abcd", "lan")
+
+    # Authenticated vs unauthenticated LAN announcements
+    ann = udpBuildLanAnnounce(rk, "studio-mac", "192.168.1.44", 41234, "deadbeef", 1000)
+    parsed = udpParseLanAnnounce(rk, ann, "192.168.1.1", 1050)
+    assert(parsed.valid)
+    assertEq(parsed.name, "studio-mac")
+    assertEq(parsed.host, "192.168.1.44")
+    assertEq(parsed.port, 41234)
+    assertEq(parsed.fingerprint, "deadbeef")
+    assertEq(parsed.source, "udp-broadcast")
+    assert(parsed.toJson().contains("studio-mac"))
+
+    # Wrong room key must reject authenticated announcement
+    badParsed = udpParseLanAnnounce(e2eeDeriveRoomKey("00000000000000000000", "x"), ann, "", 1050)
+    assert(!badParsed.valid)
+    assert(!udpParseLanAnnounce("", "BAD|pkt", "", 1050).valid)
+
+    # Open beacon + fallbackHost when host is 0.0.0.0
+    openAnn = udpBuildLanAnnounce("", "tablet", "0.0.0.0", 41235, "1122", 2000)
+    openP = udpParseLanAnnounce("", openAnn, "10.0.0.55", 2010)
+    assert(openP.valid)
+    assertEq(openP.host, "10.0.0.55")
+
+    # Query codec
+    q = udpBuildLanQuery("abcd1234")
+    assertEq(udpParseLanQuery(q), "abcd1234")
+    assertEq(udpParseLanQuery("INVALID"), "")
+    assertEq(udpParseLanQuery("UPQ1|a"), "")
+
+    # mDNS _upcom._tcp.local query and TXT announce roundtrip
+    mq = mdnsBuildQuery("")
+    assert(mq.len() > 16)
+    ma = mdnsBuildAnnounce("desk-linux", "192.168.1.77", 45001, "99aabbcc")
+    mp = mdnsParseAnnounce(ma, "192.168.1.1", 3000)
+    assert(mp.valid)
+    assertEq(mp.name, "desk-linux")
+    assertEq(mp.host, "192.168.1.77")
+    assertEq(mp.port, 45001)
+    assertEq(mp.fingerprint, "99aabbcc")
+    assertEq(mp.source, "mdns")
+    assert(!mdnsParseAnnounce(bytes.alloc(8), "", 3000).valid)
+    assert(!mdnsParseAnnounce(mq, "", 3000).valid)
+
+    # Registry TTL expiry & JSON
+    reg = LanPeerRegistry(500)
+    reg.upsert(parsed)
+    reg.upsert(mp)
+    assertEq(len(reg.list()), 2)
+    assert(reg.toJson().contains("desk-linux"))
+    assertEq(reg.pruneExpired(1600), 1)
+    assertEq(len(reg.list()), 1)
+    assertEq(reg.pruneExpired(5000), 1)
+    assertEq(len(reg.list()), 0)
+
+    # Live loopback UDP discovery roundtrip
+    tmpDir = path.join(file.tempDir().replace("\\", "/"), "upcom_lan_" + str(os.pid()))
+    file.mkdirAll(tmpDir)
+    portFile = path.join(tmpDir, "udp_port.txt")
+    stopA = atomic.new(0)
+    readyA = atomic.new(0)
+    fLan = up bgLanResponder(stopA, readyA, portFile, rk)
+    out {
+        atomic.store(stopA, 1)
+        down fLan
+        atomic.free(stopA)
+        atomic.free(readyA)
+    }
+    for i in range(100) {
+        if atomic.load(readyA) != 0 { break }
+        time.sleepMs(10)
+    }
+    assertEq(atomic.load(readyA), 1)
+    uPort = file.readAll(portFile).trim().toInt()
+    assert(udpBroadcastAnnounce("127.0.0.1", uPort, ann))
+    found = udpDiscoverLanPeers("127.0.0.1", uPort, rk, 250)
+    assertEq(len(found), 1)
+    assertEq(found[0].name, "lan-peer-alpha")
+    assertEq(found[0].port, 49123)
+}
+
+test "blind e2ee relay fallback hides plaintext and keys from relay buffers" {
+    tmpDir = path.join(file.tempDir().replace("\\", "/"), "upcom_relay_" + str(os.pid()))
+    file.mkdirAll(tmpDir)
+    portFile = path.join(tmpDir, "relay_port.txt")
+    secretPlaintext = "TOP-SECRET-PAYROLL-TOKEN-99481723"
+    roomKey = e2eeDeriveRoomKey("99887766554433221100", "relay-pfs-secret")
+    slot = relayDeriveSlotToken(roomKey)
+    assertEq(len(slot), 64)
+    assert(slot != roomKey)
+
+    stopA = atomic.new(0)
+    readyA = atomic.new(0)
+    leakA = atomic.new(0)
+    fSrv = up bgRelayRunner(stopA, readyA, portFile, secretPlaintext, leakA)
+    out {
+        atomic.free(stopA)
+        atomic.free(readyA)
+        atomic.free(leakA)
+    }
+    for i in range(100) {
+        if atomic.load(readyA) != 0 { break }
+        time.sleepMs(10)
+    }
+    assertEq(atomic.load(readyA), 1)
+    rPort = file.readAll(portFile).trim().toInt()
+
+    # Reserve and immediately close a port so direct TCP fails (simulating NAT/firewall block)
+    deadListen = net.listenReuse("127.0.0.1", 0, 4)
+    deadPort = net.port(deadListen)
+    net.closeFd(deadListen)
+
+    # Automatic fallback from failed direct port -> blind E2EE relay
+    fbA = relayDialWithFallback("127.0.0.1", deadPort, "127.0.0.1", rPort, roomKey, "alice", 400)
+    assert(fbA.ok)
+    assertEq(fbA.mode, "relay")
+    fbB = relayDialWithFallback("127.0.0.1", deadPort, "127.0.0.1", rPort, roomKey, "bob", 400)
+    assert(fbB.ok)
+    assertEq(fbB.mode, "relay")
+
+    # Establish PAKE PFS keys between alice and bob; relay has zero knowledge of roomKey or PFS keys
+    pA = PakeSession(roomKey, true)
+    pB = PakeSession(roomKey, false)
+    pRep = pB.acceptOffer(pA.createOffer())
+    pConf = pA.completeInitiator(pRep)
+    assert(pB.verifyInitiatorConfirm(pConf))
+
+    sessA = E2eeSession(pA.sharedHex, pA.localNonce, pA.peerNonce, false)
+    sessB = E2eeSession(pB.sharedHex, pB.peerNonce, pB.localNonce, true)
+
+    msg = protoMakeMsg("alice", "bob", secretPlaintext, time.nowMs())
+    assert(fbA.relay.sendEncrypted(sessA, "bob", msg))
+    got = fbB.relay.recvEncrypted(sessB, 1500)
+    assertEq(got.kind, "msg")
+    assertEq(got.body, secretPlaintext)
+
+    # Verify direct mode works when direct TCP IS reachable
+    dirSrv = net.listenReuse("127.0.0.1", 0, 4)
+    dirPort = net.port(dirSrv)
+    fbDirect = relayDialWithFallback("127.0.0.1", dirPort, "127.0.0.1", rPort, roomKey, "carol", 400)
+    assert(fbDirect.ok)
+    assertEq(fbDirect.mode, "direct")
+    net.closeFd(fbDirect.directFd)
+    net.closeFd(dirSrv)
+
+    # Verify failure when neither direct nor relay is reachable
+    fbFail = relayDialWithFallback("127.0.0.1", deadPort, "", 0, roomKey, "dave", 100)
+    assert(!fbFail.ok)
+
+    fbA.relay.close()
+    fbB.relay.close()
+    atomic.store(stopA, 1)
+    forwarded = down fSrv
+    assert(forwarded >= 1)
+    # Critical privacy assertion: relay buffers NEVER saw secretPlaintext!
+    assertEq(atomic.load(leakA), 0)
+}

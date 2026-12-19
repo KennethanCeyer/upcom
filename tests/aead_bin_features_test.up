@@ -16,7 +16,8 @@ import E2eeSession from core.crypto_e2ee
 import WireEnvelope, protoSanitizeChannel, protoMakeMsgOnChannel, protoMakeFileResume, protoMakeClip, protoMakePeers, protoMakePresence, protoBinKindCode, protoBinKindName, protoBinPayloadSize, protoEncodeBinEnvelope, protoDecodeBinEnvelope, protoEncodeBinFileChunk, protoBinPeekTarget, protoBinPeekFrom from core.protocol
 import rawPlatformKind, rawIoSupported, rawLastErrno, rawIsWouldBlock, rawIsIntr, rawWriteAll, rawRecvOnce, rawWriteStr, rawReadStr, rawUdpRecvFrom, rawTuneTcpBuffers, rawWaitWritable, rawPeerHost4, rawPeerPort4, rawFileOpenRead, rawFileOpenWrite, rawFileSize, rawFileRead, rawFileWriteAll, rawFileClose, RawByteBuf, RawTxBuf from transport.raw_io
 import FileTransferState, fileBeginReceive, fileBeginReceiveStream, fileBeginReceiveMemStream, fileAcceptStreamChunk, fileCloseStream, fileAcceptChunkRaw, fileApplyCommitRaw, fileApplyCommitRawAccel, fileFinalizeRaw, fileMissingChunks, fileFormatMissingCsv, fileParseMissingCsv, fileSavePartialState, fileLoadPartialState, filePrepareEnvelopesFrom, fileSanitizeTransferId from transfer.files
-import GroupHub, HubPeer from session.hub
+import GroupHub from session.hub
+import HubPeer from session.hub_room
 import GroupClient from session.client
 import PeerChannel from transport.tcp_peer
 import McpSessionState, mcpHandleLine, mcpTryFastInit, upcomMcpStdinReady, upcomMcpPumpWhileWaitingStdin from agent.mcp

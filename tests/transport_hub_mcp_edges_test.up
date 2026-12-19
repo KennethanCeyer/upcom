@@ -18,7 +18,8 @@ import ipcConnect, ipcListen, ipcSocketDir, ipcSocketExists, ipcSocketPath, ipcS
 import PeerChannel, peerAcceptAuth, peerAcceptIpcAuth, peerDialCode, peerDialIpcDecoded, peerReadHandshakeLine from transport.tcp_peer
 import udpProbeHost from transport.udp_probe
 import fwRunDoctor from platform.firewall
-import GroupHub, HubPeer from session.hub
+import GroupHub from session.hub
+import HubPeer from session.hub_room
 import GroupClient from session.client
 import SessionRecord, storeClearInbox, storeClearSession, storeReadInbox, storeSaveSession from session.store
 import shellExecHostLine from cli.shell

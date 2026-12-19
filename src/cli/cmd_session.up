@@ -1,0 +1,272 @@
+##! Session lifecycle CLI subcommands (`host`, `join`, `peers`, `inbox`, `code`) with multi-recipient room ACL options and `--json` NDJSON event streams.
+
+import os
+import io
+import file
+import json
+import net
+import term
+import signal
+import time
+import codeDecode, codeIsIpv6, codeFormatHostPort from core.code
+import net6LocalIpv6 from transport.net6
+import protoDefaultPeerName, protoEnvelopeToJson, protoSanitizeChannel from core.protocol
+import GroupHub from session.hub
+import GroupClient from session.client
+import storeResolveCode, storeResolvePassphrase, storeReadInbox, storeClearInbox, storeTotpFile from session.store
+import totpLoadFile from core.totp
+import fwFallbackSteps from platform.firewall
+import uiHeader, uiWarn, uiErr, uiInfo, uiKv, uiChatLine from cli.ui
+import shellRunHost, shellRunClient from cli.shell
+import cmdPrintJsonEvent from cli.cmd_help
+
+## Runs `upcom host` to bind TCP/UDP (and optional uplift Web UI) and serve the encrypted group with optional room ACL and `--json` events.
+## @param args CLI arguments starting after `host`.
+## @returns Process exit code.
+func cmdHostImpl(args: List<str>) -> int {
+    name = ""; bindHost = "0.0.0.0"; advIp = ""; port = 0; passphrase = ""
+    webOn = true; webPort = 0; localOnly = false; preferIpv6 = false; chatMode = false
+    twoFactorMode = "auto"; onceMs = 0; jsonMode = false; accessMode = "open"; maxPeers = 0
+    allowList = List<str>()
+
+    i = 0
+    while i < len(args) {
+        a = args[i]
+        if a == "--name" && i + 1 < len(args) { i += 1; name = args[i] }
+        else if a == "--bind" && i + 1 < len(args) { i += 1; bindHost = args[i] }
+        else if a == "--ip" && i + 1 < len(args) { i += 1; advIp = args[i] }
+        else if a == "--ipv6" || a == "-6" { preferIpv6 = true }
+        else if a == "--port" && i + 1 < len(args) { i += 1; port = args[i].toInt() }
+        else if a == "--pass" && i + 1 < len(args) { i += 1; passphrase = args[i] }
+        else if a == "--local" || a == "--ipc" { localOnly = true; webOn = false }
+        else if a == "--web" { webOn = true }
+        else if a == "--no-web" { webOn = false }
+        else if a == "--2fa" { twoFactorMode = "on" }
+        else if a == "--no-2fa" { twoFactorMode = "off" }
+        else if a == "--web-port" && i + 1 < len(args) { i += 1; webOn = true; webPort = args[i].toInt() }
+        else if a == "--chat" { chatMode = true }
+        else if a == "--json" { jsonMode = true }
+        else if a == "--access" && i + 1 < len(args) { i += 1; accessMode = args[i] }
+        else if a == "--allow" && i + 1 < len(args) { i += 1; allowList.push(args[i]) }
+        else if a == "--max-peers" && i + 1 < len(args) { i += 1; maxPeers = args[i].toInt() }
+        else if a == "--serve-ms" && i + 1 < len(args) { i += 1; onceMs = args[i].toInt() }
+        i += 1
+    }
+    if name == "" { name = protoDefaultPeerName(os.hostname(), net.localIpv4()) }
+    if preferIpv6 {
+        if bindHost == "0.0.0.0" { bindHost = "::" }
+        if advIp == "" {
+            v6 = net6LocalIpv6()
+            if v6 != "" { advIp = v6 } else { advIp = "::1" }
+        }
+    } else if codeIsIpv6(advIp) && bindHost == "0.0.0.0" { bindHost = "::" }
+
+    hub = GroupHub(name, bindHost, advIp, port, passphrase, webOn, webPort)
+    if localOnly { hub.setLocalOnly(true) }
+    hub.setAccessMode(accessMode)
+    if maxPeers > 0 { hub.setMaxPeers(maxPeers) }
+    for ai in range(len(allowList)) { hub.allowPeer(allowList[ai]) }
+    if twoFactorMode != "off" {
+        totpPath = storeTotpFile()
+        if file.exists(totpPath) {
+            totpCfg = totpLoadFile(totpPath)
+            if twoFactorMode == "on" {
+                if !totpCfg.enabled { print(uiErr("2FA is not configured yet. Run `upcom 2fa setup` first.")); return 1 }
+                hub.setTwoFactor(true, totpPath)
+            } else if twoFactorMode == "auto" && totpCfg.enabled {
+                hub.setTwoFactor(true, totpPath)
+            }
+        } else if twoFactorMode == "on" {
+            print(uiErr("2FA is not configured yet. Run `upcom 2fa setup` first."))
+            return 1
+        }
+    }
+    if !hub.start() {
+        print(uiErr("failed to bind " + codeFormatHostPort(bindHost, port)))
+        return 1
+    }
+    if jsonMode {
+        o = json.object()
+        o.setStr("host", hub.hostName); o.setStr("code", hub.joinCode)
+        o.setStr("address", hub.advertisedHost); o.setInt("port", hub.port)
+        o.setBool("webEnabled", hub.webEnabled); o.setInt("webPort", hub.webPort)
+        o.setStr("accessMode", hub.policy.accessMode)
+        cmdPrintJsonEvent("host_ready", o.stringify())
+        io.flush()
+    } else {
+        print(uiHeader("upcom host", hub.hostName + " ready"))
+        print(uiKv("code", term.bold(term.green(hub.joinCode))))
+        if hub.ipcPath != "" {
+            modeTag = "tcp + local ipc"
+            if hub.tcpIsV6 { modeTag = "dual-stack ipv6/ipv4 + local ipc" }
+            if hub.localOnly && hub.tcpListenFd < 0 { modeTag = "local ipc only (zero network ports)" }
+            print(uiKv("transport", modeTag + " (" + hub.ipcPath + ")"))
+        }
+        print(uiKv("join", "upcom join " + hub.joinCode))
+        if hub.webEnabled {
+            print(uiKv("mobile web", "http://" + codeFormatHostPort(hub.advertisedHost, hub.webPort) + "/#code=" + hub.joinCode))
+            if hub.webState.twoFactorRequired { print(uiKv("2fa", "enabled (Google Authenticator / KeePass TOTP required)")) }
+        }
+        io.flush()
+    }
+    if chatMode { shellRunHost(hub); hub.stop(); return 0 }
+    hub.runLoop(onceMs)
+    return 0
+}
+
+## Runs `upcom join [<code>]` to connect to a hosted group (interactive shell or headless `--listen` / `--json` event stream).
+## @param args CLI arguments starting after `join`.
+## @returns Process exit code.
+func cmdJoinImpl(args: List<str>) -> int {
+    rawCode = ""; name = protoDefaultPeerName(os.hostname(), net.localIpv4())
+    passphrase = ""; chanFilter = ""; toMs = 2500; listenMode = false; onceMs = 0; jsonMode = false
+    i = 0
+    while i < len(args) {
+        a = args[i]
+        if a == "--name" && i + 1 < len(args) { i += 1; name = args[i] }
+        else if a == "--pass" && i + 1 < len(args) { i += 1; passphrase = args[i] }
+        else if a == "--channel" && i + 1 < len(args) { i += 1; chanFilter = protoSanitizeChannel(args[i]) }
+        else if a == "--timeout" && i + 1 < len(args) { i += 1; toMs = args[i].toInt() }
+        else if a == "--listen" || a == "--daemon" { listenMode = true }
+        else if a == "--json" { jsonMode = true }
+        else if a == "--serve-ms" && i + 1 < len(args) { i += 1; listenMode = true; onceMs = args[i].toInt() }
+        else if !a.startsWith("-") && rawCode == "" { rawCode = a }
+        i += 1
+    }
+    codeStr = storeResolveCode(rawCode)
+    if codeStr == "" {
+        print(uiErr("usage: upcom join [<code>] [--name N] [--pass S] [--channel CH] [--listen] [--json]"))
+        return 1
+    }
+    passphrase = storeResolvePassphrase(rawCode, passphrase)
+    cli = GroupClient()
+    if !cli.connect(codeStr, name, passphrase, toMs) {
+        print(uiErr(cli.channel.err))
+        jc = codeDecode(codeStr)
+        steps = fwFallbackSteps(jc.host, jc.port, cli.channel.errKind)
+        for s in range(len(steps)) { print("  " + term.dim(steps[s])) }
+        return 1
+    }
+    cli.waitReactive(80)
+    if jsonMode {
+        o = json.object(); o.setStr("peer", cli.channel.peerId); o.setStr("host", cli.channel.remotePeer)
+        cmdPrintJsonEvent("connected", o.stringify())
+        io.flush()
+    } else {
+        print(uiHeader("upcom", cli.channel.peerId + " connected to " + cli.channel.remotePeer))
+        print(uiKv("peers", cli.peers.join(", ")))
+        io.flush()
+    }
+    if listenMode {
+        signal.watch(signal.sigInt()); signal.watch(signal.sigTerm())
+        endMs = 0
+        if onceMs > 0 { endMs = time.nowMs() + onceMs }
+        disconnected = false
+        while cli.isConnected() {
+            if signal.received(signal.sigInt()) || signal.received(signal.sigTerm()) { break }
+            if endMs > 0 && time.nowMs() >= endMs { break }
+            cli.waitReactive(100)
+            if len(cli.inbox) > 0 {
+                cli.flushInbox()
+                for ci in range(len(cli.inbox)) {
+                    m = cli.inbox[ci]
+                    if chanFilter != "" && m.channel != chanFilter { continue }
+                    if jsonMode { print(protoEnvelopeToJson(m)) }
+                    else if m.kind == "file" { print(uiChatLine(m.fromPeer, m.toPeer, "file", m.fileName + " (" + str(m.fileSize) + " B) -> " + m.body)) }
+                    else { print(uiChatLine(m.fromPeer, m.toPeer, m.kind, m.body)) }
+                }
+                io.flush(); cli.inbox.clear()
+            }
+            if !cli.isConnected() { disconnected = true; break }
+        }
+        cli.disconnect()
+        if disconnected && onceMs == 0 { return 1 }
+        return 0
+    }
+    shellRunClient(cli)
+    cli.disconnect()
+    return 0
+}
+
+## Runs `upcom peers [--code C] [--pass S] [--json]` to inspect active peers in the group.
+## @param args CLI arguments starting after `peers`.
+## @returns Process exit code.
+func cmdPeersImpl(args: List<str>) -> int {
+    codeStr = ""; passphrase = ""; jsonMode = false
+    i = 0
+    while i < len(args) {
+        if args[i] == "--code" && i + 1 < len(args) { i += 1; codeStr = args[i] }
+        else if args[i] == "--pass" && i + 1 < len(args) { i += 1; passphrase = args[i] }
+        else if args[i] == "--json" { jsonMode = true }
+        i += 1
+    }
+    rc = storeResolveCode(codeStr)
+    if rc == "" { print(uiErr("no active join code; pass --code <code>")); return 1 }
+    passphrase = storeResolvePassphrase(codeStr, passphrase)
+    cli = GroupClient()
+    if !cli.connect(rc, "probe", passphrase, 2500) { print(uiErr(cli.channel.err)); return 1 }
+    cli.waitReactive(80)
+    if jsonMode {
+        o = json.object(); arr = json.array()
+        for pi in range(len(cli.peers)) { arr.pushStr(cli.peers[pi]) }
+        o.set("peers", arr); o.setInt("count", len(cli.peers))
+        cmdPrintJsonEvent("peers", o.stringify())
+    } else {
+        print(uiInfo("peers (" + str(len(cli.peers)) + "): " + cli.peers.join(", ")))
+    }
+    cli.disconnect()
+    return 0
+}
+
+## Runs `upcom inbox [--json] [--clear]` to display persisted incoming messages and received files.
+## @param args CLI arguments starting after `inbox`.
+## @returns Process exit code.
+func cmdInboxImpl(args: List<str>) -> int {
+    doClear = false; jsonMode = false
+    for i in range(len(args)) {
+        if args[i] == "--clear" { doClear = true }
+        else if args[i] == "--json" { jsonMode = true }
+    }
+    items = storeReadInbox()
+    if len(items) == 0 {
+        if !jsonMode { print(uiInfo("inbox empty")) }
+        return 0
+    }
+    for i in range(len(items)) {
+        m = items[i]
+        if jsonMode { print(protoEnvelopeToJson(m)) }
+        else { print(uiChatLine(m.fromPeer, m.toPeer, m.kind, m.body)) }
+    }
+    io.flush()
+    if doClear { storeClearInbox() }
+    return 0
+}
+
+## Runs `upcom code [<code>] [--json]` to inspect the active code or decode a provided join code.
+## @param args CLI arguments starting after `code`.
+## @returns Process exit code.
+func cmdCodeImpl(args: List<str>) -> int {
+    raw = ""; jsonMode = false
+    for i in range(len(args)) {
+        if args[i] == "--json" { jsonMode = true }
+        else if !args[i].startsWith("-") && raw == "" { raw = args[i] }
+    }
+    if raw == "" { raw = storeResolveCode("") }
+    if raw == "" { print(uiWarn("no active session code")); return 1 }
+    jc = codeDecode(raw)
+    if !jc.valid { print(uiErr("invalid code: " + jc.err)); return 1 }
+    if jsonMode {
+        o = json.object()
+        o.setStr("code", raw); o.setStr("host", jc.host); o.setInt("port", jc.port)
+        o.setBool("webEnabled", jc.webEnabled); o.setBool("passphraseRequired", jc.hasPassphrase)
+        cmdPrintJsonEvent("code_info", o.stringify())
+        return 0
+    }
+    print(uiHeader("upcom code", raw))
+    print(uiKv("address", codeFormatHostPort(jc.host, jc.port)))
+    webStr = "off"; if jc.webEnabled { webStr = "on" }
+    print(uiKv("mobile web", webStr))
+    passStr = "none"; if jc.hasPassphrase { passStr = "required" }
+    print(uiKv("passphrase", passStr))
+    return 0
+}

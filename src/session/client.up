@@ -12,6 +12,7 @@ import rawWriteAllFast, rawFileOpenRead, rawFileSize, rawFileRead, rawFileClose,
 import WireEnvelope, ProtoDeduper, protoMakeMsg, protoMakeMsgOnChannel, protoMakeClip, protoMakePresence, protoMakeFileResume, protoFormatPresenceSnapshot, protoOpenEnvelope, protoDecodeFastEnvelope, protoDecodeBinEnvelope, protoSanitizeChannel from core.protocol
 import PeerChannel, peerDialCode from transport.tcp_peer
 import FileTransferState, filePrepareEnvelopes, filePrepareEnvelopesFrom, fileBeginReceive, fileBeginReceiveStream, fileBeginReceiveMemStream, fileAcceptStreamChunk, fileCloseStream, fileAcceptChunk, fileAcceptChunkRaw, fileMarkChunkRaw, fileApplyCommitRawAccel, fileSanitizeName, fileDefaultBinChunkBytes, fileMissingChunks, fileFormatMissingCsv, fileSavePartialState, fileLoadPartialState from transfer.files
+import RateThrottle from transfer.merkle
 import clipWrite from platform.clipboard
 import storeReceivedDir, storeAppendInbox, storeSaveSession, SessionRecord from session.store
 
@@ -262,12 +263,89 @@ class GroupClient {
         return this.sendFileOnChannel(toPeer, "", localPath)
     }
 
+    ## Sends a small file (`<= 256 KiB`) on POSIX TCP v2 with concurrent SHA-256 overlap and coalesced framing.
+    func sendFileFastSmall(rfd: int, byteSize: int, target: str, chClean: str, tid: str, metaS: WireEnvelope, cb: int, totalChunks: int) -> int {
+        bufPtr = this.fileIoBuf.ensure(byteSize)
+        gotAll = rawFileRead(rfd, bufPtr, byteSize)
+        rawFileClose(rfd)
+        if gotAll != byteSize { return 0 }
+        fSha = up sha256BgCompute(bufPtr, byteSize, this.shaOut.ptr(), this.shaAccel)
+        txPtr = this.channel.txRaw.ensure(cb + 2048)
+        pk = this.channel.rxRaw.pk
+        sendOk = true
+        for idx in range(totalChunks) {
+            st = idx * cb
+            got = byteSize - st
+            if got > cb { got = cb }
+            offW = 0
+            if idx == 0 {
+                mLen = this.channel.sealEnvelopeAt(metaS, txPtr)
+                if mLen <= 0 { sendOk = false; break }
+                offW += mLen
+                this.channel.txFrames += 1
+            }
+            cLen = this.channel.sealE2eeChunkAt(this.channel.peerId, target, chClean, tid, idx, totalChunks, bufPtr.offset(st), got, txPtr.offset(offW))
+            if cLen <= 0 { sendOk = false; break }
+            offW += cLen
+            this.channel.txFrames += 1
+            if idx == totalChunks - 1 {
+                _ = down fSha
+                commitS = WireEnvelope()
+                commitS.kind = "file_commit"; commitS.fromPeer = this.channel.peerId; commitS.toPeer = target
+                commitS.channel = chClean; commitS.msgId = tid
+                commitS.body = aeadBytesToHex(this.shaOut.ptr(), 32)
+                commitS.timestampMs = time.nowMs()
+                cmLen = this.channel.sealEnvelopeAt(commitS, txPtr.offset(offW))
+                if cmLen <= 0 { return 0 }
+                offW += cmLen
+                this.channel.txFrames += 1
+                if !rawWriteAllFast(this.channel.fd, txPtr, offW, pk) { return 0 }
+                this.channel.txBytes += offW
+                return 1 + totalChunks
+            }
+            if !rawWriteAllFast(this.channel.fd, txPtr, offW, pk) { sendOk = false; break }
+            this.channel.txBytes += offW
+        }
+        _ = down fSha
+        if !sendOk { return 0 }
+        return 1 + totalChunks
+    }
+
+    ## Streams a large file in O(1) memory (64 KiB chunks) with incremental SHA-256 and optional `--limit-rate` pacing.
+    func sendFileStreamLarge(rfd: int, byteSize: int, target: str, chClean: str, tid: str, metaS: WireEnvelope, cb: int, totalChunks: int, limitRateBps: int) -> int {
+        if !this.channel.sendEnvelope(metaS) { rawFileClose(rfd); return 0 }
+        _ = sha256StreamInit(this.shaCtx.ptr())
+        bufPtr = this.fileIoBuf.ensure(cb)
+        throttle = RateThrottle(limitRateBps, time.nowMs())
+        for idx in range(totalChunks) {
+            rem = byteSize - idx * cb
+            want = cb
+            if rem < want { want = rem }
+            got = rawFileRead(rfd, bufPtr, want)
+            if got != want || !this.channel.sendE2eeFileChunk(this.channel.peerId, target, chClean, tid, idx, totalChunks, bufPtr, got) {
+                rawFileClose(rfd)
+                return 0
+            }
+            _ = sha256StreamUpdate(this.shaCtx.ptr(), bufPtr, got)
+            if limitRateBps > 0 { throttle.throttle(got) }
+        }
+        rawFileClose(rfd)
+        commitL = WireEnvelope()
+        commitL.kind = "file_commit"; commitL.fromPeer = this.channel.peerId; commitL.toPeer = target
+        commitL.channel = chClean; commitL.msgId = tid
+        commitL.body = sha256StreamFinalHex(this.shaCtx.ptr(), this.shaOut.ptr())
+        commitL.timestampMs = time.nowMs()
+        if !this.channel.sendEnvelope(commitL) { return 0 }
+        return 1 + totalChunks
+    }
+
     ## Sends a local file tagged with logical multiplexed `channel` using 64 KiB zero-copy binary AEAD chunks on TCP v2.
-    ## @param toPeer Target peer handle or `"all"`.
-    ## @param channel Optional logical channel name.
-    ## @param localPath Path to the local file.
-    ## @returns Number of frames transmitted (`1 meta + N chunks`), or 0 on error.
     func sendFileOnChannel(toPeer: str, channel: str, localPath: str) -> int {
+        return this.sendFileWithRate(toPeer, channel, localPath, 0)
+    }
+
+    ## Sends a local file on `channel` with optional bandwidth cap `limitRateBps` (0 = unlimited).
+    func sendFileWithRate(toPeer: str, channel: str, localPath: str, limitRateBps: int) -> int {
         target = toPeer.trim()
         if target == "" { target = "all" }
         chClean = protoSanitizeChannel(channel)
@@ -276,8 +354,6 @@ class GroupClient {
         if !this.channel.fastPlain && this.channel.useBinV2 && this.channel.sess.hasRawKeys {
             safeName = fileSanitizeName(localPath)
             cb = fileDefaultBinChunkBytes()
-
-            # Streaming E2EE file send with concurrent SHA-256 overlap (<=256KiB on Linux/macOS) or O(1)-RAM 64KiB streaming (>256KiB on Linux)
             if this.posixStream && !file.isDir(localPath) {
                 rfd = rawFileOpenRead(localPath)
                 if rfd >= 0 {
@@ -285,127 +361,57 @@ class GroupClient {
                     if byteSize > 0 {
                         totalChunks = (byteSize + cb - 1) / cb
                         metaS = WireEnvelope()
-                        metaS.kind = "file_meta"
-                        metaS.fromPeer = this.channel.peerId
-                        metaS.toPeer = target
-                        metaS.channel = chClean
-                        metaS.msgId = tid
-                        metaS.timestampMs = time.nowMs()
-                        metaS.fileName = safeName
-                        metaS.fileSize = byteSize
-                        metaS.fileSha256 = ""
-                        metaS.chunkTotal = totalChunks
-                        metaS.chunkBytes = cb
-                        metaS.shaMode = 2
-                        txPtr = this.channel.txRaw.ensure(cb + 2048)
-                        pk = this.channel.rxRaw.pk
-
-                        if byteSize <= 262144 && !this.memStreamBusy {
-                            bufPtr = this.fileIoBuf.ensure(byteSize)
-                            gotAll = rawFileRead(rfd, bufPtr, byteSize)
-                            rawFileClose(rfd)
-                            if gotAll != byteSize { return 0 }
-                            fSha = up sha256BgCompute(bufPtr, byteSize, this.shaOut.ptr(), this.shaAccel)
-                            sendOk = true
-                            for idx in range(totalChunks) {
-                                st = idx * cb
-                                got = byteSize - st
-                                if got > cb { got = cb }
-                                offW = 0
-                                if idx == 0 {
-                                    mLen = this.channel.sealEnvelopeAt(metaS, txPtr)
-                                    if mLen <= 0 { sendOk = false; break }
-                                    offW += mLen
-                                    this.channel.txFrames += 1
-                                }
-                                cLen = this.channel.sealE2eeChunkAt(this.channel.peerId, target, chClean, tid, idx, totalChunks, bufPtr.offset(st), got, txPtr.offset(offW))
-                                if cLen <= 0 { sendOk = false; break }
-                                offW += cLen
-                                this.channel.txFrames += 1
-                                if idx == totalChunks - 1 {
-                                    _ = down fSha
-                                    digestS = aeadBytesToHex(this.shaOut.ptr(), 32)
-                                    commitS = WireEnvelope()
-                                    commitS.kind = "file_commit"
-                                    commitS.fromPeer = this.channel.peerId
-                                    commitS.toPeer = target
-                                    commitS.channel = chClean
-                                    commitS.msgId = tid
-                                    commitS.body = digestS
-                                    commitS.timestampMs = time.nowMs()
-                                    cmLen = this.channel.sealEnvelopeAt(commitS, txPtr.offset(offW))
-                                    if cmLen <= 0 { return 0 }
-                                    offW += cmLen
-                                    this.channel.txFrames += 1
-                                    if !rawWriteAllFast(this.channel.fd, txPtr, offW, pk) { return 0 }
-                                    this.channel.txBytes += offW
-                                    return 1 + totalChunks
-                                }
-                                if !rawWriteAllFast(this.channel.fd, txPtr, offW, pk) { sendOk = false; break }
-                                this.channel.txBytes += offW
-                            }
-                            _ = down fSha
-                            if !sendOk { return 0 }
-                            return 1 + totalChunks
+                        metaS.kind = "file_meta"; metaS.fromPeer = this.channel.peerId; metaS.toPeer = target
+                        metaS.channel = chClean; metaS.msgId = tid; metaS.timestampMs = time.nowMs()
+                        metaS.fileName = safeName; metaS.fileSize = byteSize; metaS.fileSha256 = ""
+                        metaS.chunkTotal = totalChunks; metaS.chunkBytes = cb; metaS.shaMode = 2
+                        if limitRateBps <= 0 && byteSize <= 262144 && !this.memStreamBusy {
+                            return this.sendFileFastSmall(rfd, byteSize, target, chClean, tid, metaS, cb, totalChunks)
                         }
-
                         if this.shaAccel {
-                            if !this.channel.sendEnvelope(metaS) { rawFileClose(rfd); return 0 }
-                            _ = sha256StreamInit(this.shaCtx.ptr())
-                            bufPtr = this.fileIoBuf.ensure(cb)
-                            for idx in range(totalChunks) {
-                                rem = byteSize - idx * cb
-                                want = cb
-                                if rem < want { want = rem }
-                                got = rawFileRead(rfd, bufPtr, want)
-                                if got != want || !this.channel.sendE2eeFileChunk(this.channel.peerId, target, chClean, tid, idx, totalChunks, bufPtr, got) {
-                                    rawFileClose(rfd)
-                                    return 0
-                                }
-                                _ = sha256StreamUpdate(this.shaCtx.ptr(), bufPtr, got)
-                            }
-                            rawFileClose(rfd)
-                            commitL = WireEnvelope()
-                            commitL.kind = "file_commit"
-                            commitL.fromPeer = this.channel.peerId
-                            commitL.toPeer = target
-                            commitL.channel = chClean
-                            commitL.msgId = tid
-                            commitL.body = sha256StreamFinalHex(this.shaCtx.ptr(), this.shaOut.ptr())
-                            commitL.timestampMs = time.nowMs()
-                            if !this.channel.sendEnvelope(commitL) { return 0 }
-                            return 1 + totalChunks
+                            return this.sendFileStreamLarge(rfd, byteSize, target, chClean, tid, metaS, cb, totalChunks, limitRateBps)
                         }
                     }
                     rawFileClose(rfd)
                 }
             }
-
             if !file.exists(localPath) || file.isDir(localPath) { return 0 }
             raw = file.readBytes(localPath)
-            byteSize = raw.len()
-            totalChunks = 1
-            if byteSize > 0 {
-                totalChunks = (byteSize + cb - 1) / cb
-            }
+            return this.sendBytesAsFile(target, chClean, safeName, raw, limitRateBps)
+        }
 
-            # Stream file_meta (shaMode=2) + all 64 KiB binary chunks immediately so the host relays in parallel while we compute SHA-256!
+        envs = filePrepareEnvelopes(localPath, this.channel.peerId, target, tid, 16384, time.nowMs())
+        if len(envs) == 0 { return 0 }
+        throttle = RateThrottle(limitRateBps, time.nowMs())
+        for i in range(len(envs)) {
+            envs[i].channel = chClean
+            if !this.channel.sendEnvelope(envs[i]) { return 0 }
+            if limitRateBps > 0 && envs[i].kind == "file_chunk" { throttle.throttle(len(envs[i].dataHex) / 2) }
+        }
+        return len(envs)
+    }
+
+    ## Sends an in-memory `Bytes` payload (e.g. piped stdin stream or `UPDR` directory bundle) as an E2EE verified file.
+    func sendBytesAsFile(toPeer: str, channel: str, fileName: str, data: Bytes, limitRateBps: int) -> int {
+        target = toPeer.trim()
+        if target == "" { target = "all" }
+        chClean = protoSanitizeChannel(channel)
+        safeName = fileSanitizeName(fileName)
+        tid = "f-" + crypto.randomHex(6)
+        byteSize = data.len()
+        cb = fileDefaultBinChunkBytes()
+        totalChunks = 1
+        if byteSize > 0 { totalChunks = (byteSize + cb - 1) / cb }
+
+        if !this.channel.fastPlain && this.channel.useBinV2 && this.channel.sess.hasRawKeys {
             meta = WireEnvelope()
-            meta.kind = "file_meta"
-            meta.fromPeer = this.channel.peerId
-            meta.toPeer = target
-            meta.channel = chClean
-            meta.msgId = tid
-            meta.timestampMs = time.nowMs()
-            meta.fileName = safeName
-            meta.fileSize = byteSize
-            meta.fileSha256 = ""
-            meta.chunkTotal = totalChunks
-            meta.chunkBytes = cb
-            meta.shaMode = 2
+            meta.kind = "file_meta"; meta.fromPeer = this.channel.peerId; meta.toPeer = target
+            meta.channel = chClean; meta.msgId = tid; meta.timestampMs = time.nowMs()
+            meta.fileName = safeName; meta.fileSize = byteSize; meta.fileSha256 = ""
+            meta.chunkTotal = totalChunks; meta.chunkBytes = cb; meta.shaMode = 2
             if !this.channel.sendEnvelope(meta) { return 0 }
-
-            rawPtr = raw.ptr()
+            throttle = RateThrottle(limitRateBps, time.nowMs())
+            rawPtr = data.ptr()
             for idx in range(totalChunks) {
                 st = idx * cb
                 ln = byteSize - st
@@ -414,51 +420,39 @@ class GroupClient {
                 if !this.channel.sendE2eeFileChunk(this.channel.peerId, target, chClean, tid, idx, totalChunks, rawPtr.offset(st), ln) {
                     return 0
                 }
+                if limitRateBps > 0 && ln > 0 { throttle.throttle(ln) }
             }
-
-            digest = sha256RawHexFast(rawPtr, byteSize, this.shaAccel)
             commit = WireEnvelope()
-            commit.kind = "file_commit"
-            commit.fromPeer = this.channel.peerId
-            commit.toPeer = target
-            commit.channel = chClean
-            commit.msgId = tid
-            commit.body = digest
+            commit.kind = "file_commit"; commit.fromPeer = this.channel.peerId; commit.toPeer = target
+            commit.channel = chClean; commit.msgId = tid
+            commit.body = sha256RawHexFast(rawPtr, byteSize, this.shaAccel)
             commit.timestampMs = time.nowMs()
             if !this.channel.sendEnvelope(commit) { return 0 }
             return 1 + totalChunks
         }
-
-        envs = filePrepareEnvelopes(localPath, this.channel.peerId, target, tid, 16384, time.nowMs())
+        tmpPath = file.tempDir() + "/upcom_pipe_" + tid + "_" + safeName
+        if file.writeBytes(tmpPath, data) < 0 { return 0 }
+        envs = filePrepareEnvelopes(tmpPath, this.channel.peerId, target, tid, 16384, time.nowMs())
+        _ = file.remove(tmpPath)
         if len(envs) == 0 { return 0 }
         for i in range(len(envs)) {
             envs[i].channel = chClean
-            if !this.channel.sendEnvelope(envs[i]) {
-                return 0
-            }
+            if !this.channel.sendEnvelope(envs[i]) { return 0 }
         }
         return len(envs)
     }
 
-    ## Resumes an interrupted file transfer by retransmitting only the missing chunk indices in `missingIndices`.
-    ## @param toPeer Target peer handle or `"all"`.
-    ## @param localPath Path to the local source file.
-    ## @param transferId Existing transfer identifier to resume.
-    ## @param missingIndices Missing zero-based chunk indices to retransmit.
-    ## @param chunkBytes Chunk byte size matching the original transfer (0 defaults to 64 KiB on v2 / 16 KiB on v1).
-    ## @returns Number of chunks retransmitted (0 on error).
-    func resumeFile(toPeer: str, localPath: str, transferId: str, missingIndices: List<int>, chunkBytes: int) -> int {
+    ## Resumes an interrupted file transfer by retransmitting only `missingIndices` (optionally followed by `file_commit`).
+    func resumeFileWithCommit(toPeer: str, localPath: str, transferId: str, missingIndices: List<int>, chunkBytes: int, sendCommit: bool) -> int {
         target = toPeer.trim()
         if target == "" { target = "all" }
         if !file.exists(localPath) || file.isDir(localPath) || len(missingIndices) == 0 { return 0 }
         if !this.channel.fastPlain && this.channel.useBinV2 && this.channel.sess.hasRawKeys {
-            raw = file.readBytes(localPath)
-            byteSize = raw.len()
+            byteSize = file.size(localPath)
             cb = chunkBytes
             if cb <= 0 { cb = fileDefaultBinChunkBytes() }
             totalChunks = 1
             if byteSize > 0 { totalChunks = (byteSize + cb - 1) / cb }
-            rawPtr = raw.ptr()
             sent = 0
             for i in range(len(missingIndices)) {
                 idx = missingIndices[i]
@@ -467,10 +461,19 @@ class GroupClient {
                 ln = byteSize - st
                 if ln > cb { ln = cb }
                 if ln < 0 { ln = 0 }
-                if !this.channel.sendE2eeFileChunk(this.channel.peerId, target, "", transferId, idx, totalChunks, rawPtr.offset(st), ln) {
+                blk = file.readBytesRange(localPath, st, ln)
+                if !this.channel.sendE2eeFileChunk(this.channel.peerId, target, "", transferId, idx, totalChunks, blk.ptr(), blk.len()) {
                     return sent
                 }
                 sent += 1
+            }
+            if sendCommit {
+                rawAll = file.readBytes(localPath)
+                commit = WireEnvelope()
+                commit.kind = "file_commit"; commit.fromPeer = this.channel.peerId; commit.toPeer = target
+                commit.msgId = transferId; commit.body = sha256RawHexFast(rawAll.ptr(), rawAll.len(), this.shaAccel)
+                commit.timestampMs = time.nowMs()
+                _ = this.channel.sendEnvelope(commit)
             }
             return sent
         }
@@ -483,6 +486,11 @@ class GroupClient {
             sent1 += 1
         }
         return sent1
+    }
+
+    ## Resumes an interrupted file transfer by retransmitting only the missing chunk indices in `missingIndices`.
+    func resumeFile(toPeer: str, localPath: str, transferId: str, missingIndices: List<int>, chunkBytes: int) -> int {
+        return this.resumeFileWithCommit(toPeer, localPath, transferId, missingIndices, chunkBytes, false)
     }
 
     ## Sends a `file_resume` control envelope asking `toPeer` to retransmit missing chunks for an incomplete transfer.

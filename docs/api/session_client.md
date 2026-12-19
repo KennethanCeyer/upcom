@@ -224,6 +224,22 @@ Sends a local file in binary-safe encrypted chunks with SHA-256 verification (64
 
 **Returns:** Number of frames transmitted (0 on error).
 
+#### `sendFileFastSmall`
+
+```up
+func sendFileFastSmall(rfd: int, byteSize: int, target: str, chClean: str, tid: str, metaS: WireEnvelope, cb: int, totalChunks: int) -> int
+```
+
+Sends a small file (`<= 256 KiB`) on POSIX TCP v2 with concurrent SHA-256 overlap and coalesced framing.
+
+#### `sendFileStreamLarge`
+
+```up
+func sendFileStreamLarge(rfd: int, byteSize: int, target: str, chClean: str, tid: str, metaS: WireEnvelope, cb: int, totalChunks: int, limitRateBps: int) -> int
+```
+
+Streams a large file in O(1) memory (64 KiB chunks) with incremental SHA-256 and optional `--limit-rate` pacing.
+
 #### `sendFileOnChannel`
 
 ```up
@@ -232,13 +248,29 @@ func sendFileOnChannel(toPeer: str, channel: str, localPath: str) -> int
 
 Sends a local file tagged with logical multiplexed `channel` using 64 KiB zero-copy binary AEAD chunks on TCP v2.
 
-| Parameter | Description |
-| --- | --- |
-| `toPeer` | Target peer handle or `"all"`. |
-| `channel` | Optional logical channel name. |
-| `localPath` | Path to the local file. |
+#### `sendFileWithRate`
 
-**Returns:** Number of frames transmitted (`1 meta + N chunks`), or 0 on error.
+```up
+func sendFileWithRate(toPeer: str, channel: str, localPath: str, limitRateBps: int) -> int
+```
+
+Sends a local file on `channel` with optional bandwidth cap `limitRateBps` (0 = unlimited).
+
+#### `sendBytesAsFile`
+
+```up
+func sendBytesAsFile(toPeer: str, channel: str, fileName: str, data: Bytes, limitRateBps: int) -> int
+```
+
+Sends an in-memory `Bytes` payload (e.g. piped stdin stream or `UPDR` directory bundle) as an E2EE verified file.
+
+#### `resumeFileWithCommit`
+
+```up
+func resumeFileWithCommit(toPeer: str, localPath: str, transferId: str, missingIndices: List<int>, chunkBytes: int, sendCommit: bool) -> int
+```
+
+Resumes an interrupted file transfer by retransmitting only `missingIndices` (optionally followed by `file_commit`).
 
 #### `resumeFile`
 
@@ -247,16 +279,6 @@ func resumeFile(toPeer: str, localPath: str, transferId: str, missingIndices: Li
 ```
 
 Resumes an interrupted file transfer by retransmitting only the missing chunk indices in `missingIndices`.
-
-| Parameter | Description |
-| --- | --- |
-| `toPeer` | Target peer handle or `"all"`. |
-| `localPath` | Path to the local source file. |
-| `transferId` | Existing transfer identifier to resume. |
-| `missingIndices` | Missing zero-based chunk indices to retransmit. |
-| `chunkBytes` | Chunk byte size matching the original transfer (0 defaults to 64 KiB on v2 / 16 KiB on v1). |
-
-**Returns:** Number of chunks retransmitted (0 on error).
 
 #### `requestFileResume`
 

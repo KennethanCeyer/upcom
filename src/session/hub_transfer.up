@@ -1,0 +1,84 @@
+##! GroupHub host-addressed file transfer state machine handling `file_meta`, `file_chunk`, `file_commit`, and true-E2EE (`kindCode == 12`) chunk reassembly.
+
+import time
+import WireEnvelope from core.protocol
+import FileTransferState, fileBeginReceive, fileAcceptChunk, fileAcceptChunkRaw, fileApplyCommitRaw from transfer.files
+
+## Builds a completed `"file"` notification envelope once a host-addressed transfer finishes verification.
+## @param senderName Authenticated sender peer handle.
+## @param toPeer Original destination target (`"all"` or host handle).
+## @param st Completed FileTransferState.
+## @returns Populated `"file"` WireEnvelope.
+func hubMakeFileDoneEnv(senderName: str, toPeer: str, st: FileTransferState) -> WireEnvelope {
+    doneEnv = WireEnvelope()
+    doneEnv.kind = "file"
+    doneEnv.fromPeer = senderName
+    doneEnv.toPeer = toPeer
+    doneEnv.channel = st.channel
+    doneEnv.fileName = st.fileName
+    doneEnv.fileSize = st.expectedSize
+    doneEnv.fileSha256 = st.expectedSha256
+    doneEnv.body = st.savedPath
+    doneEnv.timestampMs = time.nowMs()
+    return doneEnv
+}
+
+## Registers a new incoming host-addressed file transfer from a `file_meta` envelope.
+## @param transfers Active transfer map mutated in place.
+## @param env Received `file_meta` envelope.
+func hubTransferOnMeta(transfers: Map<str, FileTransferState>, env: WireEnvelope) -> nil {
+    st = fileBeginReceive(env)
+    transfers[st.transferId] = st
+}
+
+## Applies a streaming `file_commit` SHA-256 digest to a pending host transfer.
+## @param transfers Active transfer map.
+## @param senderName Verified sender handle.
+## @param env Received `file_commit` envelope.
+## @param receivedDir Host output directory for verified files.
+## @returns Completed `"file"` WireEnvelope, or empty envelope if still pending/failed.
+func hubTransferOnCommit(transfers: Map<str, FileTransferState>, senderName: str, env: WireEnvelope, receivedDir: str) -> WireEnvelope {
+    empty = WireEnvelope()
+    if !transfers.has(env.msgId) { return empty }
+    st = transfers[env.msgId]
+    if fileApplyCommitRaw(st, env.body, receivedDir) {
+        return hubMakeFileDoneEnv(senderName, env.toPeer, st)
+    }
+    return empty
+}
+
+## Applies one v1 hex `file_chunk` envelope to a pending host transfer.
+## @param transfers Active transfer map.
+## @param senderName Verified sender handle.
+## @param env Received `file_chunk` envelope.
+## @param receivedDir Host output directory for verified files.
+## @returns Completed `"file"` WireEnvelope, or empty envelope if incomplete/failed.
+func hubTransferOnChunk(transfers: Map<str, FileTransferState>, senderName: str, env: WireEnvelope, receivedDir: str) -> WireEnvelope {
+    empty = WireEnvelope()
+    if !transfers.has(env.msgId) { return empty }
+    st = transfers[env.msgId]
+    if fileAcceptChunk(st, env, receivedDir) {
+        return hubMakeFileDoneEnv(senderName, env.toPeer, st)
+    }
+    return empty
+}
+
+## Applies one decrypted v2 raw binary chunk (`kindCode == 12`) to a pending host transfer.
+## @param transfers Active transfer map.
+## @param senderName Verified sender handle.
+## @param toPeer Original target peer handle.
+## @param tid Transfer identifier.
+## @param chunkIdx Zero-based chunk index.
+## @param ptPtr Pointer to decrypted plaintext chunk bytes.
+## @param ptLen Byte length of plaintext chunk.
+## @param receivedDir Host output directory for verified files.
+## @returns Completed `"file"` WireEnvelope, or empty envelope if incomplete/failed.
+func hubTransferOnE2eeChunk(transfers: Map<str, FileTransferState>, senderName: str, toPeer: str, tid: str, chunkIdx: int, ptPtr: Ptr, ptLen: int, receivedDir: str) -> WireEnvelope {
+    empty = WireEnvelope()
+    if !transfers.has(tid) { return empty }
+    st = transfers[tid]
+    if fileAcceptChunkRaw(st, chunkIdx, ptPtr, ptLen, receivedDir, false) {
+        return hubMakeFileDoneEnv(senderName, toPeer, st)
+    }
+    return empty
+}

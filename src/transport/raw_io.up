@@ -213,6 +213,24 @@ func rawWaitWritable(fd: int, pk: int, timeoutMs: int) -> bool {
     return true
 }
 
+## Performs a bounded `poll(2)` check (`POLLIN`, up to 25ms) to determine whether `fd` has readable piped data ready without blocking indefinitely.
+## @param fd File or pipe descriptor (e.g. `0` for stdin).
+## @returns True if `POLLIN` is ready within 25ms.
+func rawFdReadableNow(fd: int) -> bool {
+    pk = rawPlatformKind()
+    if pk == 1 || pk == 2 {
+        pfd = c.alloc(8)
+        pfd.writeI32(0, fd)
+        pfd.writeU16(4, 1) # POLLIN
+        pfd.writeU16(6, 0)
+        rc = int(rawPosixPoll(pfd.ptr(), 1, 25))
+        if rc <= 0 { return false }
+        revents = int(pfd.readU16(6)) & 65535
+        return (revents & 1) != 0
+    }
+    return false
+}
+
 ## Sends all `n` raw bytes at `buf` onto socket `fd` using a pre-cached platform kind `pk` (zero string allocations per send).
 ## @param fd Connected socket descriptor.
 ## @param buf Pointer to contiguous raw bytes.

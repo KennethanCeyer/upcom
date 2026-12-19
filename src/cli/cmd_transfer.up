@@ -1,0 +1,322 @@
+##! Data transfer CLI subcommands (`send`, `recv`, `file`, `clip`) supporting stdin-to-stdout pipe streaming, safe directory streaming with adaptive compression, `--limit-rate`, chunk resume, and `--json` events.
+
+import c
+import os
+import io
+import file
+import path
+import json
+import bytes
+import net
+import term
+import time
+import protoDefaultPeerName, protoSanitizeChannel from core.protocol
+import rawFileWriteAll, rawFdReadableNow from transport.raw_io
+import fileParseMissingCsv from transfer.files
+import transferParseRateLimit from transfer.merkle
+import dirPackBundle, dirUnpackBundleSafe from transfer.dir_stream
+import GroupClient from session.client
+import storeResolveCode, storeResolvePassphrase from session.store
+import clipRead from platform.clipboard
+import uiOk, uiWarn, uiErr from cli.ui
+import cmdPrintJsonEvent from cli.cmd_help
+
+## Reads all available binary bytes from stdin until EOF (`io.readByte() < 0`) into a contiguous `Bytes` buffer.
+## @returns Raw stdin bytes.
+func cmdReadStdinBytes() -> Bytes {
+    cap = 4096
+    buf = c.alloc(cap)
+    n = 0
+    while true {
+        b = io.readByte()
+        if b < 0 { break }
+        if n >= cap {
+            newCap = cap * 2
+            nb = c.alloc(newCap)
+            nb.ptr().copyFrom(buf.ptr(), n)
+            buf = nb
+            cap = newCap
+        }
+        buf.ptr().writeU8(n, b & 255)
+        n += 1
+    }
+    out = bytes.alloc(n)
+    if n > 0 { out.ptr().copyFrom(buf.ptr(), n) }
+    return out
+}
+
+## Writes raw binary `Bytes` directly to stdout (using POSIX `write(1, ...)` for binary safety, falling back to `io.print`).
+## @param data Raw bytes to write to stdout.
+## @returns True if all bytes were written.
+func cmdWriteStdoutBytes(data: Bytes) -> bool {
+    n = data.len()
+    if n <= 0 { return true }
+    plat = os.platform().toLower()
+    if plat != "windows" && plat != "win32" {
+        return rawFileWriteAll(1, data.ptr(), n)
+    }
+    io.print(data.ptr().readStrN(n))
+    io.flush()
+    return true
+}
+
+## Runs `upcom send [peer] <message|->` supporting one-shot encrypted messages and stdin pipe streaming (`cat dump.sql | upcom send`).
+## @param args CLI arguments starting after `send`.
+## @returns Process exit code.
+func cmdSendImpl(args: List<str>) -> int {
+    codeStr = ""; name = protoDefaultPeerName(os.hostname(), net.localIpv4())
+    passphrase = ""; chanName = ""; limitSpec = ""; forceStdin = false; jsonMode = false
+    pos = List<str>()
+    i = 0
+    while i < len(args) {
+        a = args[i]
+        if a == "--code" && i + 1 < len(args) { i += 1; codeStr = args[i] }
+        else if a == "--name" && i + 1 < len(args) { i += 1; name = args[i] }
+        else if a == "--pass" && i + 1 < len(args) { i += 1; passphrase = args[i] }
+        else if a == "--channel" && i + 1 < len(args) { i += 1; chanName = args[i] }
+        else if a == "--limit-rate" && i + 1 < len(args) { i += 1; limitSpec = args[i] }
+        else if a == "--stdin" || a == "-" { forceStdin = true }
+        else if a == "--json" { jsonMode = true }
+        else { pos.push(a) }
+        i += 1
+    }
+    limitBps = transferParseRateLimit(limitSpec)
+    if limitBps < 0 { print(uiErr("invalid --limit-rate: " + limitSpec)); return 1 }
+
+    # Pipe mode: explicit `-`/`--stdin` or non-empty piped stdin with no message args
+    pipeMode = forceStdin
+    pipeBytes = bytes.alloc(0)
+    if !pipeMode && len(pos) == 0 && !term.isTty() && rawFdReadableNow(0) {
+        pipeBytes = cmdReadStdinBytes()
+        if pipeBytes.len() > 0 { pipeMode = true }
+    }
+    target = "all"
+    msg = ""
+    if pipeMode {
+        if len(pos) >= 1 { target = pos[0].stripPrefix("@") }
+    } else {
+        if len(pos) < 1 {
+            print(uiErr("usage: upcom send [peer] <message|-> [--code C] [--channel CH] [--limit-rate R] [--json]"))
+            return 1
+        }
+        msg = pos[0]
+        if len(pos) >= 2 {
+            target = pos[0].stripPrefix("@")
+            msgParts = List<str>()
+            for j in range(1, len(pos)) { msgParts.push(pos[j]) }
+            msg = msgParts.join(" ")
+        }
+    }
+
+    rc = storeResolveCode(codeStr)
+    if rc == "" { print(uiErr("no active join code; pass --code <code>")); return 1 }
+    passphrase = storeResolvePassphrase(codeStr, passphrase)
+    cli = GroupClient()
+    if !cli.connect(rc, name, passphrase, 2500) { print(uiErr(cli.channel.err)); return 1 }
+
+    if pipeMode {
+        raw = pipeBytes
+        if forceStdin && raw.len() == 0 { raw = cmdReadStdinBytes() }
+        frames = cli.sendBytesAsFile(target, chanName, "stdin.bin", raw, limitBps)
+        time.sleepMs(30)
+        cli.disconnect()
+        if frames == 0 { print(uiErr("failed to stream stdin")); return 1 }
+        if jsonMode {
+            o = json.object(); o.setStr("target", target); o.setInt("bytes", raw.len()); o.setInt("frames", frames); o.setStr("mode", "pipe")
+            cmdPrintJsonEvent("sent", o.stringify())
+        } else {
+            io.eprintln(uiOk("streamed " + str(raw.len()) + " B from stdin -> " + target))
+        }
+        return 0
+    }
+
+    ok = cli.sendMessageOnChannel(target, chanName, msg)
+    time.sleepMs(20)
+    cli.disconnect()
+    if !ok { print(uiErr("failed to send message")); return 1 }
+    if jsonMode {
+        o = json.object(); o.setStr("target", target); o.setInt("bytes", len(msg)); o.setStr("mode", "msg")
+        cmdPrintJsonEvent("sent", o.stringify())
+    } else {
+        print(uiOk("sent -> " + target))
+    }
+    return 0
+}
+
+## Runs `upcom recv [--code C] [--from P] [--channel CH] [--out PATH] [--timeout MS] [--json]` to receive an encrypted stream or message to stdout or disk (`upcom recv > dump.sql`).
+## @param args CLI arguments starting after `recv`.
+## @returns Process exit code.
+func cmdRecvImpl(args: List<str>) -> int {
+    codeStr = ""; name = protoDefaultPeerName(os.hostname(), net.localIpv4())
+    passphrase = ""; fromFilter = ""; chanFilter = ""; outPath = ""; toMs = 15000; jsonMode = false
+    i = 0
+    while i < len(args) {
+        a = args[i]
+        if a == "--code" && i + 1 < len(args) { i += 1; codeStr = args[i] }
+        else if a == "--name" && i + 1 < len(args) { i += 1; name = args[i] }
+        else if a == "--pass" && i + 1 < len(args) { i += 1; passphrase = args[i] }
+        else if a == "--from" && i + 1 < len(args) { i += 1; fromFilter = args[i].stripPrefix("@") }
+        else if a == "--channel" && i + 1 < len(args) { i += 1; chanFilter = protoSanitizeChannel(args[i]) }
+        else if a == "--out" && i + 1 < len(args) { i += 1; outPath = args[i] }
+        else if a == "--timeout" && i + 1 < len(args) { i += 1; toMs = args[i].toInt() }
+        else if a == "--json" { jsonMode = true }
+        i += 1
+    }
+    rc = storeResolveCode(codeStr)
+    if rc == "" { io.eprintln(uiErr("no active join code; pass --code <code>")); return 1 }
+    passphrase = storeResolvePassphrase(codeStr, passphrase)
+    cli = GroupClient()
+    if !cli.connect(rc, name, passphrase, 2500) { io.eprintln(uiErr(cli.channel.err)); return 1 }
+
+    deadline = time.nowMs() + toMs
+    while time.nowMs() < deadline && cli.isConnected() {
+        cli.waitReactive(50)
+        for ci in range(len(cli.inbox)) {
+            m = cli.inbox[ci]
+            if fromFilter != "" && m.fromPeer != fromFilter { continue }
+            if chanFilter != "" && m.channel != chanFilter { continue }
+            if m.kind == "file" {
+                saved = m.body
+                raw = file.readBytes(saved)
+                if m.fileName.endsWith(".updir") && outPath != "" {
+                    ur = dirUnpackBundleSafe(raw, outPath)
+                    cli.disconnect()
+                    if !ur.ok { io.eprintln(uiErr(ur.err)); return 1 }
+                    if jsonMode {
+                        o = json.object(); o.setStr("from", m.fromPeer); o.setStr("outDir", outPath); o.setInt("files", ur.filesCount); o.setInt("bytes", ur.rawBytes)
+                        cmdPrintJsonEvent("received_dir", o.stringify())
+                    }
+                    return 0
+                }
+                if outPath != "" {
+                    _ = file.writeBytes(outPath, raw)
+                } else {
+                    _ = cmdWriteStdoutBytes(raw)
+                }
+                cli.disconnect()
+                if jsonMode && outPath != "" {
+                    o = json.object(); o.setStr("from", m.fromPeer); o.setStr("fileName", m.fileName); o.setStr("path", outPath); o.setInt("bytes", raw.len())
+                    cmdPrintJsonEvent("received_file", o.stringify())
+                }
+                return 0
+            }
+            if m.kind == "msg" || m.kind == "clip" {
+                if outPath != "" { file.writeAll(outPath, m.body) }
+                else if jsonMode {
+                    o = json.object(); o.setStr("from", m.fromPeer); o.setStr("kind", m.kind); o.setStr("body", m.body)
+                    cmdPrintJsonEvent("received_msg", o.stringify())
+                } else {
+                    io.print(m.body)
+                    io.flush()
+                }
+                cli.disconnect()
+                return 0
+            }
+        }
+        cli.inbox.clear()
+    }
+    cli.disconnect()
+    io.eprintln(uiWarn("recv timed out after " + str(toMs) + "ms"))
+    return 1
+}
+
+## Runs `upcom file [peer] <file|dir>` for binary-safe encrypted file or safe directory streaming with adaptive compression, `--limit-rate`, and chunk resume.
+## @param args CLI arguments starting after `file`.
+## @returns Process exit code.
+func cmdFileImpl(args: List<str>) -> int {
+    codeStr = ""; name = protoDefaultPeerName(os.hostname(), net.localIpv4())
+    passphrase = ""; chanName = ""; resumeId = ""; chunksCsv = ""; limitSpec = ""; compCodec = "auto"; jsonMode = false
+    pos = List<str>()
+    i = 0
+    while i < len(args) {
+        a = args[i]
+        if a == "--code" && i + 1 < len(args) { i += 1; codeStr = args[i] }
+        else if a == "--name" && i + 1 < len(args) { i += 1; name = args[i] }
+        else if a == "--pass" && i + 1 < len(args) { i += 1; passphrase = args[i] }
+        else if a == "--channel" && i + 1 < len(args) { i += 1; chanName = args[i] }
+        else if a == "--resume-id" && i + 1 < len(args) { i += 1; resumeId = args[i] }
+        else if a == "--chunks" && i + 1 < len(args) { i += 1; chunksCsv = args[i] }
+        else if a == "--limit-rate" && i + 1 < len(args) { i += 1; limitSpec = args[i] }
+        else if a == "--compress" && i + 1 < len(args) { i += 1; compCodec = args[i] }
+        else if a == "--json" { jsonMode = true }
+        else { pos.push(a) }
+        i += 1
+    }
+    if len(pos) < 1 {
+        print(uiErr("usage: upcom file [peer] <file|dir> [--code C] [--channel CH] [--compress auto|deflate|zstd|none] [--limit-rate R] [--resume-id ID --chunks CSV] [--json]"))
+        return 1
+    }
+    limitBps = transferParseRateLimit(limitSpec)
+    if limitBps < 0 { print(uiErr("invalid --limit-rate: " + limitSpec)); return 1 }
+    target = "all"; fp = pos[0]
+    if len(pos) >= 2 { target = pos[0].stripPrefix("@"); fp = pos[1] }
+    rc = storeResolveCode(codeStr)
+    if rc == "" { print(uiErr("no active join code; pass --code <code>")); return 1 }
+    passphrase = storeResolvePassphrase(codeStr, passphrase)
+    cli = GroupClient()
+    if !cli.connect(rc, name, passphrase, 2500) { print(uiErr(cli.channel.err)); return 1 }
+
+    n = 0
+    if file.isDir(fp) {
+        dr = dirPackBundle(fp, compCodec)
+        if !dr.ok { cli.disconnect(); print(uiErr(dr.err)); return 1 }
+        n = cli.sendBytesAsFile(target, chanName, path.base(fp) + ".updir", dr.bundle, limitBps)
+    } else if resumeId != "" && chunksCsv != "" {
+        n = cli.resumeFile(target, fp, resumeId, fileParseMissingCsv(chunksCsv), 0)
+    } else {
+        n = cli.sendFileWithRate(target, chanName, fp, limitBps)
+    }
+    time.sleepMs(30)
+    cli.disconnect()
+    if n == 0 { print(uiErr("failed to send file: " + fp)); return 1 }
+    if jsonMode {
+        o = json.object(); o.setStr("path", fp); o.setStr("target", target); o.setInt("frames", n)
+        cmdPrintJsonEvent("file_sent", o.stringify())
+    } else {
+        print(uiOk("sent file " + fp + " -> " + target))
+    }
+    return 0
+}
+
+## Runs `upcom clip <peer|all> [text]` to push local clipboard or text to remote peer(s).
+## @param args CLI arguments starting after `clip`.
+## @returns Process exit code.
+func cmdClipImpl(args: List<str>) -> int {
+    codeStr = ""; name = protoDefaultPeerName(os.hostname(), net.localIpv4())
+    passphrase = ""; jsonMode = false; pos = List<str>()
+    i = 0
+    while i < len(args) {
+        a = args[i]
+        if a == "--code" && i + 1 < len(args) { i += 1; codeStr = args[i] }
+        else if a == "--name" && i + 1 < len(args) { i += 1; name = args[i] }
+        else if a == "--pass" && i + 1 < len(args) { i += 1; passphrase = args[i] }
+        else if a == "--json" { jsonMode = true }
+        else { pos.push(a) }
+        i += 1
+    }
+    target = "all"; txt = ""
+    if len(pos) >= 1 { target = pos[0].stripPrefix("@") }
+    if len(pos) >= 2 {
+        rest = List<str>()
+        for j in range(1, len(pos)) { rest.push(pos[j]) }
+        txt = rest.join(" ")
+    }
+    if txt == "" { txt = clipRead() }
+    if txt == "" { print(uiWarn("clipboard is empty")); return 1 }
+    rc = storeResolveCode(codeStr)
+    if rc == "" { print(uiErr("no active join code; pass --code <code>")); return 1 }
+    passphrase = storeResolvePassphrase(codeStr, passphrase)
+    cli = GroupClient()
+    if !cli.connect(rc, name, passphrase, 2500) { print(uiErr(cli.channel.err)); return 1 }
+    ok = cli.sendClipboard(target, txt)
+    time.sleepMs(20)
+    cli.disconnect()
+    if !ok { print(uiErr("failed pushing clipboard")); return 1 }
+    if jsonMode {
+        o = json.object(); o.setStr("target", target); o.setInt("bytes", len(txt))
+        cmdPrintJsonEvent("clip_sent", o.stringify())
+    } else {
+        print(uiOk("clipboard pushed (" + str(len(txt)) + " B) -> " + target))
+    }
+    return 0
+}
