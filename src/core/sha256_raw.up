@@ -419,27 +419,17 @@ func evpCtxFree(ctx: Ptr) -> nil {
     if !ctx.isNull() { evpCCtxFree(ctx) }
 }
 
-## Pre-keys a reusable OpenSSL `EVP_CIPHER_CTX` once with `(cipher, key32)` for fast nonce-only per-chunk sealing (`EVP_EncryptInit_ex(ctx, NULL, NULL, NULL, nonce)`).
+## Pre-keys a reusable OpenSSL `EVP_CIPHER_CTX` once with `(cipher, key32)` for fast nonce-only sealing (`isEnc = true`) or opening (`isEnc = false`).
 ## @param ctx Reusable `EVP_CIPHER_CTX` pointer.
 ## @param cipher Cached `EVP_chacha20_poly1305()` pointer.
 ## @param key32 32-byte key pointer.
+## @param isEnc True for encryption context, false for decryption context.
 ## @returns True on success.
-func evpCtxInitEncKey(ctx: Ptr, cipher: Ptr, key32: Ptr) -> bool {
+func evpCtxInitKey(ctx: Ptr, cipher: Ptr, key32: Ptr, isEnc: bool) -> bool {
     if ctx.isNull() || cipher.isNull() { return false }
     iv0 = c.alloc(12)
     iv0.zero()
-    return evpCEncInit(ctx, cipher, c.null(), key32, iv0.ptr()) == 1
-}
-
-## Pre-keys a reusable OpenSSL `EVP_CIPHER_CTX` once with `(cipher, key32)` for fast nonce-only per-chunk opening (`EVP_DecryptInit_ex(ctx, NULL, NULL, NULL, nonce)`).
-## @param ctx Reusable `EVP_CIPHER_CTX` pointer.
-## @param cipher Cached `EVP_chacha20_poly1305()` pointer.
-## @param key32 32-byte key pointer.
-## @returns True on success.
-func evpCtxInitDecKey(ctx: Ptr, cipher: Ptr, key32: Ptr) -> bool {
-    if ctx.isNull() || cipher.isNull() { return false }
-    iv0 = c.alloc(12)
-    iv0.zero()
+    if isEnc { return evpCEncInit(ctx, cipher, c.null(), key32, iv0.ptr()) == 1 }
     return evpCDecInit(ctx, cipher, c.null(), key32, iv0.ptr()) == 1
 }
 
@@ -459,8 +449,7 @@ func evpCtxSealNonce(ctx: Ptr, outl4: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: in
     ok = evpCEncInit(ctx, c.null(), c.null(), c.null(), nonce12) == 1
     if ok && aadLen > 0 { ok = evpCEncUpdate(ctx, c.null(), outl4, aadPtr, aadLen) == 1 }
     if ok && ptLen > 0 { ok = evpCEncUpdate(ctx, ctOut, outl4, pt, ptLen) == 1 }
-    if ok { ok = evpCEncFinal(ctx, ctOut.offset(ptLen), outl4) == 1 && evpCCtxCtrl(ctx, 16, 16, tagOut) == 1 }
-    return ok
+    return ok && evpCEncFinal(ctx, ctOut.offset(ptLen), outl4) == 1 && evpCCtxCtrl(ctx, 16, 16, tagOut) == 1
 }
 
 ## Opens and verifies raw bytes using an already-keyed `EVP_CIPHER_CTX` via fast nonce-only reset.
@@ -479,9 +468,7 @@ func evpCtxOpenNonce(ctx: Ptr, outl4: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: in
     ok = evpCDecInit(ctx, c.null(), c.null(), c.null(), nonce12) == 1
     if ok && aadLen > 0 { ok = evpCDecUpdate(ctx, c.null(), outl4, aadPtr, aadLen) == 1 }
     if ok && ctLen > 0 { ok = evpCDecUpdate(ctx, ptOut, outl4, ct, ctLen) == 1 }
-    fin = 0
-    if ok && evpCCtxCtrl(ctx, 17, 16, tagIn) == 1 { fin = int(evpCDecFinal(ctx, ptOut.offset(ctLen), outl4)) }
-    if fin > 0 { return 1 }
+    if ok && evpCCtxCtrl(ctx, 17, 16, tagIn) == 1 && int(evpCDecFinal(ctx, ptOut.offset(ctLen), outl4)) > 0 { return 1 }
     return 0
 }
 
@@ -498,10 +485,9 @@ func evpCtxOpenNonce(ctx: Ptr, outl4: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: in
 func evpChacha20Poly1305Seal(key32: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: int, pt: Ptr, ptLen: int, ctOut: Ptr, tagOut: Ptr) -> bool {
     if ptLen < 4096 || !evpChachaAccelAvailable() { return false }
     ctx = evpCCtxNew()
-    if ctx.isNull() { return false }
     outl = c.alloc(4)
-    ok = evpCtxInitEncKey(ctx, evpCChacha20Poly1305(), key32) && evpCtxSealNonce(ctx, outl.ptr(), nonce12, aadPtr, aadLen, pt, ptLen, ctOut, tagOut)
-    evpCCtxFree(ctx)
+    ok = evpCtxInitKey(ctx, evpCChacha20Poly1305(), key32, true) && evpCtxSealNonce(ctx, outl.ptr(), nonce12, aadPtr, aadLen, pt, ptLen, ctOut, tagOut)
+    evpCtxFree(ctx)
     return ok
 }
 
@@ -518,12 +504,9 @@ func evpChacha20Poly1305Seal(key32: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: int,
 func evpChacha20Poly1305Open(key32: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: int, ct: Ptr, ctLen: int, tagIn: Ptr, ptOut: Ptr) -> int {
     if ctLen < 4096 || !evpChachaAccelAvailable() { return -1 }
     ctx = evpCCtxNew()
-    if ctx.isNull() { return -1 }
     outl = c.alloc(4)
     rc = -1
-    if evpCtxInitDecKey(ctx, evpCChacha20Poly1305(), key32) {
-        rc = evpCtxOpenNonce(ctx, outl.ptr(), nonce12, aadPtr, aadLen, ct, ctLen, tagIn, ptOut)
-    }
-    evpCCtxFree(ctx)
+    if evpCtxInitKey(ctx, evpCChacha20Poly1305(), key32, false) { rc = evpCtxOpenNonce(ctx, outl.ptr(), nonce12, aadPtr, aadLen, ct, ctLen, tagIn, ptOut) }
+    evpCtxFree(ctx)
     return rc
 }

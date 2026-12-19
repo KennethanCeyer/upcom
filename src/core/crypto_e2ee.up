@@ -3,7 +3,7 @@
 import c
 import crypto
 import AeadScratch, aeadHexToBytes32, aeadChacha20Block, aeadPoly1305Tag, aeadConstEqPtr, aeadSealRaw, aeadOpenRaw, aeadFrameMagic, aeadHeaderBytes, aeadTagBytes from core.aead_bin
-import evpCtxNew, evpCtxFree, evpCipherChacha, evpCtxInitEncKey, evpCtxInitDecKey, evpCtxSealNonce, evpCtxOpenNonce from core.sha256_raw
+import evpCtxNew, evpCtxFree, evpCipherChacha, evpCtxInitKey, evpCtxSealNonce, evpCtxOpenNonce from core.sha256_raw
 
 ## Derives the master pre-shared room key from the 80-bit code secret and optional passphrase.
 ## @param secretHex 20-char hex room secret from the join code.
@@ -140,7 +140,7 @@ class E2eeSession {
             if !this.evpCipher.isNull() {
                 ec = evpCtxNew()
                 dc = evpCtxNew()
-                if !ec.isNull() && !dc.isNull() && evpCtxInitEncKey(ec, this.evpCipher, this.roomDataKey.ptr()) && evpCtxInitDecKey(dc, this.evpCipher, this.roomDataKey.ptr()) {
+                if !ec.isNull() && !dc.isNull() && evpCtxInitKey(ec, this.evpCipher, this.roomDataKey.ptr(), true) && evpCtxInitKey(dc, this.evpCipher, this.roomDataKey.ptr(), false) {
                     this.evpCtx = ec
                     this.evpDecCtx = dc
                 } else {

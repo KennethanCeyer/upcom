@@ -2997,35 +2997,20 @@ Releases a reusable OpenSSL `EVP_CIPHER_CTX` handle safely (no-op if null).
 | --- | --- |
 | `ctx` | Handle allocated by `evpCtxNew`. |
 
-### `evpCtxInitEncKey`
+### `evpCtxInitKey`
 
 ```up
-func evpCtxInitEncKey(ctx: Ptr, cipher: Ptr, key32: Ptr) -> bool
+func evpCtxInitKey(ctx: Ptr, cipher: Ptr, key32: Ptr, isEnc: bool) -> bool
 ```
 
-Pre-keys a reusable OpenSSL `EVP_CIPHER_CTX` once with `(cipher, key32)` for fast nonce-only per-chunk sealing (`EVP_EncryptInit_ex(ctx, NULL, NULL, NULL, nonce)`).
+Pre-keys a reusable OpenSSL `EVP_CIPHER_CTX` once with `(cipher, key32)` for fast nonce-only sealing (`isEnc = true`) or opening (`isEnc = false`).
 
 | Parameter | Description |
 | --- | --- |
 | `ctx` | Reusable `EVP_CIPHER_CTX` pointer. |
 | `cipher` | Cached `EVP_chacha20_poly1305()` pointer. |
 | `key32` | 32-byte key pointer. |
-
-**Returns:** True on success.
-
-### `evpCtxInitDecKey`
-
-```up
-func evpCtxInitDecKey(ctx: Ptr, cipher: Ptr, key32: Ptr) -> bool
-```
-
-Pre-keys a reusable OpenSSL `EVP_CIPHER_CTX` once with `(cipher, key32)` for fast nonce-only per-chunk opening (`EVP_DecryptInit_ex(ctx, NULL, NULL, NULL, nonce)`).
-
-| Parameter | Description |
-| --- | --- |
-| `ctx` | Reusable `EVP_CIPHER_CTX` pointer. |
-| `cipher` | Cached `EVP_chacha20_poly1305()` pointer. |
-| `key32` | 32-byte key pointer. |
+| `isEnc` | True for encryption context, false for decryption context. |
 
 **Returns:** True on success.
 

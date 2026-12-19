@@ -95,18 +95,18 @@ class GroupClient {
             this.posixStream = (ch.rxRaw.pk == 1 || ch.rxRaw.pk == 2)
             if this.shaAccel {
                 sha256WarmAccel()
-                _ = ch.sess.ensureClientEvp()
             }
             if this.posixStream {
                 fp = this.fileIoBuf.ensure(262144)
                 tp = ch.txRaw.ensure(70656)
                 ch.rxRaw.ensureWritable(270336)
                 rp = ch.rxRaw.mem.ptr()
-                # Pre-fault client streaming buffers once during connect()
+                rxTail = ch.rxRaw.tail
+                # Pre-fault client streaming buffers once during connect() without touching any coalesced handshake bytes
                 pi = 0
                 while pi < 262144 {
                     fp.writeU8(pi, 0)
-                    rp.writeU8(pi, 0)
+                    if pi >= rxTail { rp.writeU8(pi, 0) }
                     if pi < 70656 { tp.writeU8(pi, 0) }
                     pi += 4096
                 }

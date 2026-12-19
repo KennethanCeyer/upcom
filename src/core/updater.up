@@ -731,7 +731,7 @@ func updBuildFromSource(targetTag: str, installDir: str, osName: str) -> str {
     if !file.exists(path.join(upliftDir, "src")) && file.exists(path.join(srcDir, "src/main.up")) {
         _ = process.exec("git clone -q --depth 1 --branch " + updShellQuote(upliftRef) + " " + updShellQuote(upliftUrl) + " " + updShellQuote(upliftDir) + " >/dev/null 2>&1")
     }
-    outBin = path.join(tmpDir, updBinName(osName))
+    outBin = path.join(tmpDir, "build-" + updBinName(osName))
     buildCmd = "cd " + updShellQuote(srcDir) + " && up build -O2 -o " + updShellQuote(outBin) + " src/main.up >/dev/null 2>&1"
     if osName == "windows" {
         buildCmd = "cd /d \"" + srcDir.replace("/", "\\") + "\" && up build -O2 -o \"" + outBin.replace("/", "\\") + "\" src/main.up >NUL 2>&1"
