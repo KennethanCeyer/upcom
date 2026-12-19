@@ -36,7 +36,7 @@ const FEATURES = [
     {
         icon: "ri-file-shield-2-line",
         title: "Binary-Safe Files & Clipboard",
-        text: "Transfer arbitrary binary files in 16 KiB encrypted chunks verified with SHA-256 and path sanitization, or push text straight to macOS, Windows, Linux, and SSH OSC 52 clipboards."
+        text: "Transfer arbitrary binary files and directories in 64 KiB encrypted chunks verified with SHA-256 and Merkle roots, or push text straight to macOS, Windows, Linux, and SSH OSC 52 clipboards."
     },
     {
         icon: "ri-smartphone-line",
@@ -222,15 +222,15 @@ export func HomePage({ navigate, theme }) {
                         <h3 className="feature-title">Protocol & Handshake Simulator</h3>
                         <p className="feature-text">Encode Crockford Base32 join codes live and step through valid knocks, Nmap silent drops, and replay rejection.</p>
                     </a>
-                    <a href="/docs/mcp-agents" className="feature-item" onClick={(e) => go(e, "/docs/mcp-agents")}>
+                    <a href="/docs/mcp-overview" className="feature-item" onClick={(e) => go(e, "/docs/mcp-overview")}>
                         <i className="ri-cpu-line feature-icon" aria-hidden="true" />
                         <h3 className="feature-title">All 11 MCP Agent Tools</h3>
                         <p className="feature-text">Register Claude Code, Gemini, Codex, Cursor, Copilot, and OpenCode in one command with epoll zero-CPU waiting.</p>
                     </a>
-                    <a href="/docs/firewalls-tunnels" className="feature-item" onClick={(e) => go(e, "/docs/firewalls-tunnels")}>
+                    <a href="/docs/nat-firewalls" className="feature-item" onClick={(e) => go(e, "/docs/nat-firewalls")}>
                         <i className="ri-global-line feature-icon" aria-hidden="true" />
-                        <h3 className="feature-title">Firewalls & Remote Tunnels</h3>
-                        <p className="feature-text">Run upcom doctor and connect across routers with Tailscale, WireGuard, port forwarding, or one-line SSH tunnels.</p>
+                        <h3 className="feature-title">NAT, Firewalls & Remote Tunnels</h3>
+                        <p className="feature-text">Run upcom doctor, discover LAN peers, and connect across routers with Tailscale, WireGuard, blind E2EE relays, or SSH tunnels.</p>
                     </a>
                 </div>
             </div>

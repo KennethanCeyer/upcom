@@ -7,7 +7,7 @@ import { DocsPage } from './pages/DocsPage.upx'
 import { BenchmarksPage } from './pages/BenchmarksPage.upx'
 import { PlaygroundPage } from './pages/PlaygroundPage.upx'
 import { InstallPage } from './pages/InstallPage.upx'
-import { DOC_CHAPTERS } from './data/docs.upx'
+import { DOC_CHAPTERS, findDocChapter } from './data/docs.upx'
 
 func normalizePath(p) {
     if !p || p === "" { return "/" }
@@ -29,7 +29,7 @@ export func getRouteMeta(route) {
     if p === "/benchmarks" {
         return {
             title: "Benchmarks | upcom",
-            description: "Interactive benchmarks comparing upcom (537 KB LLVM 18 binary) against Go, Node.js v24, and Python 3.13 across MCP startup, RSS, E2EE latency, and 256 KiB file transfer."
+            description: "Interactive benchmarks comparing upcom (537 KB LLVM 18 binary) against Rust, Go, Node.js v24, and Python 3 across MCP startup, RSS, E2EE latency, and 256 KiB file transfer."
         }
     }
     if p === "/playground" {
@@ -40,17 +40,16 @@ export func getRouteMeta(route) {
     }
     if p === "/docs" || p.startsWith("/docs/") {
         const slug = p === "/docs" ? "quick-start" : p.slice(6)
-        for (let i = 0; i < DOC_CHAPTERS.length; i = i + 1) {
-            if DOC_CHAPTERS[i].slug === slug {
-                return {
-                    title: DOC_CHAPTERS[i].title + " | upcom Docs",
-                    description: DOC_CHAPTERS[i].description
-                }
+        const ch = findDocChapter(slug)
+        if ch {
+            return {
+                title: ch.title + " | upcom Docs",
+                description: ch.description
             }
         }
         return {
             title: "Documentation | upcom",
-            description: "Reference documentation for upcom: quick start, Crockford Base32 cryptography, binary file transfer, mobile web UI, 11 MCP agent tools, and firewalls."
+            description: "Complete 16-chapter reference for upcom: quick start, Crockford Base32 join codes, ChaCha20-Poly1305 AEAD, resumable streams, Mobile Web UI, local IPC, 11 MCP tools, 2FA, and tunnels."
         }
     }
     return {
@@ -126,7 +125,7 @@ export func App({ initialPath }) {
         page = <PlaygroundPage />
     } else if route === "/docs" || route.startsWith("/docs/") {
         const slug = route === "/docs" ? "quick-start" : route.slice(6)
-        page = <DocsPage slug={slug} navigate={navigate} />
+        page = <DocsPage slug={slug} navigate={navigate} theme={theme} />
     }
 
     return <div>

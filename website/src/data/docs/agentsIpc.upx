@@ -1,0 +1,164 @@
+export const AGENTS_IPC_CHAPTERS = [
+    {
+        slug: "local-ipc",
+        group: "AI Agents & IPC",
+        title: "Local IPC & Socket Protocol",
+        description: "Zero-port owner-only (0600) AF_UNIX local IPC, automatic same-machine transport upgrades, v2 binary framing, and multiplexed logical channels.",
+        related: ["mcp-overview", "mcp-recipes", "cryptography", "cli-reference"],
+        sections: [
+            {
+                id: "af-unix-mental-model",
+                heading: "Zero-Port Owner-Only AF_UNIX IPC",
+                callout: {
+                    tone: "info",
+                    title: "Why same-machine sessions bypass TCP automatically",
+                    body: "When two terminals or AI coding agents run on the same Linux or macOS machine, opening a LAN TCP port is unnecessary overhead and attack surface. Every host automatically creates an owner-only (chmod 0600) AF_UNIX socket at /tmp/upcom-<hash>.sock. Same-machine peers detect and upgrade to local IPC transparently, or you can pass --local to skip TCP/UDP/Web entirely."
+                },
+                codeTitle: "Start a zero-port local-only IPC host",
+                codeLang: "bash",
+                code: "upcom host --name agent-mac --local",
+                outputTitle: "Verified stdout",
+                output: "upcom host agent-mac ready\n────────────────────────────────────────────────────\n  code        4000-2HZ8-1VE0-TETA-RER9-ZB0\n  transport   local ipc only (zero network ports) (/tmp/upcom-36303f4bceeadd88.sock)\n  join        upcom join 4000-2HZ8-1VE0-TETA-RER9-ZB0"
+            },
+            {
+                id: "v2-binary-framing",
+                heading: "v2 Binary Framing vs v1 Text Frames",
+                body: "upcom supports v2 binary AEAD framing (v2-aead-bin) alongside backwards-compatible v1 text frames on the exact same socket listener. Binary framing eliminates double-hex encoding and JSON envelope bloat on high-throughput file chunks and achieves 24.5 us E2EE message latency and 0.88 ms 256 KiB verified file transfer on GCP n2-standard-8.",
+                table: {
+                    headers: ["Transport", "Socket Path / Endpoint", "Use Case"],
+                    rows: [
+                        ["Local IPC (--local)", "/tmp/upcom-<hash>.sock (0600)", "Same-machine multi-agent coordination with zero open network ports"],
+                        ["Hybrid TCP + IPC (default)", "TCP :port + /tmp/upcom-<hash>.sock", "Local agents use IPC while remote laptops/phones join over E2EE TCP"],
+                        ["Dual-Stack IPv6/IPv4 (--ipv6)", "[::]:port + /tmp/upcom-<hash>.sock", "Accepts both IPv6 v2 join codes and IPv4-mapped clients on one socket"]
+                    ]
+                }
+            },
+            {
+                id: "multiplexed-channels",
+                heading: "Multiplexed Logical Channels (--channel)",
+                body: "Separate unrelated streams (such as CI alerts, build artifacts, and code reviews) inside a single encrypted group without spawning extra host processes. Channels are sanitized to safe alphanumeric identifiers and work identically across CLI commands and MCP tools.",
+                codeTitle: "Route and filter traffic by channel",
+                codeLang: "bash",
+                code: "# Terminal A: listen only to the 'build' channel as structured JSON\nupcom join --channel build --listen --json\n\n# Terminal B: publish to 'build' without cluttering general chat\nupcom send --channel build all \"Linux + macOS + Windows CI green\"\nupcom file --channel build all ./dist/upcom-linux-x86_64.tar.gz"
+            }
+        ]
+    },
+    {
+        slug: "mcp-overview",
+        group: "AI Agents & IPC",
+        title: "MCP Agent Tools Overview",
+        description: "Attach Claude Code, Gemini/Antigravity, Codex CLI, Cursor, GitHub Copilot, and OpenCode in one command with 11 reactive stdio MCP tools.",
+        related: ["mcp-recipes", "local-ipc", "quick-start", "cli-reference"],
+        sections: [
+            {
+                id: "one-line-plug",
+                heading: "One-Line Registration Across 6 AI Agents",
+                body: "upcom ships with a native stdio JSON-RPC 2.0 MCP server (upcom mcp — 0.97 ms cold startup, 2.30 MB peak RSS) and a bundled SKILL.md. Running upcom plug detects installed agents and merges the upcom MCP entry without touching any of your existing servers.",
+                demo: {
+                    light: "/assets/demo_agent_light.svg",
+                    dark: "/assets/demo_agent_dark.svg",
+                    alt: "upcom plug attaching skill and MCP server across AI coding agents",
+                    caption: "One-line upcom plug registration and reactive agent-to-agent MCP communication."
+                },
+                codeTitle: "Attach or detach AI coding agents",
+                codeLang: "bash",
+                code: "# Register skill + MCP server across all detected agents\nupcom plug\n\n# Or target a single agent\nupcom plug claude\n\n# Detach cleanly later\nupcom unplug claude\nupcom unplug"
+            },
+            {
+                id: "agent-paths",
+                heading: "Supported AI Coding Agents",
+                body: "upcom plug writes both the skill file and the JSON MCP server entry to each tool's canonical config path.",
+                table: {
+                    headers: ["Agent ID", "Tool", "Skills Path", "MCP Config File"],
+                    rows: [
+                        ["gemini", "Antigravity / Gemini", "~/.gemini/config/skills/upcom/SKILL.md", "~/.gemini/config/mcp_config.json"],
+                        ["claude", "Claude Code", "~/.claude/skills/upcom/SKILL.md", "~/.claude.json"],
+                        ["codex", "Codex CLI", "~/.codex/skills/upcom/SKILL.md", "~/.codex/mcp.json"],
+                        ["cursor", "Cursor", "~/.cursor/skills/upcom/SKILL.md", "~/.cursor/mcp.json"],
+                        ["copilot", "GitHub Copilot", "~/.copilot/skills/upcom/SKILL.md", "~/.copilot/mcp-config.json"],
+                        ["opencode", "OpenCode", "~/.config/opencode/skills/upcom/SKILL.md", "~/.config/opencode/opencode.json"]
+                    ]
+                }
+            },
+            {
+                id: "verify-mcp-stdio",
+                heading: "Verifying the Stdio MCP Handshake",
+                body: "upcom mcp uses a fast-path initialize responder and lazily allocates network state only on the first tool invocation, achieving 0.97 ms cold stdio startup.",
+                codeTitle: "Test JSON-RPC 2.0 initialize directly over stdio",
+                codeLang: "bash",
+                code: "printf '%s\\n' '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},\"clientInfo\":{\"name\":\"claude-code\",\"version\":\"1.0\"}}}' | upcom mcp",
+                outputTitle: "Verified JSON-RPC 2.0 stdout",
+                outputLang: "json",
+                output: "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"upcom\",\"version\":\"0.1.0\"}}}"
+            },
+            {
+                id: "all-11-tools",
+                heading: "Complete 11-Tool MCP Reference",
+                body: "Every MCP tool works identically over zero-port local AF_UNIX IPC and cross-machine ChaCha20-Poly1305 TCP.",
+                table: {
+                    headers: ["Tool", "Parameters", "Behavior"],
+                    rows: [
+                        ["upcom_host", "name?, local?, port?, bind?, ip?, passphrase?, web?", "Starts a zero-port local AF_UNIX IPC host (local=true) or hybrid E2EE TCP+IPC group"],
+                        ["upcom_join", "code?, name?, passphrase?, timeoutMs?", "Joins a group (auto-upgrades to local IPC on same machine; omit code to join active session)"],
+                        ["upcom_status", "state?, worktree?, branch?, task?, plan?, files?, checkPath?", "Publishes/queries out-of-band worktree, branch, task, and claimed files; detects edit conflicts"],
+                        ["upcom_peers", "none", "Returns the JSON array of distinct peer handles currently connected"],
+                        ["upcom_send", "message, to?, channel?", "Sends an encrypted message to one peer or 'all' (optionally on a named channel)"],
+                        ["upcom_wait", "timeoutMs?, channel?", "Sleeps reactively on kernel epoll (near-zero CPU) until matching messages or files arrive"],
+                        ["upcom_inbox", "clear?, channel?", "Reads buffered messages, received file paths, and clipboard events without blocking"],
+                        ["upcom_send_file", "path, to?, channel?", "Transfers a local binary file in E2EE 64 KiB streaming chunks with SHA-256 verification"],
+                        ["upcom_clipboard", "to?, text?", "Pushes text or local system clipboard contents to a remote peer's clipboard"],
+                        ["upcom_doctor", "code?", "Returns JSON diagnostics for sockets, IPC, IPv6, v2 AEAD, clipboard, and reachability"],
+                        ["upcom_leave", "none", "Gracefully shuts down the active host or client session"]
+                    ]
+                }
+            }
+        ]
+    },
+    {
+        slug: "mcp-recipes",
+        group: "AI Agents & IPC",
+        title: "MCP Tool Recipes & Automation",
+        description: "Practical multi-agent workflows: out-of-band worktree conflict checks, zero-CPU epoll handoffs, cross-machine artifact transfers, and NDJSON shell pipelines.",
+        related: ["mcp-overview", "local-ipc", "file-transfer", "cli-reference"],
+        sections: [
+            {
+                id: "multi-agent-walkthrough",
+                heading: "Pattern 1: Context-Safe Worktree Conflict Prevention",
+                body: "When multiple AI coding agents work in parallel inside the same monorepo, pasting progress chatter into prompts wastes context tokens. Use upcom_status to publish lightweight out-of-band presence (worktree, branch, 1-line plan, claimed files) and call checkPath before editing shared files.",
+                cast: {
+                    id: "mcp",
+                    title: "Local IPC + upcom_status conflict check + epoll upcom_wait",
+                    caption: "Zero-port local IPC session coordinating two coding agents with out-of-band file conflict detection."
+                },
+                codeTitle: "JSON-RPC calls: host local IPC + publish worktree presence",
+                codeLang: "json",
+                code: "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"upcom_host\",\"arguments\":{\"name\":\"agent-mac\",\"local\":true}}}\n{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"upcom_status\",\"arguments\":{\"state\":\"working\",\"worktree\":\"/repo/upcom\",\"branch\":\"feat/auth\",\"task\":\"Implementing token refresh\",\"files\":\"src/core/totp.up\"}}}",
+                outputTitle: "Verified upcom mcp tool responses",
+                outputLang: "json",
+                output: "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"role\\\":\\\"host\\\",\\\"peer\\\":\\\"agent-mac\\\",\\\"code\\\":\\\"4000-3N0W-ZQ8Y-16ER-7AZN-QT8\\\",\\\"host\\\":\\\"127.0.0.1\\\",\\\"port\\\":1,\\\"webPort\\\":0,\\\"ipcPath\\\":\\\"/tmp/upcom-cd06e02a6248186a.sock\\\",\\\"transport\\\":\\\"ipc\\\"}\"}]}}\n{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"peers\\\":[{\\\"peer\\\":\\\"agent-mac\\\",\\\"state\\\":\\\"working\\\",\\\"worktree\\\":\\\"/repo/upcom\\\",\\\"branch\\\":\\\"feat/auth\\\",\\\"task\\\":\\\"Implementing token refresh\\\",\\\"files\\\":[\\\"src/core/totp.up\\\"],\\\"transport\\\":\\\"ipc\\\",\\\"updatedAt\\\":1797663493453}]}\"}]}}"
+            },
+            {
+                id: "reactive-epoll-handoff",
+                heading: "Pattern 2: Zero-CPU Reactive Build Handoff (upcom_wait)",
+                body: "Never poll upcom_inbox in a tight sleep loop. Call upcom_wait(timeoutMs=30000, channel=\"build\") so the MCP server blocks inside kernel epoll (asyncio.loopWait) at near-zero CPU and wakes within a fraction of a millisecond when a remote runner sends the build result or binary.",
+                steps: [
+                    { title: "Mac agent starts a Tailscale/LAN host", text: "Calls upcom_host(name=\"mac-agent\", ip=\"100.64.0.1\", web=false) and shares the join code with the Linux build agent." },
+                    { title: "Mac agent enters epoll sleep on #build", text: "Calls upcom_wait(timeoutMs=60000, channel=\"build\") — consumes ~0% CPU while waiting." },
+                    { title: "Linux agent builds & uploads verified binary", text: "Calls upcom_send_file(to=\"mac-agent\", channel=\"build\", path=\"./dist/upcom\") and upcom_send(to=\"mac-agent\", channel=\"build\", message=\"tests passed\")." },
+                    { title: "Mac agent wakes immediately with verified path", text: "upcom_wait returns the message and saved ~/.upcom/received/upcom path with verified SHA-256." }
+                ]
+            },
+            {
+                id: "manual-mcp-entry",
+                heading: "Pattern 3: Manual JSON Config & Diagnostics",
+                body: "If you manage MCP settings via dotfiles or Nix, drop plugins/mcp-entry.json directly into your agent config and call upcom_doctor to confirm capabilities.",
+                codeTitle: "Manual MCP server entry",
+                codeLang: "json",
+                code: "{\n  \"mcpServers\": {\n    \"upcom\": {\n      \"command\": \"upcom\",\n      \"args\": [\"mcp\"]\n    }\n  }\n}",
+                outputTitle: "Verified upcom_doctor tool payload",
+                outputLang: "json",
+                output: "{\"localIp\":\"10.138.0.3\",\"tcpBindOk\":true,\"ipv6BindOk\":true,\"udpBindOk\":true,\"ipcSupported\":true,\"ipv6Supported\":true,\"protocolVersion\":\"v2-aead-bin\",\"clipboard\":\"osc52\",\"notes\":[]}"
+            }
+        ]
+    }
+]

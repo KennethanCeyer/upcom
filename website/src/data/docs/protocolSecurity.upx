@@ -1,0 +1,194 @@
+export const PROTOCOL_SECURITY_CHAPTERS = [
+    {
+        slug: "join-codes",
+        group: "Protocol & Security",
+        title: "Join Codes & Pairing Flow",
+        description: "Binary layout of Crockford Base32 join codes (v1 IPv4 and v2 IPv6), typo-tolerant decoding, CRC-8 pre-socket validation, and interactive code inspector.",
+        related: ["cryptography", "quick-start", "security-2fa", "nat-firewalls"],
+        sections: [
+            {
+                id: "why-one-code",
+                heading: "Why Everything Fits in One Code",
+                callout: {
+                    tone: "info",
+                    title: "No signaling server, no room registry",
+                    body: "Instead of registering a room on a central broker, upcom packs the host network address, port, feature flags, an 80-bit CSPRNG secret, and a CRC-8 integrity byte directly into a short Crockford Base32 string. Sharing the code shares both the route and the room secret in one copy-paste."
+                },
+                steps: [
+                    { title: "Normalize human input", text: "codeDecode strips spaces and hyphens, uppercases letters, maps O -> 0, and maps I and L -> 1 so reading a code aloud over voice or chat never breaks." },
+                    { title: "Check CRC-8 before opening a socket", text: "A single mistyped character fails CRC-8 (polynomial 0x07) immediately in memory. upcom never dials a mistyped IP or port." },
+                    { title: "Inspect flags before connecting", text: "Header flag bits signal whether the host enabled the Mobile Web UI (bit 0) or requires an extra out-of-band --pass secret (bit 2)." }
+                ]
+            },
+            {
+                id: "binary-layout",
+                heading: "Binary Payload Layout (v1 IPv4 & v2 IPv6)",
+                body: "v1 join codes compress common private IPv4 ranges into 0, 2, or 3 bytes to keep LAN and SSH tunnel codes remarkably short. v2 join codes carry full 16-byte IPv6 addresses when hosting with --ipv6.",
+                table: {
+                    headers: ["Field", "Size", "Details"],
+                    rows: [
+                        ["Header byte", "1 byte", "(version:3 << 5) | (ipMode:2 << 3) | (flags:3) — v1 for IPv4, v2 for IPv6"],
+                        ["IPv4 octets (v1)", "0, 2, 3, or 4 bytes", "mode 0: 127.0.0.1 (0 B), mode 1: 192.168.x.y (2 B), mode 2: 10.x.y.z (3 B), mode 3: a.b.c.d (4 B)"],
+                        ["IPv6 address (v2)", "16 bytes", "Full 128-bit IPv6 address (loopback ::1, ULA fd00::, or global routable)"],
+                        ["Port", "2 bytes", "Big-endian unsigned 16-bit TCP/UDP port (1..65535)"],
+                        ["Room secret", "10 bytes", "80-bit cryptographically random key material from crypto.randomHex(10)"],
+                        ["Checksum", "1 byte", "CRC-8 (poly = 0x07) computed over all preceding bytes"]
+                    ]
+                }
+            },
+            {
+                id: "inspect-cli",
+                heading: "Inspecting & Validating Codes from the CLI",
+                body: "Run upcom code on any join code to decode its host endpoint, web bridge status, and passphrase flag offline without initiating a network connection.",
+                codeGroup: {
+                    syncKey: "code-inspect",
+                    tabs: [
+                        {
+                            label: "Human-readable",
+                            lang: "bash",
+                            code: "upcom code 46KA-K38C-AJD1-6396-3YV3-9B8",
+                            outputTitle: "Verified stdout",
+                            output: "upcom code 46KA-K38C-AJD1-6396-3YV3-9B8\n────────────────────────────────────────────────────\n  address     127.0.0.1:42665\n  mobile web  on\n  passphrase  none"
+                        },
+                        {
+                            label: "JSON (--json)",
+                            lang: "bash",
+                            code: "upcom code 46KA-K38C-AJD1-6396-3YV3-9B8 --json",
+                            outputTitle: "Verified JSON output",
+                            outputLang: "json",
+                            output: "{\"code\":\"46KA-K38C-AJD1-6396-3YV3-9B8\",\"host\":\"127.0.0.1\",\"port\":42665,\"webEnabled\":true,\"passphraseRequired\":false,\"event\":\"code_info\",\"ts\":1797663504646}"
+                        },
+                        {
+                            label: "CRC-8 Typo Rejection",
+                            lang: "bash",
+                            code: "upcom code 461B-78A9-3T9P-8A75-GGSZ-ZZZ",
+                            outputTitle: "Verified error output (exit code 1)",
+                            output: "err  invalid code: invalid join code checksum (check for typos)"
+                        }
+                    ]
+                }
+            },
+            {
+                id: "live-code-inspector",
+                heading: "Interactive Join Code Inspector",
+                body: "Edit the IPv4 address, port, secret, or --pass flag below to watch how header bits, IPv4 compression mode, CRC-8 checksum, and the derived 256-bit roomKey change live in your browser.",
+                widget: "protocol-code"
+            }
+        ]
+    },
+    {
+        slug: "cryptography",
+        group: "Protocol & Security",
+        title: "End-to-End Cryptography & Trust Model",
+        description: "Zero-banner HMAC-SHA256 knock, directional ChaCha20-Poly1305 AEAD v2 binary framing, PAKE X25519+HKDF forward secrecy, SAS fingerprints, and anti-replay defense.",
+        related: ["join-codes", "security-2fa", "tunnels-relays", "local-ipc"],
+        sections: [
+            {
+                id: "handshake-mental-model",
+                heading: "Zero-Banner Knock & Directional Key Schedule",
+                body: "P2P LAN endpoints cannot rely on public CA TLS certificates without a central server. Instead, upcom binds every connection to a 256-bit roomKey derived from the 80-bit join code secret plus any out-of-band --pass passphrase. Hosts emit zero bytes on TCP accept until the client proves possession of roomKey.",
+                codeTitle: "Key derivation & mutual authentication wire format",
+                codeLang: "text",
+                code: "roomKey = SHA256(\"upcom-v1-room|\" || secretHex || \"|\" || passphrase)\n\n# 1. Client knocks first (host sends 0 bytes until verified)\nK|<clientNonce>|<peerName>|<HMAC-SHA256(roomKey, \"upcom-v1-c2s-knock|\" || clientNonce || \"|\" || peerName)>\n\n# 2. Host verifies in constant time (crypto.constEq) and replies\nW|<serverNonce>|<assignedPeer>|<hostPeer>|<HMAC-SHA256(roomKey, \"upcom-v1-s2c-welcome|\" || clientNonce || \"|\" || serverNonce || \"|\" || assignedPeer)>\n\n# 3. Separate directional session keys (128-bit ephemeral nonces on both sides)\nc2sKey = SHA256(\"upcom-v1-c2s|\" || roomKey || \"|\" || clientNonce || \"|\" || serverNonce)\ns2cKey = SHA256(\"upcom-v1-s2c|\" || roomKey || \"|\" || clientNonce || \"|\" || serverNonce)"
+            },
+            {
+                id: "v2-aead-and-pake",
+                heading: "RFC 8439 ChaCha20-Poly1305 v2, PAKE (PFS) & SAS Fingerprints",
+                body: "After the knock, upcom negotiates v2 binary framing (v2-aead-bin) using RFC 8439 ChaCha20-Poly1305 AEAD with zero-copy contiguous byte buffers while remaining backwards-compatible with v1 text frames on the same socket. For high-assurance key exchange, the built-in PAKE module (SPAKE2-X25519 + RFC 5869 HKDF-SHA256) establishes ephemeral Perfect Forward Secrecy (PFS), rejects low-order curve points, enforces a 5-attempt exponential lockout (PakeGuard), and derives human-comparable Short Authentication Strings (SAS — 3 words, 4 symbols, or 6 digits).",
+                table: {
+                    headers: ["Layer", "Primitive", "Security Property"],
+                    rows: [
+                        ["Admission", "Zero-banner HMAC-SHA256 + IP strike lockout", "Blocks port scanners (Nmap, Shodan, curl) and online brute-force"],
+                        ["Transport AEAD (v2)", "RFC 8439 ChaCha20-Poly1305 (256-bit key, 96-bit nonce)", "Authenticated confidentiality with 128-bit Poly1305 tag per frame"],
+                        ["File E2EE", "End-to-end roomDataKey ChaCha20-Poly1305 + hop link tag", "Hub relays file chunks in-place without decrypting file plaintext"],
+                        ["Forward Secrecy (PAKE)", "Constant-time RFC 7748 X25519 + RFC 5869 HKDF-SHA256", "Compromising a future session never exposes past transcripts; SAS detects MITM"],
+                        ["Anti-Replay", "Strictly monotonic per-direction sequence + FIFO msgId deduper", "Duplicate, reordered, or truncated frames close the connection immediately"]
+                    ]
+                }
+            },
+            {
+                id: "live-handshake-sim",
+                heading: "Interactive Handshake & Attack Simulator",
+                body: "Step through a valid peer handshake, an unauthenticated port scanner probe, and a stale-sequence replay attack below using the exact SHA-256 and HMAC-SHA256 logic from upcom.",
+                widget: "protocol-handshake"
+            },
+            {
+                id: "threat-model",
+                heading: "Threat Model & When to Add --pass",
+                body: "Every join code carries 80 bits of CSPRNG entropy. Adding --pass mixes a human-memorized secret out-of-band so even if the join code leaks into a chat log or screen share, attackers still cannot complete the knock.",
+                table: {
+                    headers: ["Scenario", "Threat", "Recommended Control"],
+                    rows: [
+                        ["Trusted home or office LAN", "Passive LAN sniffing, accidental port scans", "Default join code (80-bit CSPRNG + zero-banner knock)"],
+                        ["Shared coworking Wi-Fi / WAN", "Code shoulder-surfing or leaked chat link", "Add --pass <secret> spoken or shared out-of-band"],
+                        ["Mobile Web UI on shared Wi-Fi", "Unauthorized browser access to web bridge", "Enable RFC 6238 TOTP with upcom 2fa setup (or tunnel over Tailscale)"],
+                        ["Blind E2EE Relay across NAT", "Untrusted relay host inspecting payloads", "Relay receives only one-way slot token + ciphertext; roomKey never leaves endpoints"]
+                    ]
+                },
+                callout: {
+                    tone: "warning",
+                    title: "HTTP Mobile Web Bridge transport note",
+                    body: "CLI-to-CLI sockets are always ChaCha20-Poly1305 E2EE. The built-in Mobile Web UI serves plain HTTP over your local LAN so phones connect with zero CA warnings; over untrusted public Wi-Fi, access the web bridge through Tailscale or WireGuard."
+                }
+            }
+        ]
+    },
+    {
+        slug: "security-2fa",
+        group: "Protocol & Security",
+        title: "2FA & Security Controls",
+        description: "Protect Mobile Web Bridge logins with optional RFC 6238 TOTP (Google Authenticator / KeePassXC), single-use hashed recovery codes, and room ACL moderation.",
+        related: ["cryptography", "mobile-web", "cli-reference", "troubleshooting"],
+        sections: [
+            {
+                id: "totp-overview",
+                heading: "Optional RFC 6238 TOTP for Mobile Web & Operators",
+                body: "Two-factor authentication is off by default so quick LAN sessions remain frictionless. When enabled via upcom 2fa setup, upcom generates a 160-bit CSPRNG secret compatible with Google Authenticator, KeePassXC, KeePassDX, and KeePass 2, stores state in ~/.upcom/totp.json with 0600 permissions, and enforces monotonic anti-replay (a 6-digit code cannot be reused even inside the same 30-second step).",
+                demo: {
+                    light: "/assets/upcom-2fa-web-flow.png",
+                    dark: "/assets/upcom-2fa-web-flow.png",
+                    alt: "upcom Mobile Web UI optional 2FA verification flow",
+                    caption: "When 2FA is enabled on the host, the Mobile Web UI automatically presents the TOTP / recovery code field."
+                }
+            },
+            {
+                id: "totp-enroll",
+                heading: "Step-by-Step Enrollment & Recovery Codes",
+                body: "Enrolling takes two commands. On confirmation, upcom prints 10 single-use recovery codes (64-bit CSPRNG each) once only; on disk, every recovery code is stored as a per-code 128-bit salted 2,048-round HMAC-SHA256 digest.",
+                codeTitle: "Enroll TOTP and verify status",
+                codeLang: "bash",
+                code: "# 1. Check current 2FA state\nupcom 2fa status\n\n# 2. Generate secret + otpauth:// URI for Google Authenticator / KeePassXC\nupcom 2fa setup --account studio-mac --label KeePassXC\n\n# 3. Confirm with a live 6-digit code (prints 10 single-use recovery codes once)\nupcom 2fa confirm 123456",
+                outputTitle: "Verified upcom 2fa setup stdout",
+                output: "upcom 2fa setup add to Google Authenticator or KeePassXC\n────────────────────────────────────────────────────\n  secret      Z642 RJPE EXZF IZXW 45XZ 4FJS 7SHG ISEH\n  otpauth     otpauth://totp/upcom:studio-mac?secret=Z642RJPEEXZFIZXW45XZ4FJS7SHGISEH&issuer=upcom&algorithm=SHA1&digits=6&period=30\ninfo next: run `upcom 2fa confirm <6-digit-code>` within 10 minutes"
+            },
+            {
+                id: "room-acl-moderation",
+                heading: "Room Access Control, Peer Caps & Live Moderation",
+                body: "Beyond TOTP, upcom host supports strict room policies at launch (--access allowlist, --allow <peer>, --max-peers <N>) and live moderation slash commands inside upcom host --chat that control both TCP CLI peers and Mobile Web clients.",
+                codeTitle: "Host with allowlist, peer cap, and JSON startup event",
+                codeLang: "bash",
+                code: "upcom host --name studio-mac --access allowlist --allow dev-linux --allow agent-ci --max-peers 4 --2fa --json",
+                outputTitle: "Verified NDJSON host_ready event",
+                outputLang: "json",
+                output: "{\"host\":\"studio-mac\",\"code\":\"46MN-651N-9CY0-978D-Y2EE-4T0\",\"address\":\"127.0.0.1\",\"port\":43347,\"webEnabled\":true,\"webPort\":40157,\"accessMode\":\"allowlist\",\"event\":\"host_ready\",\"ts\":1797663509841}"
+            },
+            {
+                id: "totp-and-mod-commands",
+                heading: "2FA & Moderation Reference",
+                body: "After 5 consecutive failed TOTP or recovery attempts, upcom applies exponential lockout (60s -> 120s -> ... -> 900s, returning HTTP 429 on the web bridge). If both authenticator and all 10 recovery codes are lost, only a local operator with shell access can execute break-glass reset.",
+                table: {
+                    headers: ["Command", "Scope", "Effect"],
+                    rows: [
+                        ["upcom host --2fa / --no-2fa", "CLI host", "Force-require 2FA (fails if unconfigured) or temporarily bypass on open LAN"],
+                        ["upcom 2fa verify <code|recovery>", "CLI 2FA", "Test a live 6-digit TOTP or consume a single-use recovery code"],
+                        ["upcom 2fa regen <6-digit-totp>", "CLI 2FA", "Rotate all 10 recovery codes and invalidate previous unused codes"],
+                        ["upcom 2fa recover <recovery> --disable", "CLI 2FA", "Consume a recovery code and safely disable lost 2FA for re-enrollment"],
+                        ["upcom 2fa reset --break-glass --confirm RESET_2FA", "CLI 2FA", "Local-only emergency reset when authenticator and recovery codes are both lost"],
+                        ["/kick <peer> | /ban <peer|ip> | /unban <peer|ip>", "Host chat", "Disconnect or block a TCP/Web peer handle or IPv4 address for the session"],
+                        ["/pause | /resume", "Host chat", "Suspend or reopen new joins and incoming peer traffic immediately"]
+                    ]
+                }
+            }
+        ]
+    }
+]

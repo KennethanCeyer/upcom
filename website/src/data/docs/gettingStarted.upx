@@ -1,0 +1,234 @@
+export const GETTING_STARTED_CHAPTERS = [
+    {
+        slug: "quick-start",
+        group: "Getting Started",
+        title: "Quick Start",
+        description: "Start an end-to-end encrypted peer group in one command, join from a second terminal or phone, and send your first verified message and file.",
+        related: ["installation", "join-codes", "file-transfer", "mobile-web"],
+        sections: [
+            {
+                id: "mental-model",
+                heading: "How a Session Flows",
+                callout: {
+                    tone: "info",
+                    title: "Zero-server direct mental model",
+                    body: "Computer A runs upcom host, binds a free local TCP/UDP port (plus an optional Mobile Web UI), and prints a single Crockford Base32 join code. Computer B decodes that code locally, connects straight to Computer A, proves knowledge of the 80-bit room secret with HMAC-SHA256 before the host sends a single byte, and upgrades to directional ChaCha20-Poly1305 AEAD."
+                },
+                steps: [
+                    { title: "Host binds and prints one code", text: "upcom host picks open TCP/UDP ports, creates a 0600 local AF_UNIX socket for same-machine peers, and embeds your LAN IPv4, port, and 80-bit CSPRNG secret into one join code." },
+                    { title: "Peer knocks with HMAC-SHA256", text: "upcom join decodes the code locally, verifies its CRC-8 checksum before opening a socket, and sends a signed knock. Scanners without the code receive complete silence." },
+                    { title: "Traffic flows over v2 binary AEAD", text: "Messages, 64 KiB file chunks, directory bundles, and clipboard pushes travel directly between peers with monotonic anti-replay counters." }
+                ],
+                cast: {
+                    id: "session",
+                    title: "upcom host -> join -> verified file transfer",
+                    caption: "Live split-terminal recording of hosting, joining with zero-banner knock, and transferring a SHA-256 verified file."
+                }
+            },
+            {
+                id: "host-and-join",
+                heading: "Step-by-Step: Host on A, Join on B",
+                body: "Open two terminals on the same network (or on the same computer to test local AF_UNIX IPC immediately). Pass --chat on the host if you want to message directly from the host terminal, or --no-web for a CLI-only host.",
+                codeGroup: {
+                    syncKey: "quickstart-term",
+                    tabs: [
+                        {
+                            label: "Terminal A (Host)",
+                            lang: "bash",
+                            code: "upcom host --name studio-mac",
+                            outputTitle: "Verified upcom host stdout",
+                            output: "upcom host studio-mac ready\n────────────────────────────────────────────────────\n  code        46KA-K38C-AJD1-6396-3YV3-9B8\n  transport   tcp + local ipc (/tmp/upcom-93124c90836bd751.sock)\n  join        upcom join 46KA-K38C-AJD1-6396-3YV3-9B8\n  mobile web  http://192.168.0.10:46867/#code=46KA-K38C-AJD1-6396-3YV3-9B8"
+                        },
+                        {
+                            label: "Terminal B (Peer)",
+                            lang: "bash",
+                            code: "# Case-insensitive; ignores spaces and hyphens\nupcom join 46KA-K38C-AJD1-6396-3YV3-9B8 --name dev-linux",
+                            outputTitle: "Verified upcom join stdout",
+                            output: "upcom dev-linux connected to studio-mac\n────────────────────────────────────────────────────\n  peers       studio-mac, dev-linux"
+                        }
+                    ]
+                }
+            },
+            {
+                id: "one-shot-commands",
+                heading: "One-Shot CLI Commands & Saved Session",
+                body: "When you host or join, upcom saves your active join code in ~/.upcom/session.json. Secondary terminals, shell scripts, and CI hooks can immediately send messages, stream files, push clipboards, or inspect peers without re-entering the code.",
+                codeTitle: "One-shot workflow from any terminal",
+                codeLang: "bash",
+                code: "upcom send studio-mac \"Build green. Ready to deploy.\"\nupcom file studio-mac ./release-notes.txt\nupcom clip studio-mac \"sha256:9f4c2b8a\"\nupcom peers\nupcom inbox --clear",
+                outputTitle: "Verified stdout",
+                output: "ok   sent -> studio-mac\nok   sent file ./release-notes.txt -> studio-mac\nok   clipboard pushed (15 B) -> studio-mac\ninfo peers (2): studio-mac, dev-linux"
+            },
+            {
+                id: "choose-mode",
+                heading: "Choosing the Right Host Mode",
+                body: "Pick the transport flags that match where your peers live. You never need to edit config files to switch between LAN, VPN, or local-only workflows.",
+                table: {
+                    headers: ["Environment", "Recommended Command", "Why"],
+                    rows: [
+                        ["Same Wi-Fi / Office LAN", "upcom host --chat", "Auto-detects LAN IPv4, opens TCP/UDP + Mobile Web UI"],
+                        ["Same Machine (AI Agents / Local Scripts)", "upcom host --local", "Owner-only 0600 AF_UNIX socket, zero open network ports"],
+                        ["Separate Networks (Tailscale / WireGuard)", "upcom host --ip 100.64.0.1 --port 41234 --pass secret", "Encodes mesh VPN IPv4 directly into the join code with extra passphrase"],
+                        ["Strict Corporate Firewall (SSH Only)", "upcom host --bind 127.0.0.1 --ip 127.0.0.1 --port 41234", "Keep host on loopback and tunnel one port with ssh -L"],
+                        ["Untrusted Network / Restricted Room", "upcom host --access allowlist --max-peers 4 --2fa", "Enforces peer allowlist, room cap, and TOTP on Mobile Web UI"]
+                    ]
+                },
+                callout: {
+                    tone: "tip",
+                    title: "Quick check if a peer times out",
+                    body: "Run upcom doctor <CODE> from the joining machine before debugging firewall rules. It checks local TCP/UDP binding, protocol version, and whether the target IP:port is reachable within 1.5 seconds."
+                }
+            }
+        ]
+    },
+    {
+        slug: "installation",
+        group: "Getting Started",
+        title: "Installation",
+        description: "Install the single 537 KB native upcom binary on Linux, macOS, or Windows, cross-compile from source with up v0.4.2, and enable shell completions.",
+        related: ["quick-start", "upgrading", "cli-reference", "troubleshooting"],
+        sections: [
+            {
+                id: "prebuilt-installer",
+                heading: "One-Line Prebuilt Install (Linux & macOS)",
+                body: "The official install.sh script fetches the prebuilt LLVM 18 release binary for your OS and architecture, verifies its SHA-256 digest against SHA256SUMS.txt, and installs it into ~/.local/bin/upcom. If no prebuilt binary exists for your target, it automatically falls back to building from source.",
+                codeGroup: {
+                    syncKey: "install-method",
+                    tabs: [
+                        {
+                            label: "curl (Recommended)",
+                            lang: "bash",
+                            code: "curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | sh\n\n# Pin a specific version or custom directory\ncurl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | UPCOM_INSTALL_DIR=/usr/local/bin sh"
+                        },
+                        {
+                            label: "wget",
+                            lang: "bash",
+                            code: "wget -qO- https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | sh"
+                        },
+                        {
+                            label: "Build from Source (up v0.4.2)",
+                            lang: "bash",
+                            code: "# Standalone up v0.4.2 includes embedded LLVM 18 + LLD 18 (no C/Zig compiler needed)\ncurl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.4.2/install.sh | UP_VERSION=0.4.2 sh\ngit clone https://github.com/KennethanCeyer/uplift.git\ngit clone https://github.com/KennethanCeyer/upcom.git\ncd upcom\nup build -O2 -o ~/.local/bin/upcom src/main.up"
+                        },
+                        {
+                            label: "Windows Cross-Compile",
+                            lang: "bash",
+                            code: "# Produce a standalone Windows x86_64 executable directly from Linux or macOS\nup build -O2 --target x86_64-windows-gnu -o dist/upcom.exe src/main.up"
+                        }
+                    ]
+                }
+            },
+            {
+                id: "verify-install",
+                heading: "Verify Binary & Local Capabilities",
+                body: "Confirm upcom is on your PATH and run upcom doctor to inspect local IPv4/IPv6 socket binding, binary AEAD v2 support, and your detected OS clipboard backend.",
+                codeTitle: "shell",
+                codeLang: "bash",
+                code: "upcom version\nupcom doctor",
+                outputTitle: "Verified stdout",
+                output: "upcom 0.1.0\nupcom doctor network & firewall check\n────────────────────────────────────────────────────\n  local ipv4  10.138.0.3\nok   tcp ipv4 listener bind\nok   tcp ipv6 listener bind\nok   udp probe bind\n  protocol    v2-aead-bin\n  clipboard   osc52"
+            },
+            {
+                id: "shell-completion",
+                heading: "Enable Shell Completions",
+                body: "upcom generates native tab-completion scripts for bash, zsh, fish, and PowerShell covering every subcommand, flag, 2FA action, and supported AI agent ID.",
+                codeGroup: {
+                    syncKey: "shell-comp",
+                    tabs: [
+                        {
+                            label: "Bash",
+                            lang: "bash",
+                            code: "eval \"$(upcom completion bash)\"\n# Persist in ~/.bashrc:\necho 'eval \"$(upcom completion bash)\"' >> ~/.bashrc",
+                            outputTitle: "Verified generated completion snippet",
+                            output: "# upcom bash completion — eval \"$(upcom completion bash)\"\n_upcom_complete() {\n    local cur prev words cword\n    cur=\"${COMP_WORDS[COMP_CWORD]}\"\n    local cmds=\"host join send recv file clip discover relay peers inbox code 2fa doctor plug unplug mcp upgrade completion version help\"\n..."
+                        },
+                        {
+                            label: "Zsh",
+                            lang: "bash",
+                            code: "eval \"$(upcom completion zsh)\"\n# Persist in ~/.zshrc:\necho 'eval \"$(upcom completion zsh)\"' >> ~/.zshrc"
+                        },
+                        {
+                            label: "Fish",
+                            lang: "bash",
+                            code: "upcom completion fish | source\n# Persist:\nupcom completion fish > ~/.config/fish/completions/upcom.fish"
+                        },
+                        {
+                            label: "PowerShell",
+                            lang: "powershell",
+                            code: "upcom completion pwsh | Out-String | Invoke-Expression"
+                        }
+                    ]
+                }
+            },
+            {
+                id: "platform-matrix",
+                heading: "Platform & Architecture Support",
+                body: "Every binary is self-contained with zero runtime dependencies (no Node.js, Python, or JVM required). On Linux, upcom dynamically loads libcrypto if present for hardware-accelerated SHA-NI/AVX2 and falls back bit-identically to its built-in pure-up ChaCha20-Poly1305 and SHA-256 implementation.",
+                table: {
+                    headers: ["Platform", "Transport & Features", "Notes"],
+                    rows: [
+                        ["Linux x86_64 / arm64", "TCP/UDP, IPv6, AF_UNIX IPC, epoll wait, Wayland/X11/OSC 52", "Optional hardware SHA-NI/AVX2 acceleration via system libcrypto"],
+                        ["macOS arm64 / x86_64", "TCP/UDP, IPv6, AF_UNIX IPC, pbcopy/pbpaste", "Apple Silicon CommonCrypto SHA-256 acceleration built in"],
+                        ["Windows x86_64", "TCP/UDP, IPv6, clip.exe/PowerShell clipboard", "Run native upcom.exe outside WSL2 for direct LAN/phone hosting"],
+                        ["WSL2", "Full CLI & MCP client; host via portproxy or native .exe", "WSL2 uses a virtual switch; see NAT Traversal & Firewalls for portproxy"]
+                    ]
+                },
+                callout: {
+                    tone: "warning",
+                    title: "PATH not updated after install?",
+                    body: "If running upcom prints command not found, add export PATH=\"$HOME/.local/bin:$PATH\" to your ~/.bashrc or ~/.zshrc and open a fresh shell."
+                }
+            }
+        ]
+    },
+    {
+        slug: "upgrading",
+        group: "Getting Started",
+        title: "Upgrading",
+        description: "Keep upcom current with SHA-256 verified in-place upgrades, dry-run previews, version pinning, and zero-overhead 24-hour update caching.",
+        related: ["installation", "quick-start", "cli-reference", "mcp-overview"],
+        sections: [
+            {
+                id: "upgrade-workflow",
+                heading: "Checking and Upgrading in Place",
+                body: "upcom ships with a self-updater that downloads official release archives, verifies SHA256SUMS.txt before swapping the binary atomically, and supports --dry-run and --json for change-controlled environments.",
+                demo: {
+                    light: "/assets/upgrade-demo.svg",
+                    dark: "/assets/upgrade-demo.svg",
+                    alt: "upcom automatic update notice and in-place upgrade terminal demo",
+                    caption: "Interactive update check notice on stderr and atomic SHA-256 verified upgrade."
+                },
+                codeTitle: "Upgrade commands",
+                codeLang: "bash",
+                code: "# Preview without modifying any files\nupcom upgrade --dry-run\n\n# Check release status as machine-readable JSON\nupcom upgrade --check --json\n\n# Upgrade in place (SHA-256 verified)\nupcom upgrade\n\n# Pin a specific version or rebuild locally from source\nupcom upgrade --version 0.2.0\nupcom upgrade --from-source",
+                outputTitle: "Verified upcom upgrade --dry-run output",
+                output: "ok   upcom 0.1.0 is already up to date"
+            },
+            {
+                id: "background-cache",
+                heading: "How the 24-Hour Update Cache Works",
+                body: "To avoid slowing down cold CLI or MCP launches, upcom caches the latest release metadata in ~/.config/upcom/update-check.json for 24 hours. Fresh cache hits perform zero network calls, and expired caches refresh asynchronously.",
+                bullets: [
+                    "Stderr only on interactive TTYs: update notices never corrupt piped stdout.",
+                    "100% silent during upcom mcp: stdio JSON-RPC framing stays strictly clean.",
+                    "Automatically suppressed during upcom code, version, help, upgrade, --json, non-TTY pipes, and CI (CI=true or GITHUB_ACTIONS=true)."
+                ]
+            },
+            {
+                id: "upgrade-env-vars",
+                heading: "Environment Variables & Offline Pinning",
+                body: "Disable update checks completely on air-gapped hosts or tune cache TTL via standard environment variables.",
+                table: {
+                    headers: ["Variable", "Default", "Behavior"],
+                    rows: [
+                        ["UPCOM_NO_UPDATE_CHECK", "unset", "Set to 1 to disable automatic update notices for upcom"],
+                        ["UP_NO_UPDATE_CHECK", "unset", "Set to 1 to disable update checks across all up ecosystem CLIs"],
+                        ["UPCOM_UPDATE_CHECK_TTL_SECS", "86400", "Override update metadata cache TTL in seconds"],
+                        ["UPCOM_INSTALL_DIR", "~/.local/bin", "Custom destination directory for install.sh and upgrades"],
+                        ["UPCOM_VERSION", "latest", "Pin a release version when executing install.sh"]
+                    ]
+                }
+            }
+        ]
+    }
+]

@@ -1,0 +1,242 @@
+export const CORE_FEATURES_CHAPTERS = [
+    {
+        slug: "file-transfer",
+        group: "Core Features",
+        title: "File Transfer & Resumable Streams",
+        description: "64 KiB streaming E2EE binary transfers with SHA-256 + Merkle verification, chunk resume after disconnects, safe directory streaming with adaptive compression, rate limits, and stdin/stdout pipes.",
+        related: ["clipboard-sync", "mobile-web", "cryptography", "troubleshooting"],
+        sections: [
+            {
+                id: "streaming-pipeline",
+                heading: "How the O(1)-RAM Encrypted Transfer Pipeline Works",
+                callout: {
+                    tone: "info",
+                    title: "Zero-copy 64 KiB streaming with end-to-end integrity",
+                    body: "upcom encrypts file chunks once end-to-end using RFC 8439 ChaCha20-Poly1305 with roomDataKey. When routing through a hub, the hub verifies per-hop monotonic Poly1305 link tags in-place without decrypting file plaintext or buffering the full file in RAM — transferring 50 MB+ files in constant memory."
+                },
+                steps: [
+                    { title: "Sanitize filename & announce metadata", text: "file_meta advertises the safe basename (stripping /, \\, and leading dots), exact byte size, 64 KiB chunk count, and SHA-256 + Merkle root." },
+                    { title: "Stream 64 KiB AEAD chunks with sliding window", text: "Chunks stream directly from disk with optional --limit-rate pacing (e.g. 5M or 500K) and parallel SHA-256 overlap." },
+                    { title: "Persist .part checkpoints on disconnect", text: "If TCP drops mid-transfer, received chunks persist to ~/.upcom/received/<id>.part and .part.json so reconnecting transfers only the missing chunks." },
+                    { title: "Verify exact size & SHA-256 before commit", text: "The receiver compares exact length and SHA-256 digest in constant time before renaming the completed file into ~/.upcom/received/." }
+                ],
+                cast: {
+                    id: "pipe",
+                    title: "upcom pipe streaming & adaptive directory transfer",
+                    caption: "Streaming pg_dump over stdin -> stdout and sending a compressed directory with rate limiting."
+                }
+            },
+            {
+                id: "single-file-and-resume",
+                heading: "Single Files, Rate Limits & Chunk Resume",
+                body: "Send any binary artifact with one command from the CLI or inside an interactive chat shell. Add --limit-rate to avoid saturating a shared link, or resume an interrupted transfer by passing --resume-id and --chunks.",
+                codeGroup: {
+                    syncKey: "file-ops",
+                    tabs: [
+                        {
+                            label: "Standard & Rate-Limited",
+                            lang: "bash",
+                            code: "# Send a binary artifact to one peer (or omit peer to broadcast)\nupcom file studio-mac ./release-notes.txt\n\n# Rate-limit to 10 MB/s with structured JSON output\nupcom file studio-mac ./release-notes.txt --limit-rate 10M --json",
+                            outputTitle: "Verified stdout",
+                            output: "ok   sent file ./release-notes.txt -> studio-mac\n{\"path\":\"./release-notes.txt\",\"target\":\"studio-mac\",\"frames\":2,\"event\":\"file_sent\",\"ts\":1797663504923}"
+                        },
+                        {
+                            label: "Resume Interrupted Chunks",
+                            lang: "bash",
+                            code: "# Re-send only missing chunks after a network drop\nupcom file studio-mac ./ubuntu-24.04.iso --resume-id f-9a3c12e4b011 --chunks 14,15,16,17"
+                        },
+                        {
+                            label: "Inside Chat Shell",
+                            lang: "bash",
+                            code: "/send ./dist/app.tar.gz @studio-mac\n/send ./screenshot.png"
+                        }
+                    ]
+                }
+            },
+            {
+                id: "directory-streaming",
+                heading: "Safe Directory Streaming & Adaptive Compression",
+                body: "Passing a directory path to upcom file packs it into a streaming UPDR v1 bundle (.updir) with adaptive per-file compression and strict traversal defenses. Symlinks escaping the root, absolute paths, drive letters, and ../../etc/passwd entries are rejected on both pack and unpack.",
+                codeGroup: {
+                    syncKey: "dir-stream",
+                    tabs: [
+                        {
+                            label: "Sender (Pack & Stream)",
+                            lang: "bash",
+                            code: "# Auto-skips already-compressed .zip/.jpg/.mp4/.zst and compresses text/SQL/JSON\nupcom file studio-mac ./build-artifacts --compress auto --limit-rate 25M"
+                        },
+                        {
+                            label: "Receiver (Safe Unpack)",
+                            lang: "bash",
+                            code: "# Receives, verifies SHA-256, preserves safe mode (& 0777) and mtime, blocks symlink escapes\nupcom recv --out ./restored-artifacts --json"
+                        }
+                    ]
+                },
+                table: {
+                    headers: ["--compress Mode", "Behavior", "Best For"],
+                    rows: [
+                        ["auto (default)", "Skips incompressible extensions (.zip, .gz, .zst, .jpg, .png, .mp4) and high-entropy data; compresses text/code/logs", "Mixed project directories and build folders"],
+                        ["deflate", "Forces RFC 1951 Deflate compression across eligible files", "Text logs, SQL dumps, JSON datasets"],
+                        ["zstd", "Uses Zstandard framing when higher compression ratio is preferred", "Large source trees and structured telemetry"],
+                        ["none", "Stores raw bytes with zero CPU compression overhead", "Pre-compressed archives over fast 10 GbE LAN"]
+                    ]
+                }
+            },
+            {
+                id: "pipe-streaming",
+                heading: "Unix Pipe Mode (stdin -> stdout)",
+                body: "Pipe arbitrary streams directly between machines without writing temporary files to disk. On Linux and macOS, upcom recv writes raw bytes via POSIX write(1, ...) so binary streams (tar, zstd, SQL dumps, images) remain 100% intact.",
+                codeGroup: {
+                    syncKey: "pipe-mode",
+                    tabs: [
+                        {
+                            label: "Machine A (Sender)",
+                            lang: "bash",
+                            code: "echo \"SELECT count(*) FROM releases;\" | upcom send -",
+                            outputTitle: "Verified stderr status (stdout stays clean)",
+                            output: "ok   streamed 31 B from stdin -> all"
+                        },
+                        {
+                            label: "Machine B (Receiver)",
+                            lang: "bash",
+                            code: "upcom recv --timeout 3000 > restore.sql && cat restore.sql",
+                            outputTitle: "Verified stdout (byte-identical)",
+                            output: "SELECT count(*) FROM releases;"
+                        }
+                    ]
+                },
+                callout: {
+                    tone: "tip",
+                    title: "Keep status logs off stdout when piping",
+                    body: "In pipe mode, upcom send automatically routes its ok streamed ... confirmation to stderr, and upcom recv emits only raw payload bytes to stdout unless --out <path> --json is passed."
+                }
+            }
+        ]
+    },
+    {
+        slug: "clipboard-sync",
+        group: "Core Features",
+        title: "Clipboard Sync",
+        description: "Push text or your active system clipboard directly to macOS, Windows, WSL2, Wayland, X11, headless SSH (OSC 52), and mobile browsers.",
+        related: ["file-transfer", "mobile-web", "quick-start", "troubleshooting"],
+        sections: [
+            {
+                id: "clipboard-flow",
+                heading: "How Cross-Platform Clipboard Push Works",
+                body: "When you run upcom clip (or /clip inside the interactive shell), upcom reads either the inline text argument or your local OS clipboard, seals it into an encrypted clip envelope, and delivers it to the target peer. The receiving peer immediately writes the text into its native OS clipboard backend.",
+                codeGroup: {
+                    syncKey: "clip-cmd",
+                    tabs: [
+                        {
+                            label: "Push Local Clipboard",
+                            lang: "bash",
+                            code: "# Reads your active clipboard and pushes it to @studio-mac\nupcom clip studio-mac\n\n# Push explicit inline text directly to another machine's clipboard\nupcom clip studio-mac \"sha256:9f4c2b8a\"",
+                            outputTitle: "Verified stdout",
+                            output: "ok   clipboard pushed (15 B) -> studio-mac"
+                        },
+                        {
+                            label: "Inside Interactive Chat",
+                            lang: "bash",
+                            code: "# Broadcast your clipboard to all connected peers\n/clip\n\n# Push a specific snippet to one peer\n/clip https://upcom.uplang.dev @studio-mac"
+                        },
+                        {
+                            label: "JSON Automation",
+                            lang: "bash",
+                            code: "upcom clip studio-mac \"v0.1.0-rc1\" --json",
+                            outputTitle: "Verified NDJSON clip_sent event",
+                            outputLang: "json",
+                            output: "{\"target\":\"studio-mac\",\"bytes\":10,\"event\":\"clip_sent\",\"ts\":1797663505120}"
+                        }
+                    ]
+                }
+            },
+            {
+                id: "backend-matrix",
+                heading: "Automatic OS & Headless Backend Selection",
+                body: "Run upcom doctor to see which clipboard backend upcom selected on each machine. No configuration flags are required.",
+                table: {
+                    headers: ["Platform", "Detected Backend", "Notes"],
+                    rows: [
+                        ["macOS", "pbcopy / pbpaste", "Native macOS pasteboard; works immediately with zero installs"],
+                        ["Windows & WSL2", "clip.exe / PowerShell Get-Clipboard", "Bridges straight to the Windows host clipboard even inside WSL2"],
+                        ["Linux Wayland", "wl-copy / wl-paste", "Requires wl-clipboard when WAYLAND_DISPLAY is active"],
+                        ["Linux X11", "xclip / xsel", "Automatic fallback when DISPLAY is set without Wayland"],
+                        ["Headless / SSH", "ANSI OSC 52", "Writes clipboard payload through terminal escape sequences (iTerm2, Ghostty, WezTerm, kitty, tmux)"],
+                        ["iOS & Android", "Web Clipboard API", "One-tap copy button on every message card in the Mobile Web UI"]
+                    ]
+                }
+            },
+            {
+                id: "clipboard-pitfalls",
+                heading: "Environment Tips & Common Pitfalls",
+                bullets: [
+                    "Headless Linux servers show clipboard: osc52 in upcom doctor. Ensure your terminal emulator (WezTerm, Ghostty, kitty, iTerm2, or tmux with set -g set-clipboard on) permits OSC 52 writes.",
+                    "Linux desktop showing osc52 instead of native clipboard? Install wl-clipboard (Wayland) or xclip (X11) and re-run upcom doctor.",
+                    "Avoid pushing multi-megabyte binary blobs via clipboard; use upcom file or pipe streaming (cat file | upcom send -) for anything larger than plain text snippets."
+                ]
+            }
+        ]
+    },
+    {
+        slug: "mobile-web",
+        group: "Core Features",
+        title: "Mobile Web UI",
+        description: "Connect iOS, Android, and desktop browsers with zero app installs using the embedded uplift HTTP bridge, URL fragment privacy, upload progress/ETA, and keyboard shortcuts.",
+        related: ["security-2fa", "file-transfer", "quick-start", "nat-firewalls"],
+        sections: [
+            {
+                id: "live-captures",
+                heading: "Zero-Install Flat Monochrome Web Bridge",
+                body: "Every upcom host session embeds a lightweight uplift HTTP server (disable with --no-web or pin its port with --web-port 8080). Phones and browsers on the same Wi-Fi or Tailscale network open the printed mobile web URL to exchange messages, upload photos and files with live progress/ETA/cancel controls, and download verified files via kernel sendfile.",
+                demo: {
+                    light: "/assets/web-ui-desktop-light.png",
+                    dark: "/assets/web-ui-desktop-dark.png",
+                    alt: "Live upcom Mobile Web UI showing encrypted messages, verified file download card, and composer",
+                    caption: "Real capture of the live upcom Web UI (automatically adapts to your theme) displaying peer messages, a SHA-256 verified file card, and the composer."
+                }
+            },
+            {
+                id: "mobile-viewport-capture",
+                heading: "Mobile-First Layout (iOS & Android)",
+                body: "The built-in UI respects iOS/Android safe-area insets (env(safe-area-inset-bottom)), supports 320px compact phones without horizontal overflow, displays an automatic exponential-backoff reconnection countdown banner when Wi-Fi drops, and announces live state changes through aria-live regions.",
+                demo: {
+                    light: "/assets/web-ui-mobile-light.png",
+                    dark: "/assets/web-ui-mobile-dark.png",
+                    alt: "Real 390px mobile viewport capture of the live upcom Mobile Web UI",
+                    caption: "Real 390px mobile capture showing compact topbar actions, peer target chips, verified file download button, and safe-area composer."
+                }
+            },
+            {
+                id: "url-fragment-auth",
+                heading: "How #code= URL Fragment Privacy & Auth Works",
+                body: "The printed mobile URL places the join code inside the URI fragment (#code=...). By RFC 3986, browsers never send URL fragments in HTTP GET request lines, proxy logs, or Referer headers.",
+                steps: [
+                    { title: "Browser loads / without leaking the code", text: "Opening http://192.168.0.10:8080/#code=46KA-... requests only GET / over the wire." },
+                    { title: "Client reads #code= locally and authenticates", text: "JavaScript reads window.location.hash in memory, pre-fills the join code, queries GET /api/2fa/status, and submits POST /api/auth." },
+                    { title: "Constant-time HMAC session token", text: "The host verifies the join code (and optional 6-digit TOTP if 2FA is active) and issues an HMAC session token. Unauthenticated probes to /api/* receive an opaque 404." }
+                ],
+                codeTitle: "Pin a predictable web port for bookmarks or QR sharing",
+                codeLang: "bash",
+                code: "upcom host --name studio-mac --web-port 8080 --chat",
+                outputTitle: "Verified stdout",
+                output: "upcom host studio-mac ready\n────────────────────────────────────────────────────\n  code        46KA-K38C-AJD1-6396-3YV3-9B8\n  transport   tcp + local ipc (/tmp/upcom-93124c90836bd751.sock)\n  join        upcom join 46KA-K38C-AJD1-6396-3YV3-9B8\n  mobile web  http://192.168.0.10:8080/#code=46KA-K38C-AJD1-6396-3YV3-9B8"
+            },
+            {
+                id: "web-shortcuts",
+                heading: "Built-In Keyboard Shortcuts & Resilience",
+                body: "Desktop and tablet browsers with hardware keyboards can drive the entire Web UI without touching the mouse.",
+                table: {
+                    headers: ["Shortcut", "Action"],
+                    rows: [
+                        ["/ or Ctrl/Cmd+K", "Focus the message composer input immediately"],
+                        ["?", "Open the keyboard shortcuts modal"],
+                        ["Alt+C", "One-click copy pairing code (with HTTP LAN clipboard fallback + toast)"],
+                        ["Alt+T", "Toggle Light / Dark monochrome theme"],
+                        ["Esc", "Close active modal, pairing sheet, or upload drawer"],
+                        ["Retry now button", "Immediately interrupt the reconnect countdown (2s -> 4s -> 8s -> 15s) after Wi-Fi drops"]
+                    ]
+                }
+            }
+        ]
+    }
+]

@@ -1,0 +1,245 @@
+import { useState } from 'react'
+import { CodeBlock } from './CodeBlock.upx'
+import {
+    buildJoinCodeAnatomy,
+    generateRandomSecretHex,
+    parseIpv4,
+    simulateHandshake
+} from '../lib/protocolSim.upx'
+
+const IP_PRESETS = [
+    { id: "lan", label: "LAN (Mode 1)", ip: "192.168.0.10", port: "43993" },
+    { id: "vpn", label: "Tailscale (Mode 3)", ip: "100.64.0.1", port: "41234" },
+    { id: "priv10", label: "10.x Net (Mode 2)", ip: "10.0.1.42", port: "42000" },
+    { id: "loopback", label: "SSH Tunnel (Mode 0)", ip: "127.0.0.1", port: "41234" }
+]
+
+const SCENARIOS = [
+    { id: "valid", label: "Valid Peer (HMAC-SHA256 -> ChaCha20)" },
+    { id: "scanner", label: "Port Scanner / Nmap / curl (Silent Drop)" },
+    { id: "replay", label: "Replay Attack (Stale Sequence Rejected)" }
+]
+
+func resolvePreset(presetId) {
+    for (let i = 0; i < IP_PRESETS.length; i = i + 1) {
+        if IP_PRESETS[i].id === presetId {
+            return IP_PRESETS[i]
+        }
+    }
+    return IP_PRESETS[0]
+}
+
+export func ProtocolSimulator({ mode, initialPreset, initialScenario, idPrefix }) {
+    const resolvedMode = mode || "full"
+    const p0 = resolvePreset(initialPreset || "lan")
+    const prefix = idPrefix || "sim"
+
+    const [ipInput, setIpInput] = useState(p0.ip)
+    const [portInput, setPortInput] = useState(p0.port)
+    const [secretHex, setSecretHex] = useState("7a4f91c208e314b65d90")
+    const [usePass, setUsePass] = useState(false)
+    const [passphrase, setPassphrase] = useState("desk-session-2026")
+    const [scenario, setScenario] = useState(initialScenario || "valid")
+    const [copiedCode, setCopiedCode] = useState(false)
+
+    const ipValid = parseIpv4(ipInput) !== null
+    const anatomy = buildJoinCodeAnatomy(ipInput, portInput, secretHex, usePass ? 4 : 0)
+    const trace = simulateHandshake(anatomy, usePass, passphrase, scenario)
+
+    const passFlag = usePass && passphrase.trim() !== "" ? " --pass \"" + passphrase.trim() + "\"" : ""
+    const ipFlag = anatomy.ip === "127.0.0.1"
+        ? " --bind 127.0.0.1 --ip 127.0.0.1 --port " + anatomy.port
+        : " --ip " + anatomy.ip + " --port " + anatomy.port
+    const hostCmd = "upcom host" + ipFlag + passFlag
+    const joinCmd = "upcom join " + anatomy.code + passFlag
+
+    const applyPreset = (p) => {
+        setIpInput(p.ip)
+        setPortInput(p.port)
+    }
+
+    const regenSecret = () => {
+        setSecretHex(generateRandomSecretHex())
+    }
+
+    const copyJoinCode = () => {
+        if typeof navigator !== "undefined" && navigator.clipboard {
+            navigator.clipboard.writeText(anatomy.code).catch(() => {})
+        }
+        setCopiedCode(true)
+        setTimeout(() => setCopiedCode(false), 1600)
+    }
+
+    const showCode = resolvedMode === "full" || resolvedMode === "code"
+    const showHandshake = resolvedMode === "full" || resolvedMode === "handshake"
+    const gridClass = resolvedMode === "full" ? "sim-grid" : "sim-inline-wrap"
+
+    return <div className={gridClass}>
+        {showCode && <div className="sim-panel">
+            <div className="sim-panel-head">
+                <h3 className="sim-panel-title">{resolvedMode === "full" ? "1. Crockford Base32 Join Code Anatomy" : "Live Crockford Base32 Join Code Inspector"}</h3>
+                <button type="button" className="code-action-btn" onClick={regenSecret}>
+                    <i className="ri-refresh-line" aria-hidden="true" />
+                    <span>New 80-bit Secret</span>
+                </button>
+            </div>
+
+            <div className="pg-presets" role="group" aria-label="Network IPv4 mode presets">
+                {IP_PRESETS.map((p) => <button
+                    key={p.id}
+                    type="button"
+                    className={ipInput === p.ip && portInput === p.port ? "preset-pill is-active" : "preset-pill"}
+                    onClick={() => applyPreset(p)}
+                >
+                    {p.label}
+                </button>)}
+            </div>
+
+            <div className="sim-controls">
+                <div className="sim-field">
+                    <label className="sim-label" htmlFor={prefix + "-ip"}>Host IPv4 Address</label>
+                    <input
+                        id={prefix + "-ip"}
+                        type="text"
+                        className="sim-input"
+                        value={ipInput}
+                        onChange={(e) => setIpInput(e.target.value)}
+                        spellCheck={false}
+                    />
+                </div>
+                <div className="sim-field">
+                    <label className="sim-label" htmlFor={prefix + "-port"}>TCP / UDP Port</label>
+                    <input
+                        id={prefix + "-port"}
+                        type="number"
+                        min="1"
+                        max="65535"
+                        className="sim-input tnum"
+                        value={portInput}
+                        onChange={(e) => setPortInput(e.target.value)}
+                    />
+                </div>
+            </div>
+
+            {!ipValid && <p className="trace-note" style={{ color: "var(--status-danger)" }}>
+                Enter a valid IPv4 address (fallback preview uses 192.168.0.10).
+            </p>}
+
+            <div className="sim-code-display">
+                <div>
+                    <div className="sim-label">Encoded Join Code ({anatomy.totalBytes} bytes / {anatomy.totalBits} bits)</div>
+                    <div className="sim-code-value tnum">{anatomy.code}</div>
+                </div>
+                <button type="button" className="code-action-btn" onClick={copyJoinCode} aria-label="Copy join code">
+                    <i className={copiedCode ? "ri-check-line" : "ri-file-copy-line"} aria-hidden="true" />
+                    <span>{copiedCode ? "Copied" : "Copy"}</span>
+                </button>
+            </div>
+
+            <div className="sim-segments">
+                <div className="sim-seg-row">
+                    <span className="sim-seg-name">Header</span>
+                    <span className="sim-seg-bytes tnum">1 B</span>
+                    <span className="sim-seg-val">0x{anatomy.headerHex} (v{anatomy.version}, {anatomy.ipModeLabel}, flags={anatomy.flags})</span>
+                </div>
+                <div className="sim-seg-row">
+                    <span className="sim-seg-name">IPv4 Octets</span>
+                    <span className="sim-seg-bytes tnum">{anatomy.ipByteCount} B</span>
+                    <span className="sim-seg-val">{anatomy.ipByteCount > 0 ? "0x" + anatomy.ipHex + " -> " + anatomy.ip : anatomy.ipHex}</span>
+                </div>
+                <div className="sim-seg-row">
+                    <span className="sim-seg-name">Port</span>
+                    <span className="sim-seg-bytes tnum">2 B</span>
+                    <span className="sim-seg-val">0x{anatomy.portHex} (big-endian uint16 {anatomy.port})</span>
+                </div>
+                <div className="sim-seg-row">
+                    <span className="sim-seg-name">CSPRNG Secret</span>
+                    <span className="sim-seg-bytes tnum">10 B</span>
+                    <span className="sim-seg-val">0x{anatomy.secretHex} (80-bit room entropy)</span>
+                </div>
+                <div className="sim-seg-row">
+                    <span className="sim-seg-name">CRC-8</span>
+                    <span className="sim-seg-bytes tnum">1 B</span>
+                    <span className="sim-seg-val">0x{anatomy.crcHex} (poly 0x07 over preceding {anatomy.totalBytes - 1} bytes)</span>
+                </div>
+            </div>
+
+            <div className="sim-toggle-row">
+                <div>
+                    <div className="sim-seg-name">Optional --pass {"<secret>"}</div>
+                    <div style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
+                        Mix an out-of-band passphrase into SHA-256 roomKey derivation.
+                    </div>
+                </div>
+                <button
+                    type="button"
+                    className={usePass ? "sim-toggle-btn is-on" : "sim-toggle-btn"}
+                    onClick={() => setUsePass(!usePass)}
+                    aria-pressed={usePass}
+                >
+                    <i className={usePass ? "ri-lock-2-fill" : "ri-lock-unlock-line"} aria-hidden="true" />
+                    <span>{usePass ? "Enabled" : "Off"}</span>
+                </button>
+            </div>
+
+            {usePass && <div className="sim-field">
+                <label className="sim-label" htmlFor={prefix + "-pass"}>Shared Passphrase (--pass)</label>
+                <input
+                    id={prefix + "-pass"}
+                    type="text"
+                    className="sim-input"
+                    value={passphrase}
+                    onChange={(e) => setPassphrase(e.target.value)}
+                    spellCheck={false}
+                />
+            </div>}
+
+            <div>
+                <div className="sim-label" style={{ marginBottom: "6px" }}>Derived 256-bit roomKey (SHA-256)</div>
+                <div className="sim-key-box tnum">{trace.roomKey}</div>
+            </div>
+        </div>}
+
+        {showHandshake && <div className="sim-panel">
+            <div className="sim-panel-head">
+                <h3 className="sim-panel-title">{resolvedMode === "full" ? "2. Zero-Banner Handshake & AEAD Trace" : "Live Zero-Banner Handshake & Attack Simulator"}</h3>
+                <span className="trace-status" style={{ color: trace.blocked ? "var(--status-danger)" : "var(--text-primary)", fontWeight: 700 }}>
+                    {trace.outcome}
+                </span>
+            </div>
+
+            <div className="pg-presets" role="tablist" aria-label="Handshake attack and peer scenarios">
+                {SCENARIOS.map((sc) => <button
+                    key={sc.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={scenario === sc.id}
+                    className={scenario === sc.id ? "preset-pill is-active" : "preset-pill"}
+                    onClick={() => setScenario(sc.id)}
+                >
+                    {sc.label}
+                </button>)}
+            </div>
+
+            <div className="trace-list">
+                {trace.steps.map((st, idx) => <div key={st.id} className={st.blocked ? "trace-step is-blocked" : "trace-step"}>
+                    <div className="trace-head">
+                        <span className="trace-dir tnum">0{idx + 1} / {st.dir}</span>
+                        <span className="trace-status">{st.status}</span>
+                    </div>
+                    <div className="trace-wire">{st.wire}</div>
+                    <p className="trace-note">{st.note}</p>
+                </div>)}
+            </div>
+
+            {resolvedMode === "full" && <div>
+                <div className="sim-label" style={{ marginBottom: "4px" }}>Ready-to-Run CLI Commands</div>
+                <CodeBlock
+                    title="Host & Peer commands"
+                    lang="bash"
+                    code={"# Machine A (Host)\n" + hostCmd + "\n\n# Machine B (Peer)\n" + joinCmd}
+                />
+            </div>}
+        </div>}
+    </div>
+}

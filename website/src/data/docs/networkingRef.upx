@@ -1,0 +1,299 @@
+export const NETWORKING_REF_CHAPTERS = [
+    {
+        slug: "nat-firewalls",
+        group: "Networking & Reference",
+        title: "NAT Traversal & Firewalls",
+        description: "Discover LAN peers via UDP broadcast and mDNS, diagnose reachability with upcom doctor --json, and configure Linux, macOS, Windows, and WSL2 firewalls.",
+        related: ["tunnels-relays", "troubleshooting", "join-codes", "quick-start"],
+        sections: [
+            {
+                id: "lan-discovery",
+                heading: "Automatic LAN Peer Discovery (UDP Broadcast & mDNS)",
+                body: "On a local Wi-Fi or office VLAN, upcom discover queries active hosts using SO_BROADCAST UDP discovery beacons (UPD1/UPQ1) and supports RFC 6762 mDNS (_upcom._tcp.local) announcements without needing to type IP addresses manually.",
+                codeTitle: "Discover active LAN peers",
+                codeLang: "bash",
+                code: "# Broadcast on LAN discovery port 45331\nupcom discover --timeout 500\n\n# Structured NDJSON output for scripts\nupcom discover --timeout 500 --json",
+                outputTitle: "Verified stdout (when no peer responds on loopback)",
+                output: "info no LAN peers discovered on 127.0.0.1:45331"
+            },
+            {
+                id: "doctor-diagnostics",
+                heading: "Diagnosing Reachability with upcom doctor",
+                body: "Always run upcom doctor before editing firewall rules. Without arguments, it tests local IPv4/IPv6/UDP listener binding and clipboard detection. With a join code, it runs a bounded 1.5-second TCP reachability check against the encoded host IP and port.",
+                demo: {
+                    light: "/assets/demo_fallback_light.svg",
+                    dark: "/assets/demo_fallback_dark.svg",
+                    alt: "upcom doctor firewall diagnostics and fallback workflow",
+                    caption: "Bounded reachability probe and step-by-step firewall fallback suggestions."
+                },
+                codeGroup: {
+                    syncKey: "doctor-modes",
+                    tabs: [
+                        {
+                            label: "Check Remote Join Code",
+                            lang: "bash",
+                            code: "upcom doctor 46KA-K38C-AJD1-6396-3YV3-9B8",
+                            outputTitle: "Verified stdout",
+                            output: "upcom doctor network & firewall check\n────────────────────────────────────────────────────\n  local ipv4  10.138.0.3\nok   tcp ipv4 listener bind\nok   tcp ipv6 listener bind\nok   udp probe bind\n  protocol    v2-aead-bin\n  clipboard   osc52\nok   reachable 127.0.0.1:42665"
+                        },
+                        {
+                            label: "Machine-Readable (--json)",
+                            lang: "bash",
+                            code: "upcom doctor --json",
+                            outputTitle: "Verified JSON output",
+                            outputLang: "json",
+                            output: "{\"localIpv4\":\"10.138.0.3\",\"tcpBindOk\":true,\"ipv6BindOk\":true,\"udpBindOk\":true,\"ipcSupported\":true,\"ipv6Supported\":true,\"protocolVersion\":\"v2-aead-bin\",\"clipboard\":\"osc52\",\"notes\":[]}"
+                        }
+                    ]
+                }
+            },
+            {
+                id: "os-firewall-rules",
+                heading: "OS Firewall Rules (Fixed Port)",
+                body: "When two devices on the same subnet time out, pin a fixed port on the host (upcom host --port 41234) and allow that port on the host OS firewall.",
+                codeGroup: {
+                    syncKey: "fw-os",
+                    tabs: [
+                        {
+                            label: "Linux (UFW)",
+                            lang: "bash",
+                            code: "sudo ufw allow 41234/tcp\nsudo ufw allow 41234/udp"
+                        },
+                        {
+                            label: "macOS",
+                            lang: "bash",
+                            code: "# System Settings -> Network -> Firewall -> allow incoming connections for upcom\n# Or bind a fixed port for your LAN:\nupcom host --port 41234"
+                        },
+                        {
+                            label: "Windows (PowerShell Admin)",
+                            lang: "powershell",
+                            code: "netsh advfirewall firewall add rule name=upcom dir=in action=allow protocol=TCP localport=41234"
+                        },
+                        {
+                            label: "WSL2 Portproxy",
+                            lang: "powershell",
+                            code: "# Run in elevated Windows PowerShell to forward LAN traffic into WSL2\n$wslIp = (wsl hostname -I).Trim().Split(' ')[0]\nnetsh interface portproxy add v4tov4 listenport=41234 listenaddress=0.0.0.0 connectport=41234 connectaddress=$wslIp"
+                        }
+                    ]
+                }
+            },
+            {
+                id: "network-decision-matrix",
+                heading: "Choosing the Right Network Strategy",
+                body: "Match your network topology to the simplest transport with zero unnecessary relays.",
+                table: {
+                    headers: ["Network Topology", "Best Strategy", "Why"],
+                    rows: [
+                        ["Same Home / Office Wi-Fi", "Direct LAN (upcom host)", "Zero setup, sub-millisecond latency, Mobile Web UI works out of the box"],
+                        ["Client Isolation Wi-Fi / Mobile LTE", "Tailscale / WireGuard (--ip 100.64.x.y) or Blind Relay", "Bypasses AP isolation and carrier-grade NAT cleanly"],
+                        ["Corporate Firewall (Only Port 22 Outbound)", "SSH Local Forward (--bind 127.0.0.1 + ssh -L)", "Reuses existing SSH access with zero firewall tickets"],
+                        ["Dual-Stack IPv6 Network", "upcom host --ipv6", "Global unicast IPv6 connects directly without NAT44 port forwarding"]
+                    ]
+                }
+            }
+        ]
+    },
+    {
+        slug: "tunnels-relays",
+        group: "Networking & Reference",
+        title: "Remote Tunnels & Relay Modes",
+        description: "Connect across routers and carrier NAT using Tailscale/WireGuard, SSH local port forwarding, dual-stack IPv6, or a zero-knowledge blind E2EE relay.",
+        related: ["nat-firewalls", "cryptography", "join-codes", "troubleshooting"],
+        sections: [
+            {
+                id: "tailscale-wireguard",
+                heading: "1. Tailscale & WireGuard (Zero Router Setup)",
+                body: "For cross-network sessions between laptops, servers, and phones on cellular LTE, encode your mesh VPN IPv4 address via --ip. No router port forwarding is needed and the join code routes straight over your private VPN interface.",
+                codeGroup: {
+                    syncKey: "vpn-tunnel",
+                    tabs: [
+                        {
+                            label: "Host (Tailscale IP)",
+                            lang: "bash",
+                            code: "upcom host --ip 100.64.0.1 --port 41234 --pass team-sprint --chat"
+                        },
+                        {
+                            label: "Peer (Laptop or Phone)",
+                            lang: "bash",
+                            code: "upcom join <CODE> --pass team-sprint"
+                        }
+                    ]
+                }
+            },
+            {
+                id: "ssh-tunnel",
+                heading: "2. SSH Tunnel Fallback (Corporate Firewalls)",
+                body: "When only SSH access is allowed into a remote build box or cloud VM, bind upcom host strictly to 127.0.0.1 and forward that single port over SSH. Because mode 0 join codes compress 127.0.0.1 to 0 IP bytes, the code stays ultra-short.",
+                codeGroup: {
+                    syncKey: "ssh-fwd",
+                    tabs: [
+                        {
+                            label: "Remote Host",
+                            lang: "bash",
+                            code: "upcom host --bind 127.0.0.1 --ip 127.0.0.1 --port 41234 --no-web"
+                        },
+                        {
+                            label: "Local Laptop",
+                            lang: "bash",
+                            code: "# Terminal 1: open SSH port forward\nssh -N -L 41234:127.0.0.1:41234 user@remote-host\n\n# Terminal 2: join over forwarded loopback\nupcom join <CODE>"
+                        }
+                    ]
+                }
+            },
+            {
+                id: "blind-e2ee-relay",
+                heading: "3. Zero-Knowledge Blind E2EE Relay (upcom relay)",
+                callout: {
+                    tone: "security",
+                    title: "Relay sees only a one-way slot token and ciphertext",
+                    body: "When both peers sit behind symmetric NAT with no VPN or SSH access, you can self-host a tiny blind relay on any VPS with upcom relay. Endpoints derive a one-way slot token (relayDeriveSlotToken) and keep the full ChaCha20-Poly1305 E2EE handshake end-to-end — the relay never learns roomKey and its memory buffers never contain plaintext."
+                },
+                codeTitle: "Run a self-hosted blind E2EE relay",
+                codeLang: "bash",
+                code: "# Start blind relay on a public VPS\nupcom relay --bind 0.0.0.0 --port 45443\n\n# Or with structured JSON startup event\nupcom relay --bind 127.0.0.1 --json",
+                outputTitle: "Verified upcom relay stdout",
+                output: "upcom relay zero-knowledge blind E2EE relay\n────────────────────────────────────────────────────\n  listen      127.0.0.1:39103\n{\"bind\":\"127.0.0.1\",\"port\":40585,\"event\":\"relay_ready\",\"ts\":1797663510160}"
+            },
+            {
+                id: "dual-stack-ipv6",
+                heading: "4. Direct Dual-Stack IPv6 (--ipv6)",
+                body: "On IPv6-capable networks (such as modern mobile carriers and university/cloud subnets), pass --ipv6 (or -6) to bind dual-stack [::] and issue a v2 join code encoding your 128-bit IPv6 address while still accepting IPv4-mapped clients on the same listener.",
+                codeTitle: "Host on dual-stack IPv6",
+                codeLang: "bash",
+                code: "upcom host --ipv6 --port 41234 --chat"
+            }
+        ]
+    },
+    {
+        slug: "cli-reference",
+        group: "Networking & Reference",
+        title: "CLI Command Reference",
+        description: "Complete reference for all upcom top-level commands, interactive chat slash commands, non-TTY pipe behavior, --json NDJSON events, and typo suggestions.",
+        related: ["quick-start", "file-transfer", "security-2fa", "troubleshooting"],
+        sections: [
+            {
+                id: "top-level-commands",
+                heading: "Top-Level Commands",
+                body: "Every command automatically disables ANSI escape sequences when piped to a non-TTY (or when --no-color, --plain, or NO_COLOR=1 is set). Mistyped subcommands suggest the closest match automatically.",
+                table: {
+                    headers: ["Command", "Example", "Description"],
+                    rows: [
+                        ["upcom host", "upcom host --chat --access allowlist", "Start an encrypted CLI + Mobile Web UI host (or --local zero-port IPC)"],
+                        ["upcom join [CODE]", "upcom join <CODE> --channel build --listen", "Join a group interactively or stream headless events with --listen --json"],
+                        ["upcom send [peer] <msg|->", "cat dump.sql | upcom send -", "Send a one-shot message or stream binary stdin over encrypted chunks"],
+                        ["upcom recv", "upcom recv --out ./out.bin --timeout 15000", "Receive next message, file stream, or .updir directory to stdout or disk"],
+                        ["upcom file [peer] <file|dir>", "upcom file studio-mac ./dist --compress auto", "Send a SHA-256 verified file or compressed directory with --limit-rate / --resume-id"],
+                        ["upcom clip [peer] [text]", "upcom clip studio-mac", "Push inline text or local system clipboard to peer(s)"],
+                        ["upcom discover", "upcom discover --timeout 500 --json", "Discover active LAN peers over UDP broadcast"],
+                        ["upcom relay", "upcom relay --bind 0.0.0.0 --port 45443", "Start a zero-knowledge blind E2EE relay server"],
+                        ["upcom peers", "upcom peers --json", "List distinct active peer handles in the group"],
+                        ["upcom inbox", "upcom inbox --json --clear", "Show (and optionally clear) persisted incoming messages and files"],
+                        ["upcom code [CODE]", "upcom code --json", "Decode the active session code or inspect any join code offline"],
+                        ["upcom 2fa <subcmd>", "upcom 2fa setup --account studio-mac", "Manage optional RFC 6238 TOTP and single-use recovery codes"],
+                        ["upcom doctor [CODE]", "upcom doctor --json", "Check local IPv4/IPv6/UDP binding, protocol version, clipboard, and reachability"],
+                        ["upcom plug / unplug", "upcom plug", "Attach or detach the bundled skill and stdio MCP server across AI coding agents"],
+                        ["upcom mcp", "upcom mcp", "Run the local stdio JSON-RPC 2.0 MCP server"],
+                        ["upcom upgrade", "upcom upgrade --dry-run", "Check for updates or perform SHA-256 verified in-place upgrades"],
+                        ["upcom completion <shell>", "upcom completion zsh", "Print tab-completion scripts for bash, zsh, fish, or pwsh"]
+                    ]
+                }
+            },
+            {
+                id: "ergonomics-and-json",
+                heading: "Typo Suggestions & Machine-Readable --json Streams",
+                body: "Mistyped commands trigger Levenshtein edit-distance hints, and passing --json emits single-line NDJSON events with event and ts fields for reliable jq or CI parsing.",
+                codeGroup: {
+                    syncKey: "cli-ergo",
+                    tabs: [
+                        {
+                            label: "Typo Suggestion",
+                            lang: "bash",
+                            code: "upcom hst",
+                            outputTitle: "Verified stdout (exit code 1)",
+                            output: "err  unknown command: hst\ninfo did you mean: upcom host?"
+                        },
+                        {
+                            label: "NDJSON Event Stream",
+                            lang: "bash",
+                            code: "upcom peers --json\nupcom send studio-mac \"Deploy triggered.\" --json",
+                            outputTitle: "Verified NDJSON stdout",
+                            outputLang: "json",
+                            output: "{\"peers\":[\"studio-mac\",\"probe\"],\"count\":2,\"event\":\"peers\",\"ts\":1797663504811}\n{\"target\":\"studio-mac\",\"bytes\":17,\"mode\":\"msg\",\"event\":\"sent\",\"ts\":1797663504857}"
+                        }
+                    ]
+                }
+            },
+            {
+                id: "chat-shell-commands",
+                heading: "Interactive Chat Shell Commands",
+                body: "Inside upcom host --chat or upcom join <CODE>, typing @, /, /to , /send , /kick , or /ban displays dimmed fuzzy autocomplete suggestions. Press Tab to cycle, Right Arrow to accept, or Esc to dismiss.",
+                table: {
+                    headers: ["Input", "Action"],
+                    rows: [
+                        ["<text>", "Broadcast an encrypted message to all connected peers"],
+                        ["@<peer> <text> or /to <peer> <text>", "Send a direct encrypted message to one peer"],
+                        ["/send <path> [@peer]", "Transfer a binary file in SHA-256 verified 64 KiB encrypted chunks"],
+                        ["/clip [text] [@peer]", "Push inline text or local system clipboard to peer(s)"],
+                        ["/peers | /code | /doctor", "Display active peers, join code + mobile URL, or network diagnostics"],
+                        ["/kick <peer> | /ban <peer|ip> | /unban <peer|ip>", "Host moderation across both TCP CLI and Mobile Web clients"],
+                        ["/pause | /resume", "Suspend or reopen new joins and incoming traffic on the host"],
+                        ["/clear | /help | /quit", "Clear screen, display command summary, or leave cleanly"]
+                    ]
+                }
+            }
+        ]
+    },
+    {
+        slug: "troubleshooting",
+        group: "Networking & Reference",
+        title: "Troubleshooting",
+        description: "Fast symptom-to-fix playbooks for join timeouts, CRC-8 checksum errors, 2FA clock skew and lockouts, WSL2 networking, headless clipboards, and interrupted transfers.",
+        related: ["nat-firewalls", "tunnels-relays", "security-2fa", "file-transfer"],
+        sections: [
+            {
+                id: "timeout-playbook",
+                heading: "1. Join Times Out or Host Appears Unreachable",
+                body: "Because upcom hosts send zero bytes until authenticated, a blocked firewall port and an unauthenticated knock both look silent to scanners. Isolate network reachability first with upcom doctor <CODE>.",
+                steps: [
+                    { title: "Run upcom doctor <CODE> from the client", text: "If reachable fails, TCP packets are being dropped before reaching upcom host." },
+                    { title: "Check which IP was encoded", text: "Run upcom code <CODE> to verify the host did not pick a virtual Docker/WSL bridge IP instead of your LAN or Tailscale IP. Override with upcom host --ip <lan-or-vpn-ip>." },
+                    { title: "Allow the host port or switch to a tunnel", text: "Pin --port 41234 and open it in UFW / macOS Firewall / Windows Defender, or use Tailscale (--ip 100.64.x.y) or ssh -L." }
+                ]
+            },
+            {
+                id: "checksum-and-passphrase",
+                heading: "2. Invalid Code Checksum or Silent Rejection",
+                body: "CRC-8 catches typos offline before dialing, whereas a wrong --pass passphrase causes the host to drop the knock silently and increment the IP strike counter.",
+                codeTitle: "Verify join code structure and passphrase flag offline",
+                codeLang: "bash",
+                code: "upcom code 46KA-K38C-AJD1-6396-3YV3-9B8",
+                outputTitle: "Check the passphrase line in verified stdout",
+                output: "upcom code 46KA-K38C-AJD1-6396-3YV3-9B8\n────────────────────────────────────────────────────\n  address     127.0.0.1:42665\n  mobile web  on\n  passphrase  none"
+            },
+            {
+                id: "2fa-issues",
+                heading: "3. 2FA Code Rejected, Clock Skew, or HTTP 429 Lockout",
+                body: "RFC 6238 TOTP allows +/-1 30-second window for minor clock drift, but rejects reused codes within the same window and locks out for 60s–900s after 5 failures.",
+                table: {
+                    headers: ["Symptom", "Root Cause", "Fix"],
+                    rows: [
+                        ["6-digit code always rejected", "Host or phone clock drifted by >30s", "Sync system NTP time on both host and phone, then test with upcom 2fa verify <code>"],
+                        ["Second login within 30s rejected", "Monotonic anti-replay blocks reusing the same TOTP step", "Wait for the next 30-second code rotation or use a recovery code"],
+                        ["Mobile Web returns HTTP 429", "5 consecutive failed 2FA attempts triggered lockout", "Run upcom 2fa status to see remaining lockout seconds, then wait before retrying"],
+                        ["Lost phone + all recovery codes", "No valid second factor remaining", "On the host shell only, run upcom 2fa reset --break-glass --confirm RESET_2FA"]
+                    ]
+                }
+            },
+            {
+                id: "wsl-and-transfers",
+                heading: "4. WSL2, Headless Clipboard, and Interrupted File Transfers",
+                bullets: [
+                    "WSL2 unreachable from phone or Mac: WSL2 runs behind a Hyper-V virtual switch. Either run the native Windows upcom.exe directly or forward the port via netsh interface portproxy.",
+                    "Clipboard push prints ok but remote paste didn't update: Check upcom doctor on the receiver. Under headless SSH, upcom uses ANSI OSC 52 — verify your terminal allows OSC 52 clipboard writes.",
+                    "Large file transfer interrupted at 40%: Look in ~/.upcom/received/ for <transfer-id>.part.json to inspect missing chunk indices, then re-send only those chunks with upcom file <peer> <path> --resume-id <id> --chunks <csv>.",
+                    "Directory unpack rejected: upcom blocks symlinks pointing outside the root directory, absolute paths, and .. traversal segments by design. Re-pack clean relative paths without external symlinks."
+                ]
+            }
+        ]
+    }
+]

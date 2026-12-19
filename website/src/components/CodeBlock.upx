@@ -3,7 +3,7 @@ import { highlightLine, highlightCode } from 'wrapup'
 
 export { highlightLine, highlightCode }
 
-export func CodeBlock({ code, title, lang }) {
+export func CodeBlock({ code, title, lang, output, outputTitle, outputLang }) {
     const [copied, setCopied] = useState(false)
 
     const handleCopy = () => {
@@ -28,5 +28,12 @@ export func CodeBlock({ code, title, lang }) {
             </div>
         </div>
         <pre className="code-pre"><code>{highlightCode(code, lang || "bash")}</code></pre>
+        {output && <div className="code-output">
+            <div className="code-output-head">
+                <i className="ri-terminal-box-line" aria-hidden="true" />
+                <span>{outputTitle || "Verified output"}</span>
+            </div>
+            <pre className="code-output-pre"><code>{outputLang === "json" ? highlightCode(output, "json") : output}</code></pre>
+        </div>}
     </div>
 }

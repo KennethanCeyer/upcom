@@ -29,12 +29,35 @@ export const UPCOM_SESSION_CAST = buildCast("upcom p2p session", 80, 16, [
     [1.45, "o", "  " + D + "web " + R + " http://192.168.0.10:43993/#code=461B-78A9-3T9P-8A75-GGSZ-B2G" + CR + CR],
     [2.40, "o", D + "[dev-linux] " + R + " " + B + "$" + R + " upcom join 461B-78A9-3T9P-8A75-GGSZ-B2G --name dev-linux" + CR],
     [2.90, "o", C + "[knock]" + R + " HMAC-SHA256 proof verified (zero-banner host accepted)" + CR],
-    [3.25, "o", G + "[aead] " + R + " ChaCha20 + HMAC-SHA256 directional keys established (365 us)" + CR],
+    [3.25, "o", G + "[aead] " + R + " v2 ChaCha20-Poly1305 directional keys established (24.5 us RTT)" + CR],
     [3.60, "o", D + "[peer] " + R + " joined @studio-mac (2 peers active)" + CR + CR],
     [4.60, "o", B + "dev-linux>" + R + " " + C + "@studio-mac" + R + " Build green. Ready to ship." + CR],
     [5.15, "o", B + "studio-mac>" + R + " " + C + "@dev-linux" + R + " Ack. Send the release tarball." + CR + CR],
     [6.10, "o", B + "dev-linux>" + R + " /send ./dist/app.tar.gz @studio-mac" + CR],
-    [6.65, "o", D + "[file] " + R + " sending app.tar.gz (1.42 MB, 91 x 16 KiB AEAD chunks)..." + CR],
+    [6.65, "o", D + "[file] " + R + " sending app.tar.gz (1.42 MB, 23 x 64 KiB AEAD chunks)..." + CR],
     [7.35, "o", G + "[file] " + R + " delivered -> @studio-mac  sha256:9f4c2b8a...e71d  OK" + CR],
     [9.50, "o", ""]
+])
+
+export const UPCOM_PIPE_CAST = buildCast("upcom pipe and resumable transfer", 80, 15, [
+    [0.15, "o", D + "[db-backup]" + R + " " + B + "$" + R + " pg_dump prod | upcom send --channel backup -" + CR],
+    [0.85, "o", G + "ok  " + R + " streamed 4820412 B from stdin -> all (74 x 64 KiB AEAD chunks)" + CR + CR],
+    [1.70, "o", D + "[staging]  " + R + " " + B + "$" + R + " upcom recv --channel backup > restore.sql" + CR],
+    [2.35, "o", C + "[verify]" + R + " SHA-256 + Merkle root verified (4820412 B written to stdout)" + CR + CR],
+    [3.40, "o", D + "[dev-linux]" + R + " " + B + "$" + R + " upcom file studio-mac ./release-dir --compress auto --limit-rate 25M" + CR],
+    [4.20, "o", D + "[dir]   " + R + " packed release-dir.updir (skipped .tar.gz, deflated 18 text files)" + CR],
+    [4.95, "o", G + "ok  " + R + " sent file ./release-dir -> studio-mac (sha256 verified)" + CR],
+    [7.20, "o", ""]
+])
+
+export const UPCOM_MCP_CAST = buildCast("upcom local ipc and mcp workflow", 80, 15, [
+    [0.15, "o", D + "[workstation]" + R + " " + B + "$" + R + " upcom host --name claude-main --local" + CR],
+    [0.65, "o", G + "upcom host claude-main ready" + R + CR],
+    [0.95, "o", "  " + D + "transport" + R + " local ipc only (zero network ports) (/tmp/upcom-36303f4b.sock)" + CR + CR],
+    [1.80, "o", C + "[agent-a]" + R + " -> upcom_status(worktree=\"/repo/upcom\", branch=\"feat/auth\", files=\"src/core/totp.up\")" + CR],
+    [2.50, "o", C + "[agent-b]" + R + " -> upcom_status(checkPath=\"src/core/totp.up\")" + CR],
+    [3.00, "o", G + "          <- conflict: true (claimed by claude-main on feat/auth)" + R + CR + CR],
+    [3.90, "o", C + "[agent-a]" + R + " -> upcom_wait(timeoutMs=30000, channel=\"build\")  " + D + "# 0% CPU epoll sleep" + R + CR],
+    [4.75, "o", G + "          <- woke in 0.14 ms: {\"from\":\"codex-ci\",\"body\":\"43/43 tests pass\"}" + R + CR],
+    [7.00, "o", ""]
 ])

@@ -137,7 +137,7 @@ function verifyBuiltAssets() {
 
   // 2. Verify all pre-rendered HTML files, SSR output, local asset references, and no Run buttons on CLI blocks
   const htmlFiles = walkFiles(distDir).filter((f) => f.endsWith(".html"));
-  assert.ok(htmlFiles.length >= 11, `Expected at least 11 pre-rendered HTML routes, found ${htmlFiles.length}`);
+  assert.ok(htmlFiles.length >= 21, `Expected at least 21 pre-rendered HTML routes (16 docs + 5 top-level), found ${htmlFiles.length}`);
 
   const checkedAssets = new Set();
   for (const htmlFile of htmlFiles) {
@@ -199,7 +199,71 @@ function verifyDocsAndCodeBlocks() {
   console.log(`[verify] docs & snippet hygiene: OK (${textFiles.length} source/doc files checked)`);
 }
 
+async function verifyDocsStructureV2() {
+  const docsModPath = path.join(ssrDir, "data", "docs.js");
+  assert.ok(fs.existsSync(docsModPath), "Missing .ssr/data/docs.js — run `npm run build` first");
+  const docsMod = await import(pathToFileURL(docsModPath).href);
+  const chapters = docsMod.DOC_CHAPTERS || [];
+  assert.ok(chapters.length >= 15 && chapters.length <= 20, `Expected 15..20 doc chapters, found ${chapters.length}`);
+
+  const slugSet = new Set(chapters.map((c) => c.slug));
+  assert.equal(slugSet.size, chapters.length, "Duplicate doc chapter slugs detected");
+
+  let chaptersWithOutput = 0;
+  let totalOutputs = 0;
+  let totalMedia = 0;
+  let totalWidgets = 0;
+
+  for (const ch of chapters) {
+    assert.ok(ch.group && ch.title && ch.description, `Chapter ${ch.slug} missing metadata`);
+    assert.ok(Array.isArray(ch.sections) && ch.sections.length >= 2, `Chapter ${ch.slug} needs >= 2 sections`);
+    assert.ok(
+      Array.isArray(ch.related) && ch.related.length >= 2 && ch.related.length <= 4,
+      `Chapter ${ch.slug} must declare 2..4 related chapters`
+    );
+    for (const rel of ch.related) {
+      assert.ok(slugSet.has(rel), `Chapter ${ch.slug} references unknown related slug '${rel}'`);
+      assert.notEqual(rel, ch.slug, `Chapter ${ch.slug} cannot reference itself in related`);
+    }
+
+    let hasOut = false;
+    for (const sec of ch.sections) {
+      if (sec.output) {
+        hasOut = true;
+        totalOutputs += 1;
+      }
+      if (sec.codeGroup && Array.isArray(sec.codeGroup.tabs)) {
+        for (const tab of sec.codeGroup.tabs) {
+          if (tab.output) {
+            hasOut = true;
+            totalOutputs += 1;
+          }
+        }
+      }
+      if (sec.demo) {
+        totalMedia += 1;
+        for (const assetUrl of [sec.demo.light, sec.demo.dark]) {
+          assert.ok(assetUrl && assetUrl.startsWith("/assets/"), `Invalid demo asset URL '${assetUrl}' in ${ch.slug}`);
+          const diskFile = path.join(distDir, assetUrl.replace(/^\/+/, ""));
+          assert.ok(fs.existsSync(diskFile) && fs.statSync(diskFile).size > 0, `Missing built demo asset '${assetUrl}'`);
+        }
+      }
+      if (sec.cast) totalMedia += 1;
+      if (sec.widget) totalWidgets += 1;
+    }
+    if (hasOut) chaptersWithOutput += 1;
+  }
+
+  assert.ok(chaptersWithOutput >= 12, `Expected >= 12 chapters with verified outputs, found ${chaptersWithOutput}`);
+  assert.ok(totalMedia >= 6, `Expected >= 6 visual demos/casts across docs, found ${totalMedia}`);
+  assert.ok(totalWidgets >= 2, `Expected >= 2 inline live protocol simulator widgets, found ${totalWidgets}`);
+  console.log(
+    `[verify] Docs Standard v2: OK (${chapters.length} chapters, ${totalOutputs} verified outputs across ${chaptersWithOutput} chapters, ${totalMedia} captures/casts, ${totalWidgets} inline simulators)`
+  );
+}
+
 await verifyProtocolSimulator();
+await verifyDocsStructureV2();
 verifyBuiltAssets();
 verifyDocsAndCodeBlocks();
 checkHtmlEntities();
