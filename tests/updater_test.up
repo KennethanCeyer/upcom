@@ -373,6 +373,16 @@ test "upcom updater: certutil parser, windows atomic swap, zip error, and arch f
     _ = os.setEnv("UPCOM_UPDATE_MOCK_JSON", "[]")
     assertEq(updCmdUpgrade(["--version"]), 1)
     assertEq(updCmdUpgrade(["--check", "--pre", "--json"]), 1)
+    # Exercise updHomeDir USERPROFILE & cwd fallbacks
+    savedH = os.env("HOME")
+    savedU = os.env("USERPROFILE")
+    _ = os.setEnv("HOME", "")
+    _ = os.setEnv("USERPROFILE", "/tmp/win-prof")
+    assertEq(updHomeDir(), "/tmp/win-prof")
+    _ = os.setEnv("USERPROFILE", "")
+    assert(updHomeDir() != "")
+    _ = os.setEnv("HOME", savedH)
+    _ = os.setEnv("USERPROFILE", savedU)
     upcomClearUpdEnv()
     updRemoveTree("")
 

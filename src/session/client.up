@@ -608,18 +608,27 @@ class GroupClient {
                     return false
                 }
                 done = fileMarkChunkRaw(fs, chunkIdx, ctLen, this.ensureReceivedDir(), this.shaAccel)
-            } else {
-                if !this.channel.sess.openE2eeChunk(tid, chunkIdx, bodyPtr, metaLen, ctPtr, ctLen, e2eeTagPtr, ctPtr) {
-                    return false
+                if done {
+                    doneEnv = WireEnvelope()
+                    doneEnv.kind = "file"
+                    doneEnv.fromPeer = fromPeer
+                    doneEnv.toPeer = toPeer
+                    doneEnv.channel = fs.channel
+                    doneEnv.fileName = fs.fileName
+                    doneEnv.fileSize = fs.expectedSize
+                    doneEnv.fileSha256 = fs.expectedSha256
+                    doneEnv.body = fs.savedPath
+                    doneEnv.timestampMs = time.nowMs()
+                    this.inbox.push(doneEnv)
+                    this.pendingInbox.push(doneEnv)
                 }
-                done = fileAcceptChunkRaw(fs, chunkIdx, ctPtr, ctLen, this.ensureReceivedDir(), this.shaAccel)
+                return true
             }
-        } else {
-            if !this.channel.sess.openE2eeChunk(tid, chunkIdx, bodyPtr, metaLen, ctPtr, ctLen, e2eeTagPtr, ctPtr) {
-                return false
-            }
-            done = fileAcceptChunkRaw(fs, chunkIdx, ctPtr, ctLen, this.ensureReceivedDir(), this.shaAccel)
         }
+        if !this.channel.sess.openE2eeChunk(tid, chunkIdx, bodyPtr, metaLen, ctPtr, ctLen, e2eeTagPtr, ctPtr) {
+            return false
+        }
+        done = fileAcceptChunkRaw(fs, chunkIdx, ctPtr, ctLen, this.ensureReceivedDir(), this.shaAccel)
         if done {
             doneEnv = WireEnvelope()
             doneEnv.kind = "file"
