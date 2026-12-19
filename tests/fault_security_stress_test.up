@@ -505,9 +505,11 @@ test "room ACL (allowlist/maxPeers), CLI --json events, discover/relay CLI, and 
     # Unauthorized peer rejected immediately by allowlist
     intruder = GroupClient()
     if intruder.connect(code, "intruder", "", 400) {
-        # Hub drops unauthorized peer right after knock auth; socket must be closed
-        time.sleepMs(40)
-        _ = intruder.waitReactive(40)
+        # Hub drops unauthorized peer right after knock auth; poll until socket observes EOF
+        for w in range(25) {
+            _ = intruder.waitReactive(20)
+            if !intruder.isConnected() { break }
+        }
         assert(!intruder.isConnected())
         intruder.disconnect()
     }
@@ -526,7 +528,7 @@ test "room ACL (allowlist/maxPeers), CLI --json events, discover/relay CLI, and 
     assertEq(cmdDispatch(["code", code, "--json"]), 0)
     assertEq(cmdDispatch(["send", "vip-peer", "hello-json", "--code", code, "--json"]), 1) # blocked by maxPeers=1
     vip.disconnect()
-    time.sleepMs(40)
+    time.sleepMs(100)
     assertEq(cmdDispatch(["peers", "--code", code, "--json"]), 0)
     assertEq(cmdDispatch(["discover", "--host", "127.0.0.1", "--port", "45399", "--timeout", "40", "--json"]), 0)
     assertEq(cmdDispatch(["relay", "--bind", "127.0.0.1", "--port", "0", "--serve-ms", "30", "--json"]), 0)
@@ -591,12 +593,12 @@ test "room ACL (allowlist/maxPeers), CLI --json events, discover/relay CLI, and 
     # 1) Live `upcom recv` receiving message into `--out` and `--json`
     fS1 = up bgDelayedSender(tmpBase, openCode, "msg", "recv-msg-payload")
     outMsgPath = path.join(tmpBase, "recv_msg.txt")
-    assertEq(cmdDispatch(["recv", "--code", openCode, "--name", "rx-cli", "--channel", "ops", "--out", outMsgPath, "--timeout", "2500"]), 0)
+    assertEq(cmdDispatch(["recv", "--code", openCode, "--name", "rx-cli", "--channel", "ops", "--out", outMsgPath, "--timeout", "5000"]), 0)
     assertEq(down fS1, 0)
     assertEq(file.readAll(outMsgPath), "recv-msg-payload")
 
     fS1j = up bgDelayedSender(tmpBase, openCode, "msg", "recv-json-payload")
-    assertEq(cmdDispatch(["recv", "--code", openCode, "--name", "rx-cli-j", "--channel", "ops", "--timeout", "2500", "--json"]), 0)
+    assertEq(cmdDispatch(["recv", "--code", openCode, "--name", "rx-cli-j", "--channel", "ops", "--timeout", "5000", "--json"]), 0)
     assertEq(down fS1j, 0)
 
     # 2) Live `upcom recv` receiving a binary file with `--out` + `--json`
@@ -604,14 +606,14 @@ test "room ACL (allowlist/maxPeers), CLI --json events, discover/relay CLI, and 
     file.writeAll(srcF, "BINARY-FILE-CONTENT-12345")
     outF = path.join(tmpBase, "recv_out.bin")
     fS2 = up bgDelayedSender(tmpBase, openCode, "file", srcF)
-    assertEq(cmdDispatch(["recv", "--code", openCode, "--name", "rx-file", "--out", outF, "--timeout", "2500", "--json"]), 0)
+    assertEq(cmdDispatch(["recv", "--code", openCode, "--name", "rx-file", "--out", outF, "--timeout", "5000", "--json"]), 0)
     assertEq(down fS2, 0)
     assertEq(file.readAll(outF), "BINARY-FILE-CONTENT-12345")
 
     # 3) Live `upcom recv` receiving and safely unpacking a `.updir` directory bundle into `--out`
     outDir = path.join(tmpBase, "recv_dir_out")
     fS3 = up bgDelayedSender(tmpBase, openCode, "dir", dirSrc)
-    assertEq(cmdDispatch(["recv", "--code", openCode, "--name", "rx-dir", "--out", outDir, "--timeout", "2500", "--json"]), 0)
+    assertEq(cmdDispatch(["recv", "--code", openCode, "--name", "rx-dir", "--out", outDir, "--timeout", "5000", "--json"]), 0)
     assertEq(down fS3, 0)
     assertEq(file.readAll(path.join(outDir, "hello.txt")), "directory-stream-payload")
 

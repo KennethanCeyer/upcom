@@ -326,8 +326,9 @@ class GroupHub {
     func handleTcpAccept() -> nil {
         cfd = net.acceptNb(this.tcpListenFd)
         if cfd < 0 { return }
-        if this.paused || (this.policy.maxPeers > 0 && len(this.peers) >= this.policy.maxPeers) { net.closeFd(cfd); return }
+        if this.paused { net.closeFd(cfd); return }
         this.pruneStalePeers()
+        if this.policy.maxPeers > 0 && len(this.peers) >= this.policy.maxPeers { net.closeFd(cfd); return }
         ch = peerAcceptAuth(cfd, this.roomKey, this.hostName, this.peerNames(), this.limiter, 2000)
         if !ch.ok { return }
         if this.isDenied(ch.remotePeer, ch.remoteHost) { net.closeFd(ch.fd); return }
@@ -711,8 +712,9 @@ class GroupHub {
         if this.ipcListenFd < 0 { return }
         cfd = net.acceptNb(this.ipcListenFd)
         if cfd < 0 { return }
-        if this.paused || (this.policy.maxPeers > 0 && len(this.peers) >= this.policy.maxPeers) { net.closeFd(cfd); return }
+        if this.paused { net.closeFd(cfd); return }
         this.pruneStalePeers()
+        if this.policy.maxPeers > 0 && len(this.peers) >= this.policy.maxPeers { net.closeFd(cfd); return }
         ch = peerAcceptIpcAuth(cfd, this.roomKey, this.hostName, this.peerNames(), this.limiter, 2000)
         if !ch.ok { return }
         if this.isDenied(ch.remotePeer, ch.remoteHost) { net.closeFd(ch.fd); return }
