@@ -20,6 +20,22 @@ func sha256CUpdate(ctx: Ptr, data: Ptr, n: int64) -> int32
 @c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "SHA256_Final")
 func sha256CFinal(out32: Ptr, ctx: Ptr) -> int32
 
+## macOS CommonCrypto `CC_SHA256` binding built into `libSystem.B.dylib` for Apple Silicon hardware SHA2-CE acceleration.
+@c.extern(lib = "libSystem.B.dylib", sym = "CC_SHA256")
+func ccSha256OneShot(data: Ptr, n: int32, out32: Ptr) -> Ptr
+
+## macOS CommonCrypto `CC_SHA256_Init` binding for O(1)-RAM streaming SHA-256 on macOS clients.
+@c.extern(lib = "libSystem.B.dylib", sym = "CC_SHA256_Init")
+func ccSha256Init(ctx: Ptr) -> int32
+
+## macOS CommonCrypto `CC_SHA256_Update` binding for O(1)-RAM streaming SHA-256 on macOS clients.
+@c.extern(lib = "libSystem.B.dylib", sym = "CC_SHA256_Update")
+func ccSha256Update(ctx: Ptr, data: Ptr, n: int32) -> int32
+
+## macOS CommonCrypto `CC_SHA256_Final` binding for O(1)-RAM streaming SHA-256 on macOS clients.
+@c.extern(lib = "libSystem.B.dylib", sym = "CC_SHA256_Final")
+func ccSha256Final(out32: Ptr, ctx: Ptr) -> int32
+
 ## Lazy OpenSSL `EVP_CIPHER_CTX_new` binding for Linux client AVX2/AVX-512 RFC 8439 ChaCha20-Poly1305 acceleration.
 @c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "EVP_CIPHER_CTX_new")
 func evpCCtxNew() -> Ptr
@@ -258,10 +274,24 @@ func sha256RawHex(data: Ptr, dataLen: int) -> str {
     return aeadBytesToHex(op, 32)
 }
 
-## Pre-resolves the optional Linux `libcrypto` SHA-256 (one-shot + streaming) and EVP ChaCha20-Poly1305 symbols on client connections (never runs on macOS/Windows or host).
+## Returns true when running on macOS/Darwin where Apple CommonCrypto `CC_SHA256` is built into `libSystem.B.dylib`.
+func sha256IsDarwin() -> bool {
+    p = os.platform().toLower()
+    return p.contains("darwin") || p.contains("mac")
+}
+
+## Pre-resolves optional hardware SHA-256 (Linux `libcrypto` or macOS CommonCrypto) and Linux OpenSSL EVP ChaCha20-Poly1305 on client connections (never runs on host).
 func sha256WarmAccel() -> nil {
-    if !os.platform().toLower().contains("linux") || !c.has_sym("libcrypto.so.3|libcrypto.so.1.1", "SHA256") { return }
     b = c.alloc(32); b.zero(); out = c.alloc(32)
+    if sha256IsDarwin() && c.has_sym("libSystem.B.dylib", "CC_SHA256") {
+        _ = ccSha256OneShot(b.ptr(), 0, out.ptr())
+        sctx = c.alloc(256)
+        _ = ccSha256Init(sctx.ptr())
+        _ = ccSha256Update(sctx.ptr(), b.ptr(), 0)
+        _ = ccSha256Final(out.ptr(), sctx.ptr())
+        return
+    }
+    if !os.platform().toLower().contains("linux") || !c.has_sym("libcrypto.so.3|libcrypto.so.1.1", "SHA256") { return }
     _ = sha256CLibCrypto(b.ptr(), 0, out.ptr())
     if c.has_sym("libcrypto.so.3|libcrypto.so.1.1", "SHA256_Init") {
         sctx = c.alloc(256)
@@ -280,46 +310,57 @@ func sha256WarmAccel() -> nil {
     evpCCtxFree(ctx)
 }
 
-## Initializes a streaming OpenSSL `SHA256_CTX` buffer (`>= 256` bytes) for incremental chunk hashing.
-## @param ctx Caller-provided 256-byte `SHA256_CTX` pointer.
+## Initializes a streaming hardware SHA-256 context buffer (`>= 256` bytes) on Linux (`libcrypto`) or macOS (`CommonCrypto`).
+## @param ctx Caller-provided 256-byte context pointer.
 ## @returns True on success.
 func sha256StreamInit(ctx: Ptr) -> bool {
+    if sha256IsDarwin() { return int(ccSha256Init(ctx)) == 1 }
     return int(sha256CInit(ctx)) == 1
 }
 
-## Feeds `n` raw bytes into an active streaming OpenSSL `SHA256_CTX`.
-## @param ctx Active `SHA256_CTX` pointer.
+## Feeds `n` raw bytes into an active streaming SHA-256 context on Linux or macOS.
+## @param ctx Active SHA-256 context pointer.
 ## @param data Input byte pointer.
 ## @param n Byte count.
 ## @returns True on success.
 func sha256StreamUpdate(ctx: Ptr, data: Ptr, n: int) -> bool {
     if n <= 0 { return true }
+    if sha256IsDarwin() { return int(ccSha256Update(ctx, data, n)) == 1 }
     return int(sha256CUpdate(ctx, data, n)) == 1
 }
 
-## Finalizes a streaming OpenSSL `SHA256_CTX` and returns the 64-character lowercase hex digest.
-## @param ctx Active `SHA256_CTX` pointer.
+## Finalizes a streaming SHA-256 context on Linux or macOS and returns the 64-character lowercase hex digest.
+## @param ctx Active SHA-256 context pointer.
 ## @param out32 Caller-provided 32-byte digest output pointer.
 ## @returns 64-character lowercase hex SHA-256 digest.
 func sha256StreamFinalHex(ctx: Ptr, out32: Ptr) -> str {
-    _ = sha256CFinal(out32, ctx)
+    if sha256IsDarwin() {
+        _ = ccSha256Final(out32, ctx)
+    } else {
+        _ = sha256CFinal(out32, ctx)
+    }
     return aeadBytesToHex(out32, 32)
 }
 
-## Returns true when hardware-accelerated Linux OpenSSL `SHA256` is available on the client OS.
+## Returns true when hardware-accelerated client SHA-256 (Linux OpenSSL `SHA256` or macOS `CC_SHA256`) is available.
 func sha256AccelAvailable() -> bool {
+    if sha256IsDarwin() { return c.has_sym("libSystem.B.dylib", "CC_SHA256") }
     return os.platform().toLower().contains("linux") && c.has_sym("libcrypto.so.3|libcrypto.so.1.1", "SHA256")
 }
 
-## Computes SHA-256 (hardware OpenSSL when `useAccel` is true, else pure-up FIPS 180-4) over `n` raw bytes at `data` into `out32` for concurrent `up`/`down` overlap.
+## Computes SHA-256 (hardware OpenSSL/CommonCrypto when `useAccel` is true, else pure-up FIPS 180-4) over `n` raw bytes at `data` into `out32` for concurrent `up`/`down` overlap.
 ## @param data Raw binary input pointer.
 ## @param n Byte length to hash.
 ## @param out32 32-byte digest output pointer.
-## @param useAccel True to use hardware-accelerated OpenSSL `SHA256`; false for pure-up SHA-256.
+## @param useAccel True to use hardware-accelerated SHA-256; false for pure-up SHA-256.
 ## @returns `1` upon completion.
 func sha256BgCompute(data: Ptr, n: int, out32: Ptr, useAccel: bool) -> int {
     if useAccel {
-        _ = sha256CLibCrypto(data, n, out32)
+        if sha256IsDarwin() {
+            _ = ccSha256OneShot(data, n, out32)
+        } else {
+            _ = sha256CLibCrypto(data, n, out32)
+        }
     } else {
         sha256RawPure(data, n, out32)
     }
@@ -335,7 +376,11 @@ func sha256RawHexFast(data: Ptr, dataLen: int, useAccel: bool) -> str {
     out = c.alloc(32)
     op = out.ptr()
     if useAccel && dataLen >= 16384 {
-        _ = sha256CLibCrypto(data, dataLen, op)
+        if sha256IsDarwin() {
+            _ = ccSha256OneShot(data, dataLen, op)
+        } else {
+            _ = sha256CLibCrypto(data, dataLen, op)
+        }
     } else {
         sha256RawPure(data, dataLen, op)
     }

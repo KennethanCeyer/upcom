@@ -237,6 +237,21 @@ test "raw_io buffers and protocol v2 binary envelope codec with multiplexed chan
         }
         net.closeFd(uSrv)
     }
+    tSrv = net.listenReuse("127.0.0.1", 0, 4)
+    if tSrv >= 0 {
+        tPort = net.port(tSrv)
+        tCli = net.connect("127.0.0.1", tPort)
+        if tCli >= 0 {
+            tAcc = net.acceptNb(tSrv)
+            if tAcc >= 0 {
+                assertEq(rawWriteStr(tCli, "hello-raw-str"), 13)
+                assertEq(rawReadStr(tAcc, 64), "hello-raw-str")
+                net.closeFd(tAcc)
+            }
+            net.closeFd(tCli)
+        }
+        net.closeFd(tSrv)
+    }
 
     rb = RawByteBuf(64)
     rb.appendStr("line1\nline2\n")
@@ -880,6 +895,10 @@ test "live tcp v2 binary aead p2p relay, multiplexed channels, streaming 140KiB 
     assertEq(len(mcpSt.hubs), 0)
     docResp = mcpHandleLine(mcpSt, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"upcom_doctor\",\"arguments\":{}}}")
     assertTrue(docResp.contains("v2-aead-bin"))
+    assertTrue(mcpHandleLine(mcpSt, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\"}").contains("\"result\""))
+    assertTrue(mcpHandleLine(mcpSt, "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"no/such\"}").contains("-32601"))
+    assertTrue(mcpHandleLine(mcpSt, "{not-json").contains("-32700"))
+    assertEq(mcpHandleLine(mcpSt, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"), "")
 
     c2.disconnect()
     assertTrue(fileLoadPartialState("tx-save-on-dc", c2.ensureReceivedDir()).binaryMode)

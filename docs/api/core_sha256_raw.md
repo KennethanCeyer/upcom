@@ -38,6 +38,38 @@ func sha256CFinal(out32: Ptr, ctx: Ptr) -> int32
 
 Lazy OpenSSL `SHA256_Final` binding for L2-cache-hot streaming chunk SHA-256 on Linux clients.
 
+### `ccSha256OneShot`
+
+```up
+func ccSha256OneShot(data: Ptr, n: int32, out32: Ptr) -> Ptr
+```
+
+macOS CommonCrypto `CC_SHA256` binding built into `libSystem.B.dylib` for Apple Silicon hardware SHA2-CE acceleration.
+
+### `ccSha256Init`
+
+```up
+func ccSha256Init(ctx: Ptr) -> int32
+```
+
+macOS CommonCrypto `CC_SHA256_Init` binding for O(1)-RAM streaming SHA-256 on macOS clients.
+
+### `ccSha256Update`
+
+```up
+func ccSha256Update(ctx: Ptr, data: Ptr, n: int32) -> int32
+```
+
+macOS CommonCrypto `CC_SHA256_Update` binding for O(1)-RAM streaming SHA-256 on macOS clients.
+
+### `ccSha256Final`
+
+```up
+func ccSha256Final(out32: Ptr, ctx: Ptr) -> int32
+```
+
+macOS CommonCrypto `CC_SHA256_Final` binding for O(1)-RAM streaming SHA-256 on macOS clients.
+
 ### `evpCCtxNew`
 
 ```up
@@ -147,13 +179,21 @@ Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes at `data
 
 **Returns:** 64-character lowercase hex SHA-256 digest.
 
+### `sha256IsDarwin`
+
+```up
+func sha256IsDarwin() -> bool
+```
+
+Returns true when running on macOS/Darwin where Apple CommonCrypto `CC_SHA256` is built into `libSystem.B.dylib`.
+
 ### `sha256WarmAccel`
 
 ```up
 func sha256WarmAccel()
 ```
 
-Pre-resolves the optional Linux `libcrypto` SHA-256 (one-shot + streaming) and EVP ChaCha20-Poly1305 symbols on client connections (never runs on macOS/Windows or host).
+Pre-resolves optional hardware SHA-256 (Linux `libcrypto` or macOS CommonCrypto) and Linux OpenSSL EVP ChaCha20-Poly1305 on client connections (never runs on host).
 
 ### `sha256StreamInit`
 
@@ -161,11 +201,11 @@ Pre-resolves the optional Linux `libcrypto` SHA-256 (one-shot + streaming) and E
 func sha256StreamInit(ctx: Ptr) -> bool
 ```
 
-Initializes a streaming OpenSSL `SHA256_CTX` buffer (`>= 256` bytes) for incremental chunk hashing.
+Initializes a streaming hardware SHA-256 context buffer (`>= 256` bytes) on Linux (`libcrypto`) or macOS (`CommonCrypto`).
 
 | Parameter | Description |
 | --- | --- |
-| `ctx` | Caller-provided 256-byte `SHA256_CTX` pointer. |
+| `ctx` | Caller-provided 256-byte context pointer. |
 
 **Returns:** True on success.
 
@@ -175,11 +215,11 @@ Initializes a streaming OpenSSL `SHA256_CTX` buffer (`>= 256` bytes) for increme
 func sha256StreamUpdate(ctx: Ptr, data: Ptr, n: int) -> bool
 ```
 
-Feeds `n` raw bytes into an active streaming OpenSSL `SHA256_CTX`.
+Feeds `n` raw bytes into an active streaming SHA-256 context on Linux or macOS.
 
 | Parameter | Description |
 | --- | --- |
-| `ctx` | Active `SHA256_CTX` pointer. |
+| `ctx` | Active SHA-256 context pointer. |
 | `data` | Input byte pointer. |
 | `n` | Byte count. |
 
@@ -191,11 +231,11 @@ Feeds `n` raw bytes into an active streaming OpenSSL `SHA256_CTX`.
 func sha256StreamFinalHex(ctx: Ptr, out32: Ptr) -> str
 ```
 
-Finalizes a streaming OpenSSL `SHA256_CTX` and returns the 64-character lowercase hex digest.
+Finalizes a streaming SHA-256 context on Linux or macOS and returns the 64-character lowercase hex digest.
 
 | Parameter | Description |
 | --- | --- |
-| `ctx` | Active `SHA256_CTX` pointer. |
+| `ctx` | Active SHA-256 context pointer. |
 | `out32` | Caller-provided 32-byte digest output pointer. |
 
 **Returns:** 64-character lowercase hex SHA-256 digest.
@@ -206,7 +246,7 @@ Finalizes a streaming OpenSSL `SHA256_CTX` and returns the 64-character lowercas
 func sha256AccelAvailable() -> bool
 ```
 
-Returns true when hardware-accelerated Linux OpenSSL `SHA256` is available on the client OS.
+Returns true when hardware-accelerated client SHA-256 (Linux OpenSSL `SHA256` or macOS `CC_SHA256`) is available.
 
 ### `sha256BgCompute`
 
@@ -214,14 +254,14 @@ Returns true when hardware-accelerated Linux OpenSSL `SHA256` is available on th
 func sha256BgCompute(data: Ptr, n: int, out32: Ptr, useAccel: bool) -> int
 ```
 
-Computes SHA-256 (hardware OpenSSL when `useAccel` is true, else pure-up FIPS 180-4) over `n` raw bytes at `data` into `out32` for concurrent `up`/`down` overlap.
+Computes SHA-256 (hardware OpenSSL/CommonCrypto when `useAccel` is true, else pure-up FIPS 180-4) over `n` raw bytes at `data` into `out32` for concurrent `up`/`down` overlap.
 
 | Parameter | Description |
 | --- | --- |
 | `data` | Raw binary input pointer. |
 | `n` | Byte length to hash. |
 | `out32` | 32-byte digest output pointer. |
-| `useAccel` | True to use hardware-accelerated OpenSSL `SHA256`; false for pure-up SHA-256. |
+| `useAccel` | True to use hardware-accelerated SHA-256; false for pure-up SHA-256. |
 
 **Returns:** `1` upon completion.
 
