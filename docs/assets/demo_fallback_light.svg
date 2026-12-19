@@ -92,444 +92,444 @@ text { font-family: Roboto Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, 
 @keyframes k43 { 0%, 72.677% { opacity: 0; } 72.678%, 100% { opacity: 1; } }
 #f43 { animation: k43 6.588s linear infinite; }
 </style>
-<rect x="0.5" y="0.5" width="717" height="446" rx="10" fill="#ffffff" stroke="#eaeaea" stroke-width="1"/>
-<path d="M 1 10.5 Q 1 1 10.5 1 L 707 1 Q 717 1 717 10.5 L 717 38 L 1 38 Z" fill="#fafafa"/>
-<line x1="1" y1="38" x2="717" y2="38" stroke="#eaeaea" stroke-width="1"/>
-<circle cx="20" cy="19" r="4.5" fill="#101216" opacity="0.22"/>
-<circle cx="35" cy="19" r="4.5" fill="#101216" opacity="0.22"/>
-<circle cx="50" cy="19" r="4.5" fill="#101216" opacity="0.22"/>
+<rect x="0.5" y="0.5" width="717" height="446" rx="10" fill="#FFFFFF" stroke="#DFE2E7" stroke-width="1"/>
+<path d="M 1 10.5 Q 1 1 10.5 1 L 707 1 Q 717 1 717 10.5 L 717 38 L 1 38 Z" fill="#F3F4F6"/>
+<line x1="1" y1="38" x2="717" y2="38" stroke="#DFE2E7" stroke-width="1"/>
+<circle cx="20" cy="19" r="4.5" fill="#0E131B" opacity="0.22"/>
+<circle cx="35" cy="19" r="4.5" fill="#0E131B" opacity="0.22"/>
+<circle cx="50" cy="19" r="4.5" fill="#0E131B" opacity="0.22"/>
 <g id="f0" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text>
-<rect x="38.9" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text>
+<rect x="38.9" y="58.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f1" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text>
-<rect x="55.7" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">up</text>
+<rect x="55.7" y="58.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f2" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upco</text>
-<rect x="72.6" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upco</text>
+<rect x="72.6" y="58.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f3" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text>
-<rect x="89.4" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text>
+<rect x="89.4" y="58.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f4" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">do</text>
-<rect x="106.3" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">do</text>
+<rect x="106.3" y="58.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f5" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doct</text>
-<rect x="123.1" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doct</text>
+<rect x="123.1" y="58.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f6" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<rect x="140.0" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<rect x="140.0" y="58.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f7" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<rect x="22.0" y="78.7" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<rect x="22.0" y="78.7" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f8" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<rect x="22.0" y="120.2" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<rect x="22.0" y="120.2" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f9" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<rect x="22.0" y="161.6" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<rect x="22.0" y="161.6" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f10" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<rect x="22.0" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<rect x="22.0" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f11" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text>
-<rect x="38.9" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text>
+<rect x="38.9" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f12" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">up</text>
-<rect x="55.7" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">up</text>
+<rect x="55.7" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f13" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upco</text>
-<rect x="72.6" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upco</text>
+<rect x="72.6" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f14" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text>
-<rect x="89.4" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text>
+<rect x="89.4" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f15" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">jo</text>
-<rect x="106.3" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">jo</text>
+<rect x="106.3" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f16" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text>
-<rect x="123.1" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text>
+<rect x="123.1" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f17" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5</text>
-<rect x="140.0" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5</text>
+<rect x="140.0" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f18" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 500</text>
-<rect x="156.8" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 500</text>
+<rect x="156.8" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f19" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-</text>
-<rect x="173.7" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-</text>
+<rect x="173.7" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f20" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-98</text>
-<rect x="190.6" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-98</text>
+<rect x="190.6" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f21" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-988J</text>
-<rect x="207.4" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-988J</text>
+<rect x="207.4" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f22" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-988J-Q</text>
-<rect x="224.3" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-988J-Q</text>
+<rect x="224.3" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f23" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-988J-QSK</text>
-<rect x="241.1" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-988J-QSK</text>
+<rect x="241.1" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f24" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-988J-QSKP-</text>
-<rect x="258.0" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-988J-QSKP-</text>
+<rect x="258.0" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f25" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-988J-QSKP-0B</text>
-<rect x="274.8" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-988J-QSKP-0B</text>
+<rect x="274.8" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f26" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-988J-QSKP-0BB5</text>
-<rect x="291.7" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-988J-QSKP-0BB5</text>
+<rect x="291.7" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f27" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-988J-QSKP-0BB5-G</text>
-<rect x="308.6" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-988J-QSKP-0BB5-G</text>
+<rect x="308.6" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f28" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-988J-QSKP-0BB5-G53</text>
-<rect x="325.4" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-988J-QSKP-0BB5-G53</text>
+<rect x="325.4" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f29" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-988J-QSKP-0BB5-G537-</text>
-<rect x="342.3" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-988J-QSKP-0BB5-G537-</text>
+<rect x="342.3" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f30" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-988J-QSKP-0BB5-G537-4T</text>
-<rect x="359.1" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-988J-QSKP-0BB5-G537-4T</text>
+<rect x="359.1" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f31" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-988J-QSKP-0BB5-G537-4T45</text>
-<rect x="376.0" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-988J-QSKP-0BB5-G537-4T45</text>
+<rect x="376.0" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f32" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-988J-QSKP-0BB5-G537-4T45-J</text>
-<rect x="392.8" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-988J-QSKP-0BB5-G537-4T45-J</text>
+<rect x="392.8" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f33" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-988J-QSKP-0BB5-G537-4T45-JG</text>
-<rect x="409.7" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-988J-QSKP-0BB5-G537-4T45-JG</text>
+<rect x="409.7" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f34" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-988J-QSKP-0BB5-G537-4T45-JG </text><text x="409.7" y="215.0" fill="#ca8a04">--</text>
-<rect x="426.5" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-988J-QSKP-0BB5-G537-4T45-JG </text><text x="409.7" y="215.0" fill="#9A5D06">--</text>
+<rect x="426.5" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f35" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-988J-QSKP-0BB5-G537-4T45-JG </text><text x="409.7" y="215.0" fill="#ca8a04">--ti</text>
-<rect x="443.4" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-988J-QSKP-0BB5-G537-4T45-JG </text><text x="409.7" y="215.0" fill="#9A5D06">--ti</text>
+<rect x="443.4" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f36" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-988J-QSKP-0BB5-G537-4T45-JG </text><text x="409.7" y="215.0" fill="#ca8a04">--time</text>
-<rect x="460.3" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-988J-QSKP-0BB5-G537-4T45-JG </text><text x="409.7" y="215.0" fill="#9A5D06">--time</text>
+<rect x="460.3" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f37" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-988J-QSKP-0BB5-G537-4T45-JG </text><text x="409.7" y="215.0" fill="#ca8a04">--timeou</text>
-<rect x="477.1" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-988J-QSKP-0BB5-G537-4T45-JG </text><text x="409.7" y="215.0" fill="#9A5D06">--timeou</text>
+<rect x="477.1" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f38" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-988J-QSKP-0BB5-G537-4T45-JG </text><text x="409.7" y="215.0" fill="#ca8a04">--timeout</text>
-<rect x="494.0" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-988J-QSKP-0BB5-G537-4T45-JG </text><text x="409.7" y="215.0" fill="#9A5D06">--timeout</text>
+<rect x="494.0" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f39" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-988J-QSKP-0BB5-G537-4T45-JG </text><text x="409.7" y="215.0" fill="#ca8a04">--timeout</text><text x="485.5" y="215.0" fill="#101216"> 50</text>
-<rect x="510.8" y="203.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-988J-QSKP-0BB5-G537-4T45-JG </text><text x="409.7" y="215.0" fill="#9A5D06">--timeout</text><text x="485.5" y="215.0" fill="#0E131B"> 50</text>
+<rect x="510.8" y="203.0" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f40" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-988J-QSKP-0BB5-G537-4T45-JG </text><text x="409.7" y="215.0" fill="#ca8a04">--timeout</text><text x="485.5" y="215.0" fill="#101216"> 500</text>
-<rect x="22.0" y="223.8" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-988J-QSKP-0BB5-G537-4T45-JG </text><text x="409.7" y="215.0" fill="#9A5D06">--timeout</text><text x="485.5" y="215.0" fill="#0E131B"> 500</text>
+<rect x="22.0" y="223.8" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f41" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-988J-QSKP-0BB5-G537-4T45-JG </text><text x="409.7" y="215.0" fill="#ca8a04">--timeout</text><text x="485.5" y="215.0" fill="#101216"> 500</text>
-<text x="22.0" y="235.8" fill="#dc2626" class="b">err</text><text x="47.3" y="235.8" fill="#101216">  unable to reach 192.168.0.20:41234</text>
-<text x="22.0" y="256.5" fill="#101216">  </text><text x="38.9" y="256.5" fill="#101216" class="d">1. Same LAN: allow port 41234 on host (sudo ufw allow 41234/tcp)</text>
-<rect x="22.0" y="265.2" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-988J-QSKP-0BB5-G537-4T45-JG </text><text x="409.7" y="215.0" fill="#9A5D06">--timeout</text><text x="485.5" y="215.0" fill="#0E131B"> 500</text>
+<text x="22.0" y="235.8" fill="#BE3445" class="b">err</text><text x="47.3" y="235.8" fill="#0E131B">  unable to reach 192.168.0.20:41234</text>
+<text x="22.0" y="256.5" fill="#0E131B">  </text><text x="38.9" y="256.5" fill="#0E131B" class="d">1. Same LAN: allow port 41234 on host (sudo ufw allow 41234/tcp)</text>
+<rect x="22.0" y="265.2" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f42" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-988J-QSKP-0BB5-G537-4T45-JG </text><text x="409.7" y="215.0" fill="#ca8a04">--timeout</text><text x="485.5" y="215.0" fill="#101216"> 500</text>
-<text x="22.0" y="235.8" fill="#dc2626" class="b">err</text><text x="47.3" y="235.8" fill="#101216">  unable to reach 192.168.0.20:41234</text>
-<text x="22.0" y="256.5" fill="#101216">  </text><text x="38.9" y="256.5" fill="#101216" class="d">1. Same LAN: allow port 41234 on host (sudo ufw allow 41234/tcp)</text>
-<text x="22.0" y="277.2" fill="#101216">  </text><text x="38.9" y="277.2" fill="#101216" class="d">2. Router NAT: forward TCP/UDP 41234 to host, or run host on VPN IP (upcom hos</text>
-<text x="22.0" y="297.9" fill="#101216" class="d">t --ip &lt;tailscale-ip&gt;)</text>
-<text x="22.0" y="318.6" fill="#101216">  </text><text x="38.9" y="318.6" fill="#101216" class="d">3. SSH tunnel: ssh -N -L 41234:127.0.0.1:41234 &lt;user&gt;@192.168.0.20 then join 1</text>
-<text x="22.0" y="339.4" fill="#101216" class="d">27.0.0.1</text>
-<rect x="22.0" y="348.1" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-988J-QSKP-0BB5-G537-4T45-JG </text><text x="409.7" y="215.0" fill="#9A5D06">--timeout</text><text x="485.5" y="215.0" fill="#0E131B"> 500</text>
+<text x="22.0" y="235.8" fill="#BE3445" class="b">err</text><text x="47.3" y="235.8" fill="#0E131B">  unable to reach 192.168.0.20:41234</text>
+<text x="22.0" y="256.5" fill="#0E131B">  </text><text x="38.9" y="256.5" fill="#0E131B" class="d">1. Same LAN: allow port 41234 on host (sudo ufw allow 41234/tcp)</text>
+<text x="22.0" y="277.2" fill="#0E131B">  </text><text x="38.9" y="277.2" fill="#0E131B" class="d">2. Router NAT: forward TCP/UDP 41234 to host, or run host on VPN IP (upcom hos</text>
+<text x="22.0" y="297.9" fill="#0E131B" class="d">t --ip &lt;tailscale-ip&gt;)</text>
+<text x="22.0" y="318.6" fill="#0E131B">  </text><text x="38.9" y="318.6" fill="#0E131B" class="d">3. SSH tunnel: ssh -N -L 41234:127.0.0.1:41234 &lt;user&gt;@192.168.0.20 then join 1</text>
+<text x="22.0" y="339.4" fill="#0E131B" class="d">27.0.0.1</text>
+<rect x="22.0" y="348.1" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 <g id="f43" class="fr">
-<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">upcom</text><text x="81.0" y="70.0" fill="#101216"> </text><text x="89.4" y="70.0" fill="#0891b2">doctor</text>
-<text x="22.0" y="90.7" fill="#0891b2" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#101216">  </text><text x="140.0" y="90.7" fill="#101216" class="d">network &amp; firewall check</text>
-<text x="22.0" y="111.4" fill="#71717a">────────────────────────────────────────────────────</text>
-<text x="22.0" y="132.2" fill="#101216">  </text><text x="38.9" y="132.2" fill="#101216" class="d">local ip    </text><text x="140.0" y="132.2" fill="#101216">192.168.0.10</text>
-<text x="22.0" y="152.9" fill="#16a34a" class="b">ok</text><text x="38.9" y="152.9" fill="#101216">   tcp listener bind</text>
-<text x="22.0" y="173.6" fill="#16a34a" class="b">ok</text><text x="38.9" y="173.6" fill="#101216">   udp probe bind</text>
-<text x="22.0" y="194.3" fill="#101216">  </text><text x="38.9" y="194.3" fill="#101216" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#101216">file</text>
-<text x="22.0" y="215.0" fill="#0891b2" class="b">$</text><text x="30.4" y="215.0" fill="#101216"> </text><text x="38.9" y="215.0" fill="#101216" class="b">upcom</text><text x="81.0" y="215.0" fill="#101216"> </text><text x="89.4" y="215.0" fill="#0891b2">join</text><text x="123.1" y="215.0" fill="#101216"> 5001-988J-QSKP-0BB5-G537-4T45-JG </text><text x="409.7" y="215.0" fill="#ca8a04">--timeout</text><text x="485.5" y="215.0" fill="#101216"> 500</text>
-<text x="22.0" y="235.8" fill="#dc2626" class="b">err</text><text x="47.3" y="235.8" fill="#101216">  unable to reach 192.168.0.20:41234</text>
-<text x="22.0" y="256.5" fill="#101216">  </text><text x="38.9" y="256.5" fill="#101216" class="d">1. Same LAN: allow port 41234 on host (sudo ufw allow 41234/tcp)</text>
-<text x="22.0" y="277.2" fill="#101216">  </text><text x="38.9" y="277.2" fill="#101216" class="d">2. Router NAT: forward TCP/UDP 41234 to host, or run host on VPN IP (upcom hos</text>
-<text x="22.0" y="297.9" fill="#101216" class="d">t --ip &lt;tailscale-ip&gt;)</text>
-<text x="22.0" y="318.6" fill="#101216">  </text><text x="38.9" y="318.6" fill="#101216" class="d">3. SSH tunnel: ssh -N -L 41234:127.0.0.1:41234 &lt;user&gt;@192.168.0.20 then join 1</text>
-<text x="22.0" y="339.4" fill="#101216" class="d">27.0.0.1</text>
-<text x="22.0" y="360.1" fill="#0891b2" class="b">$</text>
-<rect x="38.9" y="348.1" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#07718A" class="b">$</text><text x="30.4" y="70.0" fill="#0E131B"> </text><text x="38.9" y="70.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="70.0" fill="#0E131B"> </text><text x="89.4" y="70.0" fill="#07718A">doctor</text>
+<text x="22.0" y="90.7" fill="#07718A" class="b">upcom doctor</text><text x="123.1" y="90.7" fill="#0E131B">  </text><text x="140.0" y="90.7" fill="#0E131B" class="d">network &amp; firewall check</text>
+<text x="22.0" y="111.4" fill="#5B6778">────────────────────────────────────────────────────</text>
+<text x="22.0" y="132.2" fill="#0E131B">  </text><text x="38.9" y="132.2" fill="#0E131B" class="d">local ip    </text><text x="140.0" y="132.2" fill="#0E131B">192.168.0.10</text>
+<text x="22.0" y="152.9" fill="#1E753E" class="b">ok</text><text x="38.9" y="152.9" fill="#0E131B">   tcp listener bind</text>
+<text x="22.0" y="173.6" fill="#1E753E" class="b">ok</text><text x="38.9" y="173.6" fill="#0E131B">   udp probe bind</text>
+<text x="22.0" y="194.3" fill="#0E131B">  </text><text x="38.9" y="194.3" fill="#0E131B" class="d">clipboard   </text><text x="140.0" y="194.3" fill="#0E131B">file</text>
+<text x="22.0" y="215.0" fill="#07718A" class="b">$</text><text x="30.4" y="215.0" fill="#0E131B"> </text><text x="38.9" y="215.0" fill="#0E131B" class="b">upcom</text><text x="81.0" y="215.0" fill="#0E131B"> </text><text x="89.4" y="215.0" fill="#07718A">join</text><text x="123.1" y="215.0" fill="#0E131B"> 5001-988J-QSKP-0BB5-G537-4T45-JG </text><text x="409.7" y="215.0" fill="#9A5D06">--timeout</text><text x="485.5" y="215.0" fill="#0E131B"> 500</text>
+<text x="22.0" y="235.8" fill="#BE3445" class="b">err</text><text x="47.3" y="235.8" fill="#0E131B">  unable to reach 192.168.0.20:41234</text>
+<text x="22.0" y="256.5" fill="#0E131B">  </text><text x="38.9" y="256.5" fill="#0E131B" class="d">1. Same LAN: allow port 41234 on host (sudo ufw allow 41234/tcp)</text>
+<text x="22.0" y="277.2" fill="#0E131B">  </text><text x="38.9" y="277.2" fill="#0E131B" class="d">2. Router NAT: forward TCP/UDP 41234 to host, or run host on VPN IP (upcom hos</text>
+<text x="22.0" y="297.9" fill="#0E131B" class="d">t --ip &lt;tailscale-ip&gt;)</text>
+<text x="22.0" y="318.6" fill="#0E131B">  </text><text x="38.9" y="318.6" fill="#0E131B" class="d">3. SSH tunnel: ssh -N -L 41234:127.0.0.1:41234 &lt;user&gt;@192.168.0.20 then join 1</text>
+<text x="22.0" y="339.4" fill="#0E131B" class="d">27.0.0.1</text>
+<text x="22.0" y="360.1" fill="#07718A" class="b">$</text>
+<rect x="38.9" y="348.1" width="8.4" height="16.7" fill="#1864CF" opacity="0.78"/>
 </g>
 </svg>

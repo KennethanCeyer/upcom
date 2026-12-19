@@ -22,251 +22,251 @@
   <rect x="0" y="0" width="1039" height="468" fill="#FFFFFF" />
 
   <!-- Left Panel: Host CLI (590x436) -->
-  <rect x="16" y="16" width="590" height="436" rx="12" fill="#FFFFFF" stroke="#E4E4E7" stroke-width="1" />
-  <line x1="16" y1="54" x2="606" y2="54" stroke="#E4E4E7" stroke-width="1" />
-  <circle cx="36" cy="35" r="4.5" fill="#E4E4E7" />
-  <circle cx="52" cy="35" r="4.5" fill="#E4E4E7" />
-  <circle cx="68" cy="35" r="4.5" fill="#E4E4E7" />
-  <text x="88" y="39" class="mono" font-size="12" fill="#5E5E66">studio-mac  upcom host --chat</text>
+  <rect x="16" y="16" width="590" height="436" rx="12" fill="#FFFFFF" stroke="#DFE2E7" stroke-width="1" />
+  <line x1="16" y1="54" x2="606" y2="54" stroke="#DFE2E7" stroke-width="1" />
+  <circle cx="36" cy="35" r="4.5" fill="#DFE2E7" />
+  <circle cx="52" cy="35" r="4.5" fill="#DFE2E7" />
+  <circle cx="68" cy="35" r="4.5" fill="#DFE2E7" />
+  <text x="88" y="39" class="mono" font-size="12" fill="#3D4858">studio-mac  upcom host --chat</text>
 
   <!-- Persistent CLI header lines -->
-  <text x="34" y="82" class="mono" font-size="13" fill="#8E8E96">$</text>
-  <text x="50" y="82" class="mono" font-size="13" font-weight="600" fill="#111113">upcom host --chat</text>
-  <text x="34" y="106" class="mono" font-size="13" font-weight="600" fill="#0E7490">upcom host</text>
-  <text x="128" y="106" class="mono" font-size="13" fill="#5E5E66">studio-mac ready</text>
-  <line x1="34" y1="116" x2="586" y2="116" stroke="#E4E4E7" stroke-width="1" />
-  <text x="44" y="136" class="mono" font-size="12.5" fill="#5E5E66">code</text>
-  <text x="140" y="136" class="mono" font-size="12.5" font-weight="600" fill="#15803D">461B-78A9-3T9P-8A75-GGSZ-B2G</text>
-  <text x="44" y="156" class="mono" font-size="12.5" fill="#5E5E66">join</text>
-  <text x="140" y="156" class="mono" font-size="12.5" fill="#111113">upcom join 461B-78A9-3T9P-8A75-GGSZ-B2G</text>
-  <text x="44" y="176" class="mono" font-size="12.5" fill="#5E5E66">mobile web</text>
-  <text x="140" y="176" class="mono" font-size="12.5" fill="#0E7490">http://192.168.0.10:43993/#code=461B-78A9...</text>
+  <text x="34" y="82" class="mono" font-size="13" fill="#596577">$</text>
+  <text x="50" y="82" class="mono" font-size="13" font-weight="600" fill="#0E131B">upcom host --chat</text>
+  <text x="34" y="106" class="mono" font-size="13" font-weight="600" fill="#07718A">upcom host</text>
+  <text x="128" y="106" class="mono" font-size="13" fill="#3D4858">studio-mac ready</text>
+  <line x1="34" y1="116" x2="586" y2="116" stroke="#DFE2E7" stroke-width="1" />
+  <text x="44" y="136" class="mono" font-size="12.5" fill="#3D4858">code</text>
+  <text x="140" y="136" class="mono" font-size="12.5" font-weight="600" fill="#1E753E">461B-78A9-3T9P-8A75-GGSZ-B2G</text>
+  <text x="44" y="156" class="mono" font-size="12.5" fill="#3D4858">join</text>
+  <text x="140" y="156" class="mono" font-size="12.5" fill="#0E131B">upcom join 461B-78A9-3T9P-8A75-GGSZ-B2G</text>
+  <text x="44" y="176" class="mono" font-size="12.5" fill="#3D4858">mobile web</text>
+  <text x="140" y="176" class="mono" font-size="12.5" fill="#07718A">http://192.168.0.10:43993/#code=461B-78A9...</text>
 
   <!-- Right Panel: Mobile Web UI (399x436) -->
-  <rect x="624" y="16" width="399" height="436" rx="16" fill="#FFFFFF" stroke="#E4E4E7" stroke-width="1" />
+  <rect x="624" y="16" width="399" height="436" rx="16" fill="#FFFFFF" stroke="#DFE2E7" stroke-width="1" />
   <!-- Browser URL bar -->
-  <rect x="640" y="28" width="367" height="28" rx="8" fill="#F5F5F6" />
-  <text x="656" y="46" class="mono" font-size="11.5" fill="#5E5E66">192.168.0.10:43993/#code=461B-78A9...</text>
+  <rect x="640" y="28" width="367" height="28" rx="8" fill="#F3F4F6" />
+  <text x="656" y="46" class="mono" font-size="11.5" fill="#3D4858">192.168.0.10:43993/#code=461B-78A9...</text>
   <!-- App Topbar -->
-  <line x1="624" y1="68" x2="1023" y2="68" stroke="#E4E4E7" stroke-width="1" />
-  <rect x="642" y="80" width="16" height="14" rx="3" fill="none" stroke="#111113" stroke-width="1.5" />
-  <polyline points="646,85 649,87.5 646,90" fill="none" stroke="#111113" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
-  <line x1="651" y1="90" x2="655" y2="90" stroke="#111113" stroke-width="1.4" stroke-linecap="round" />
-  <text x="666" y="92" class="mono" font-size="15" font-weight="600" fill="#111113">upcom</text>
-  <line x1="624" y1="108" x2="1023" y2="108" stroke="#E4E4E7" stroke-width="1" />
+  <line x1="624" y1="68" x2="1023" y2="68" stroke="#DFE2E7" stroke-width="1" />
+  <rect x="642" y="80" width="16" height="14" rx="3" fill="none" stroke="#0E131B" stroke-width="1.5" />
+  <polyline points="646,85 649,87.5 646,90" fill="none" stroke="#0E131B" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+  <line x1="651" y1="90" x2="655" y2="90" stroke="#0E131B" stroke-width="1.4" stroke-linecap="round" />
+  <text x="666" y="92" class="mono" font-size="15" font-weight="600" fill="#0E131B">upcom</text>
+  <line x1="624" y1="108" x2="1023" y2="108" stroke="#DFE2E7" stroke-width="1" />
 
   <!-- ================= SCENE 1: Host Ready & Web Auth Pre-filled ================= -->
   <g id="s1" class="fr">
     <!-- CLI prompt waiting -->
-    <text x="34" y="212" class="mono" font-size="13" font-weight="600" fill="#0E7490">studio-mac</text>
-    <text x="118" y="212" class="mono" font-size="13" fill="#8E8E96">&gt;</text>
-    <rect x="134" y="200" width="8" height="15" fill="#111113" class="blink" />
+    <text x="34" y="212" class="mono" font-size="13" font-weight="600" fill="#07718A">studio-mac</text>
+    <text x="118" y="212" class="mono" font-size="13" fill="#596577">&gt;</text>
+    <rect x="134" y="200" width="8" height="15" fill="#1864CF" class="blink" />
 
     <!-- Web Auth View -->
-    <text x="656" y="156" class="sans" font-size="19" font-weight="600" fill="#111113">Join group</text>
-    <text x="656" y="186" class="sans" font-size="11" font-weight="600" fill="#5E5E66" letter-spacing="0.6">JOIN CODE</text>
-    <rect x="656" y="194" width="335" height="42" rx="10" fill="#F5F5F6" stroke="#E4E4E7" stroke-width="1" />
-    <text x="670" y="220" class="mono" font-size="13" fill="#111113">461B-78A9-3T9P-8A75-GGSZ-B2G</text>
+    <text x="656" y="156" class="sans" font-size="19" font-weight="600" fill="#0E131B">Join group</text>
+    <text x="656" y="186" class="sans" font-size="11" font-weight="600" fill="#3D4858" letter-spacing="0.6">JOIN CODE</text>
+    <rect x="656" y="194" width="335" height="42" rx="10" fill="#F3F4F6" stroke="#DFE2E7" stroke-width="1" />
+    <text x="670" y="220" class="mono" font-size="13" fill="#0E131B">461B-78A9-3T9P-8A75-GGSZ-B2G</text>
 
-    <text x="656" y="262" class="sans" font-size="11" font-weight="600" fill="#5E5E66" letter-spacing="0.6">DEVICE NAME</text>
-    <rect x="656" y="270" width="335" height="42" rx="10" fill="#F5F5F6" stroke="#E4E4E7" stroke-width="1" />
-    <text x="670" y="296" class="sans" font-size="14" fill="#111113">iphone-16</text>
+    <text x="656" y="262" class="sans" font-size="11" font-weight="600" fill="#3D4858" letter-spacing="0.6">DEVICE NAME</text>
+    <rect x="656" y="270" width="335" height="42" rx="10" fill="#F3F4F6" stroke="#DFE2E7" stroke-width="1" />
+    <text x="670" y="296" class="sans" font-size="14" fill="#0E131B">iphone-16</text>
 
-    <rect x="656" y="330" width="335" height="44" rx="10" fill="#111113" />
+    <rect x="656" y="330" width="335" height="44" rx="10" fill="#0E131B" />
     <text x="795" y="357" class="sans" font-size="14" font-weight="600" fill="#FFFFFF">Connect</text>
   </g>
 
   <!-- ================= SCENE 2: Connected Room & Peer Pills ================= -->
   <g id="s2" class="fr">
     <!-- CLI -->
-    <text x="34" y="212" class="mono" font-size="13" font-weight="600" fill="#0E7490">studio-mac</text>
-    <text x="118" y="212" class="mono" font-size="13" fill="#8E8E96">&gt;</text>
-    <text x="134" y="212" class="mono" font-size="13" fill="#111113">/peers</text>
-    <text x="34" y="236" class="mono" font-size="12.5" fill="#0E7490">info</text>
-    <text x="76" y="236" class="mono" font-size="12.5" fill="#111113">peers (2): studio-mac, iphone-16</text>
-    <text x="34" y="266" class="mono" font-size="13" font-weight="600" fill="#0E7490">studio-mac</text>
-    <text x="118" y="266" class="mono" font-size="13" fill="#8E8E96">&gt;</text>
-    <rect x="134" y="254" width="8" height="15" fill="#111113" class="blink" />
+    <text x="34" y="212" class="mono" font-size="13" font-weight="600" fill="#07718A">studio-mac</text>
+    <text x="118" y="212" class="mono" font-size="13" fill="#596577">&gt;</text>
+    <text x="134" y="212" class="mono" font-size="13" fill="#0E131B">/peers</text>
+    <text x="34" y="236" class="mono" font-size="12.5" fill="#07718A">info</text>
+    <text x="76" y="236" class="mono" font-size="12.5" fill="#0E131B">peers (2): studio-mac, iphone-16</text>
+    <text x="34" y="266" class="mono" font-size="13" font-weight="600" fill="#07718A">studio-mac</text>
+    <text x="118" y="266" class="mono" font-size="13" fill="#596577">&gt;</text>
+    <rect x="134" y="254" width="8" height="15" fill="#1864CF" class="blink" />
 
     <!-- Web Topbar peer count -->
-    <rect x="720" y="78" width="24" height="20" rx="10" fill="#F5F5F6" />
-    <text x="729" y="92" class="mono" font-size="11" fill="#5E5E66">2</text>
+    <rect x="720" y="78" width="24" height="20" rx="10" fill="#F3F4F6" />
+    <text x="729" y="92" class="mono" font-size="11" fill="#3D4858">2</text>
 
     <!-- Peer Pills -->
-    <rect x="640" y="120" width="50" height="30" rx="15" fill="#F5F5F6" />
-    <text x="652" y="139" class="mono" font-size="11.5" fill="#5E5E66">@all</text>
-    <rect x="698" y="120" width="98" height="30" rx="15" fill="#111113" />
+    <rect x="640" y="120" width="50" height="30" rx="15" fill="#F3F4F6" />
+    <text x="652" y="139" class="mono" font-size="11.5" fill="#3D4858">@all</text>
+    <rect x="698" y="120" width="98" height="30" rx="15" fill="#0E131B" />
     <text x="710" y="139" class="mono" font-size="11.5" font-weight="600" fill="#FFFFFF">@studio-mac</text>
-    <rect x="804" y="120" width="94" height="30" rx="15" fill="#F5F5F6" />
-    <text x="816" y="139" class="mono" font-size="11.5" fill="#5E5E66">@iphone-16</text>
+    <rect x="804" y="120" width="94" height="30" rx="15" fill="#F3F4F6" />
+    <text x="816" y="139" class="mono" font-size="11.5" fill="#3D4858">@iphone-16</text>
 
     <!-- Empty encrypted state -->
-    <rect x="811" y="246" width="24" height="20" rx="4" fill="none" stroke="#8E8E96" stroke-width="1.5" />
-    <path d="M817,246 v-5 a6,6 0 0 1 12,0 v5" fill="none" stroke="#8E8E96" stroke-width="1.5" />
-    <text x="747" y="288" class="sans" font-size="13" fill="#8E8E96">Encrypted channel ready</text>
+    <rect x="811" y="246" width="24" height="20" rx="4" fill="none" stroke="#596577" stroke-width="1.5" />
+    <path d="M817,246 v-5 a6,6 0 0 1 12,0 v5" fill="none" stroke="#596577" stroke-width="1.5" />
+    <text x="747" y="288" class="sans" font-size="13" fill="#596577">Encrypted channel ready</text>
 
     <!-- Composer -->
-    <line x1="624" y1="392" x2="1023" y2="392" stroke="#E4E4E7" stroke-width="1" />
-    <rect x="640" y="402" width="320" height="38" rx="10" fill="#F5F5F6" stroke="#E4E4E7" stroke-width="1" />
-    <text x="654" y="426" class="sans" font-size="13.5" fill="#8E8E96">Message</text>
-    <rect x="968" y="402" width="38" height="38" rx="10" fill="#111113" />
+    <line x1="624" y1="392" x2="1023" y2="392" stroke="#DFE2E7" stroke-width="1" />
+    <rect x="640" y="402" width="320" height="38" rx="10" fill="#F3F4F6" stroke="#DFE2E7" stroke-width="1" />
+    <text x="654" y="426" class="sans" font-size="13.5" fill="#596577">Message</text>
+    <rect x="968" y="402" width="38" height="38" rx="10" fill="#0E131B" />
     <path d="M987,427 v-12 m-5,5 l5,-5 l5,5" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
   </g>
 
   <!-- ================= SCENE 3: Mobile Sends Text & Binary File ================= -->
   <g id="s3" class="fr">
     <!-- CLI -->
-    <text x="34" y="212" class="mono" font-size="12.5" fill="#0E7490">info</text>
-    <text x="76" y="212" class="mono" font-size="12.5" fill="#5E5E66">peers (2): studio-mac, iphone-16</text>
-    <text x="34" y="240" class="mono" font-size="12.5" font-weight="600" fill="#111113">iphone-16</text>
-    <text x="114" y="240" class="mono" font-size="12.5" fill="#8E8E96">-&gt; studio-mac</text>
-    <text x="228" y="240" class="mono" font-size="12.5" fill="#111113">Ready to sync build certs</text>
-    <text x="34" y="266" class="mono" font-size="12.5" font-weight="600" fill="#111113">iphone-16</text>
-    <text x="114" y="266" class="mono" font-size="12.5" fill="#15803D">file</text>
-    <text x="156" y="266" class="mono" font-size="12.5" fill="#111113">certs.tar.gz (14540 B)</text>
-    <text x="156" y="286" class="mono" font-size="11.5" fill="#5E5E66">-&gt; ~/.upcom/received/certs.tar.gz</text>
-    <text x="34" y="318" class="mono" font-size="13" font-weight="600" fill="#0E7490">studio-mac</text>
-    <text x="118" y="318" class="mono" font-size="13" fill="#8E8E96">&gt;</text>
-    <rect x="134" y="306" width="8" height="15" fill="#111113" class="blink" />
+    <text x="34" y="212" class="mono" font-size="12.5" fill="#07718A">info</text>
+    <text x="76" y="212" class="mono" font-size="12.5" fill="#3D4858">peers (2): studio-mac, iphone-16</text>
+    <text x="34" y="240" class="mono" font-size="12.5" font-weight="600" fill="#0E131B">iphone-16</text>
+    <text x="114" y="240" class="mono" font-size="12.5" fill="#596577">-&gt; studio-mac</text>
+    <text x="228" y="240" class="mono" font-size="12.5" fill="#0E131B">Ready to sync build certs</text>
+    <text x="34" y="266" class="mono" font-size="12.5" font-weight="600" fill="#0E131B">iphone-16</text>
+    <text x="114" y="266" class="mono" font-size="12.5" fill="#1E753E">file</text>
+    <text x="156" y="266" class="mono" font-size="12.5" fill="#0E131B">certs.tar.gz (14540 B)</text>
+    <text x="156" y="286" class="mono" font-size="11.5" fill="#3D4858">-&gt; ~/.upcom/received/certs.tar.gz</text>
+    <text x="34" y="318" class="mono" font-size="13" font-weight="600" fill="#07718A">studio-mac</text>
+    <text x="118" y="318" class="mono" font-size="13" fill="#596577">&gt;</text>
+    <rect x="134" y="306" width="8" height="15" fill="#1864CF" class="blink" />
 
     <!-- Web Topbar + Peer Pills -->
-    <rect x="720" y="78" width="24" height="20" rx="10" fill="#F5F5F6" />
-    <text x="729" y="92" class="mono" font-size="11" fill="#5E5E66">2</text>
-    <rect x="640" y="120" width="50" height="30" rx="15" fill="#F5F5F6" />
-    <text x="652" y="139" class="mono" font-size="11.5" fill="#5E5E66">@all</text>
-    <rect x="698" y="120" width="98" height="30" rx="15" fill="#111113" />
+    <rect x="720" y="78" width="24" height="20" rx="10" fill="#F3F4F6" />
+    <text x="729" y="92" class="mono" font-size="11" fill="#3D4858">2</text>
+    <rect x="640" y="120" width="50" height="30" rx="15" fill="#F3F4F6" />
+    <text x="652" y="139" class="mono" font-size="11.5" fill="#3D4858">@all</text>
+    <rect x="698" y="120" width="98" height="30" rx="15" fill="#0E131B" />
     <text x="710" y="139" class="mono" font-size="11.5" font-weight="600" fill="#FFFFFF">@studio-mac</text>
-    <rect x="804" y="120" width="94" height="30" rx="15" fill="#F5F5F6" />
-    <text x="816" y="139" class="mono" font-size="11.5" fill="#5E5E66">@iphone-16</text>
+    <rect x="804" y="120" width="94" height="30" rx="15" fill="#F3F4F6" />
+    <text x="816" y="139" class="mono" font-size="11.5" fill="#3D4858">@iphone-16</text>
 
     <!-- Message Card 1 -->
-    <rect x="640" y="164" width="366" height="62" rx="12" fill="#EAEBED" />
-    <text x="656" y="185" class="mono" font-size="11" fill="#5E5E66">iphone-16 -&gt; studio-mac</text>
-    <text x="966" y="185" class="mono" font-size="11" fill="#8E8E96">msg</text>
-    <text x="656" y="210" class="sans" font-size="14" fill="#111113">Ready to sync build certs</text>
+    <rect x="640" y="164" width="366" height="62" rx="12" fill="#E8EAEE" />
+    <text x="656" y="185" class="mono" font-size="11" fill="#3D4858">iphone-16 -&gt; studio-mac</text>
+    <text x="966" y="185" class="mono" font-size="11" fill="#596577">msg</text>
+    <text x="656" y="210" class="sans" font-size="14" fill="#0E131B">Ready to sync build certs</text>
 
     <!-- File Card 2 -->
-    <rect x="640" y="238" width="366" height="98" rx="12" fill="#EAEBED" />
-    <text x="656" y="259" class="mono" font-size="11" fill="#5E5E66">iphone-16 -&gt; studio-mac</text>
-    <text x="964" y="259" class="mono" font-size="11" fill="#8E8E96">file</text>
-    <text x="656" y="284" class="mono" font-size="13.5" fill="#111113">certs.tar.gz (14540 B)</text>
-    <rect x="656" y="296" width="88" height="28" rx="7" fill="#FFFFFF" stroke="#E4E4E7" stroke-width="1" />
-    <text x="673" y="314" class="mono" font-size="11.5" fill="#111113">Download</text>
+    <rect x="640" y="238" width="366" height="98" rx="12" fill="#E8EAEE" />
+    <text x="656" y="259" class="mono" font-size="11" fill="#3D4858">iphone-16 -&gt; studio-mac</text>
+    <text x="964" y="259" class="mono" font-size="11" fill="#596577">file</text>
+    <text x="656" y="284" class="mono" font-size="13.5" fill="#0E131B">certs.tar.gz (14540 B)</text>
+    <rect x="656" y="296" width="88" height="28" rx="7" fill="#FFFFFF" stroke="#DFE2E7" stroke-width="1" />
+    <text x="673" y="314" class="mono" font-size="11.5" fill="#0E131B">Download</text>
 
     <!-- Toast -->
-    <rect x="748" y="352" width="150" height="26" rx="13" fill="#111113" />
+    <rect x="748" y="352" width="150" height="26" rx="13" fill="#0E131B" />
     <text x="769" y="369" class="mono" font-size="11" font-weight="600" fill="#FFFFFF">Sent certs.tar.gz</text>
 
     <!-- Composer -->
-    <line x1="624" y1="392" x2="1023" y2="392" stroke="#E4E4E7" stroke-width="1" />
-    <rect x="640" y="402" width="320" height="38" rx="10" fill="#F5F5F6" stroke="#E4E4E7" stroke-width="1" />
-    <text x="654" y="426" class="sans" font-size="13.5" fill="#8E8E96">Message</text>
-    <rect x="968" y="402" width="38" height="38" rx="10" fill="#111113" />
+    <line x1="624" y1="392" x2="1023" y2="392" stroke="#DFE2E7" stroke-width="1" />
+    <rect x="640" y="402" width="320" height="38" rx="10" fill="#F3F4F6" stroke="#DFE2E7" stroke-width="1" />
+    <text x="654" y="426" class="sans" font-size="13.5" fill="#596577">Message</text>
+    <rect x="968" y="402" width="38" height="38" rx="10" fill="#0E131B" />
     <path d="M987,427 v-12 m-5,5 l5,-5 l5,5" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
   </g>
 
   <!-- ================= SCENE 4: Host Pushes Clipboard to Mobile ================= -->
   <g id="s4" class="fr">
     <!-- CLI -->
-    <text x="34" y="212" class="mono" font-size="12.5" font-weight="600" fill="#111113">iphone-16</text>
-    <text x="114" y="212" class="mono" font-size="12.5" fill="#15803D">file</text>
-    <text x="156" y="212" class="mono" font-size="12.5" fill="#111113">certs.tar.gz (14540 B)</text>
-    <text x="34" y="242" class="mono" font-size="13" font-weight="600" fill="#0E7490">studio-mac</text>
-    <text x="118" y="242" class="mono" font-size="13" fill="#8E8E96">&gt;</text>
-    <text x="134" y="242" class="mono" font-size="13" fill="#111113">/clip @iphone-16 ssh deploy@192.168.0.10</text>
-    <text x="34" y="268" class="mono" font-size="12.5" font-weight="600" fill="#15803D">ok</text>
-    <text x="64" y="268" class="mono" font-size="12.5" fill="#111113">clipboard pushed (23 B) -&gt; iphone-16</text>
-    <text x="34" y="300" class="mono" font-size="13" font-weight="600" fill="#0E7490">studio-mac</text>
-    <text x="118" y="300" class="mono" font-size="13" fill="#8E8E96">&gt;</text>
-    <rect x="134" y="288" width="8" height="15" fill="#111113" class="blink" />
+    <text x="34" y="212" class="mono" font-size="12.5" font-weight="600" fill="#0E131B">iphone-16</text>
+    <text x="114" y="212" class="mono" font-size="12.5" fill="#1E753E">file</text>
+    <text x="156" y="212" class="mono" font-size="12.5" fill="#0E131B">certs.tar.gz (14540 B)</text>
+    <text x="34" y="242" class="mono" font-size="13" font-weight="600" fill="#07718A">studio-mac</text>
+    <text x="118" y="242" class="mono" font-size="13" fill="#596577">&gt;</text>
+    <text x="134" y="242" class="mono" font-size="13" fill="#0E131B">/clip @iphone-16 ssh deploy@192.168.0.10</text>
+    <text x="34" y="268" class="mono" font-size="12.5" font-weight="600" fill="#1E753E">ok</text>
+    <text x="64" y="268" class="mono" font-size="12.5" fill="#0E131B">clipboard pushed (23 B) -&gt; iphone-16</text>
+    <text x="34" y="300" class="mono" font-size="13" font-weight="600" fill="#07718A">studio-mac</text>
+    <text x="118" y="300" class="mono" font-size="13" fill="#596577">&gt;</text>
+    <rect x="134" y="288" width="8" height="15" fill="#1864CF" class="blink" />
 
     <!-- Web Topbar + Peer Pills -->
-    <rect x="720" y="78" width="24" height="20" rx="10" fill="#F5F5F6" />
-    <text x="729" y="92" class="mono" font-size="11" fill="#5E5E66">2</text>
-    <rect x="640" y="120" width="50" height="30" rx="15" fill="#F5F5F6" />
-    <text x="652" y="139" class="mono" font-size="11.5" fill="#5E5E66">@all</text>
-    <rect x="698" y="120" width="98" height="30" rx="15" fill="#111113" />
+    <rect x="720" y="78" width="24" height="20" rx="10" fill="#F3F4F6" />
+    <text x="729" y="92" class="mono" font-size="11" fill="#3D4858">2</text>
+    <rect x="640" y="120" width="50" height="30" rx="15" fill="#F3F4F6" />
+    <text x="652" y="139" class="mono" font-size="11.5" fill="#3D4858">@all</text>
+    <rect x="698" y="120" width="98" height="30" rx="15" fill="#0E131B" />
     <text x="710" y="139" class="mono" font-size="11.5" font-weight="600" fill="#FFFFFF">@studio-mac</text>
-    <rect x="804" y="120" width="94" height="30" rx="15" fill="#F5F5F6" />
-    <text x="816" y="139" class="mono" font-size="11.5" fill="#5E5E66">@iphone-16</text>
+    <rect x="804" y="120" width="94" height="30" rx="15" fill="#F3F4F6" />
+    <text x="816" y="139" class="mono" font-size="11.5" fill="#3D4858">@iphone-16</text>
 
     <!-- File Card (compact) -->
-    <rect x="640" y="164" width="366" height="72" rx="12" fill="#EAEBED" />
-    <text x="656" y="185" class="mono" font-size="11" fill="#5E5E66">iphone-16 -&gt; studio-mac</text>
-    <text x="964" y="185" class="mono" font-size="11" fill="#8E8E96">file</text>
-    <text x="656" y="212" class="mono" font-size="13" fill="#111113">certs.tar.gz (14540 B)</text>
+    <rect x="640" y="164" width="366" height="72" rx="12" fill="#E8EAEE" />
+    <text x="656" y="185" class="mono" font-size="11" fill="#3D4858">iphone-16 -&gt; studio-mac</text>
+    <text x="964" y="185" class="mono" font-size="11" fill="#596577">file</text>
+    <text x="656" y="212" class="mono" font-size="13" fill="#0E131B">certs.tar.gz (14540 B)</text>
 
     <!-- Incoming Clipboard Card -->
-    <rect x="640" y="248" width="366" height="96" rx="12" fill="#F5F5F6" />
-    <text x="656" y="269" class="mono" font-size="11" fill="#5E5E66">studio-mac -&gt; iphone-16</text>
-    <text x="964" y="269" class="mono" font-size="11" fill="#8E8E96">clip</text>
-    <text x="656" y="294" class="mono" font-size="13" fill="#111113">ssh deploy@192.168.0.10</text>
-    <rect x="656" y="306" width="68" height="26" rx="7" fill="#FFFFFF" stroke="#E4E4E7" stroke-width="1" />
-    <text x="676" y="323" class="mono" font-size="11.5" fill="#111113">Copy</text>
+    <rect x="640" y="248" width="366" height="96" rx="12" fill="#F3F4F6" />
+    <text x="656" y="269" class="mono" font-size="11" fill="#3D4858">studio-mac -&gt; iphone-16</text>
+    <text x="964" y="269" class="mono" font-size="11" fill="#596577">clip</text>
+    <text x="656" y="294" class="mono" font-size="13" fill="#0E131B">ssh deploy@192.168.0.10</text>
+    <rect x="656" y="306" width="68" height="26" rx="7" fill="#FFFFFF" stroke="#DFE2E7" stroke-width="1" />
+    <text x="676" y="323" class="mono" font-size="11.5" fill="#0E131B">Copy</text>
 
     <!-- Copied Toast -->
-    <rect x="786" y="354" width="76" height="24" rx="12" fill="#111113" />
+    <rect x="786" y="354" width="76" height="24" rx="12" fill="#0E131B" />
     <text x="805" y="370" class="mono" font-size="11" font-weight="600" fill="#FFFFFF">Copied</text>
 
     <!-- Composer -->
-    <line x1="624" y1="392" x2="1023" y2="392" stroke="#E4E4E7" stroke-width="1" />
-    <rect x="640" y="402" width="320" height="38" rx="10" fill="#F5F5F6" stroke="#E4E4E7" stroke-width="1" />
-    <text x="654" y="426" class="sans" font-size="13.5" fill="#8E8E96">Message</text>
-    <rect x="968" y="402" width="38" height="38" rx="10" fill="#111113" />
+    <line x1="624" y1="392" x2="1023" y2="392" stroke="#DFE2E7" stroke-width="1" />
+    <rect x="640" y="402" width="320" height="38" rx="10" fill="#F3F4F6" stroke="#DFE2E7" stroke-width="1" />
+    <text x="654" y="426" class="sans" font-size="13.5" fill="#596577">Message</text>
+    <rect x="968" y="402" width="38" height="38" rx="10" fill="#0E131B" />
     <path d="M987,427 v-12 m-5,5 l5,-5 l5,5" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
   </g>
 
   <!-- ================= SCENE 5: Host Moderation (/pause, /kick, /deny) ================= -->
   <g id="s5" class="fr">
     <!-- CLI -->
-    <text x="34" y="212" class="mono" font-size="12.5" font-weight="600" fill="#15803D">ok</text>
-    <text x="64" y="212" class="mono" font-size="12.5" fill="#5E5E66">clipboard pushed (23 B) -&gt; iphone-16</text>
-    <text x="34" y="242" class="mono" font-size="13" font-weight="600" fill="#0E7490">studio-mac</text>
-    <text x="118" y="242" class="mono" font-size="13" fill="#8E8E96">&gt;</text>
-    <text x="134" y="242" class="mono" font-size="13" fill="#111113">/pause</text>
-    <text x="34" y="266" class="mono" font-size="12.5" font-weight="600" fill="#A16207">warn</text>
-    <text x="76" y="266" class="mono" font-size="12.5" fill="#111113">room paused (joins and incoming traffic suspended)</text>
-    <text x="34" y="294" class="mono" font-size="13" font-weight="600" fill="#0E7490">studio-mac</text>
-    <text x="118" y="294" class="mono" font-size="13" fill="#8E8E96">&gt;</text>
-    <text x="134" y="294" class="mono" font-size="13" fill="#111113">/deny rogue-peer</text>
-    <text x="34" y="318" class="mono" font-size="12.5" font-weight="600" fill="#15803D">ok</text>
-    <text x="64" y="318" class="mono" font-size="12.5" fill="#111113">denied rogue-peer</text>
-    <text x="34" y="346" class="mono" font-size="13" font-weight="600" fill="#0E7490">studio-mac</text>
-    <text x="118" y="346" class="mono" font-size="13" fill="#8E8E96">&gt;</text>
-    <text x="134" y="346" class="mono" font-size="13" fill="#111113">/resume</text>
-    <text x="34" y="370" class="mono" font-size="12.5" font-weight="600" fill="#15803D">ok</text>
-    <text x="64" y="370" class="mono" font-size="12.5" fill="#111113">room resumed</text>
+    <text x="34" y="212" class="mono" font-size="12.5" font-weight="600" fill="#1E753E">ok</text>
+    <text x="64" y="212" class="mono" font-size="12.5" fill="#3D4858">clipboard pushed (23 B) -&gt; iphone-16</text>
+    <text x="34" y="242" class="mono" font-size="13" font-weight="600" fill="#07718A">studio-mac</text>
+    <text x="118" y="242" class="mono" font-size="13" fill="#596577">&gt;</text>
+    <text x="134" y="242" class="mono" font-size="13" fill="#0E131B">/pause</text>
+    <text x="34" y="266" class="mono" font-size="12.5" font-weight="600" fill="#9A5D06">warn</text>
+    <text x="76" y="266" class="mono" font-size="12.5" fill="#0E131B">room paused (joins and incoming traffic suspended)</text>
+    <text x="34" y="294" class="mono" font-size="13" font-weight="600" fill="#07718A">studio-mac</text>
+    <text x="118" y="294" class="mono" font-size="13" fill="#596577">&gt;</text>
+    <text x="134" y="294" class="mono" font-size="13" fill="#0E131B">/deny rogue-peer</text>
+    <text x="34" y="318" class="mono" font-size="12.5" font-weight="600" fill="#1E753E">ok</text>
+    <text x="64" y="318" class="mono" font-size="12.5" fill="#0E131B">denied rogue-peer</text>
+    <text x="34" y="346" class="mono" font-size="13" font-weight="600" fill="#07718A">studio-mac</text>
+    <text x="118" y="346" class="mono" font-size="13" fill="#596577">&gt;</text>
+    <text x="134" y="346" class="mono" font-size="13" fill="#0E131B">/resume</text>
+    <text x="34" y="370" class="mono" font-size="12.5" font-weight="600" fill="#1E753E">ok</text>
+    <text x="64" y="370" class="mono" font-size="12.5" fill="#0E131B">room resumed</text>
 
     <!-- Web Topbar + paused badge -->
-    <rect x="720" y="78" width="24" height="20" rx="10" fill="#F5F5F6" />
-    <text x="729" y="92" class="mono" font-size="11" fill="#5E5E66">2</text>
-    <rect x="752" y="78" width="56" height="20" rx="10" fill="#F5F5F6" stroke="#E4E4E7" stroke-width="1" />
-    <text x="760" y="92" class="mono" font-size="10.5" fill="#5E5E66">paused</text>
+    <rect x="720" y="78" width="24" height="20" rx="10" fill="#F3F4F6" />
+    <text x="729" y="92" class="mono" font-size="11" fill="#3D4858">2</text>
+    <rect x="752" y="78" width="56" height="20" rx="10" fill="#F3F4F6" stroke="#DFE2E7" stroke-width="1" />
+    <text x="760" y="92" class="mono" font-size="10.5" fill="#3D4858">paused</text>
 
     <!-- Peer Pills -->
-    <rect x="640" y="120" width="50" height="30" rx="15" fill="#F5F5F6" />
-    <text x="652" y="139" class="mono" font-size="11.5" fill="#5E5E66">@all</text>
-    <rect x="698" y="120" width="98" height="30" rx="15" fill="#111113" />
+    <rect x="640" y="120" width="50" height="30" rx="15" fill="#F3F4F6" />
+    <text x="652" y="139" class="mono" font-size="11.5" fill="#3D4858">@all</text>
+    <rect x="698" y="120" width="98" height="30" rx="15" fill="#0E131B" />
     <text x="710" y="139" class="mono" font-size="11.5" font-weight="600" fill="#FFFFFF">@studio-mac</text>
-    <rect x="804" y="120" width="94" height="30" rx="15" fill="#F5F5F6" />
-    <text x="816" y="139" class="mono" font-size="11.5" fill="#5E5E66">@iphone-16</text>
+    <rect x="804" y="120" width="94" height="30" rx="15" fill="#F3F4F6" />
+    <text x="816" y="139" class="mono" font-size="11.5" fill="#3D4858">@iphone-16</text>
 
     <!-- Feed retained -->
-    <rect x="640" y="164" width="366" height="72" rx="12" fill="#EAEBED" />
-    <text x="656" y="185" class="mono" font-size="11" fill="#5E5E66">iphone-16 -&gt; studio-mac</text>
-    <text x="964" y="185" class="mono" font-size="11" fill="#8E8E96">file</text>
-    <text x="656" y="212" class="mono" font-size="13" fill="#111113">certs.tar.gz (14540 B)</text>
+    <rect x="640" y="164" width="366" height="72" rx="12" fill="#E8EAEE" />
+    <text x="656" y="185" class="mono" font-size="11" fill="#3D4858">iphone-16 -&gt; studio-mac</text>
+    <text x="964" y="185" class="mono" font-size="11" fill="#596577">file</text>
+    <text x="656" y="212" class="mono" font-size="13" fill="#0E131B">certs.tar.gz (14540 B)</text>
 
-    <rect x="640" y="248" width="366" height="82" rx="12" fill="#F5F5F6" />
-    <text x="656" y="269" class="mono" font-size="11" fill="#5E5E66">studio-mac -&gt; iphone-16</text>
-    <text x="964" y="269" class="mono" font-size="11" fill="#8E8E96">clip</text>
-    <text x="656" y="298" class="mono" font-size="13" fill="#111113">ssh deploy@192.168.0.10</text>
+    <rect x="640" y="248" width="366" height="82" rx="12" fill="#F3F4F6" />
+    <text x="656" y="269" class="mono" font-size="11" fill="#3D4858">studio-mac -&gt; iphone-16</text>
+    <text x="964" y="269" class="mono" font-size="11" fill="#596577">clip</text>
+    <text x="656" y="298" class="mono" font-size="13" fill="#0E131B">ssh deploy@192.168.0.10</text>
 
     <!-- Composer paused -->
-    <line x1="624" y1="392" x2="1023" y2="392" stroke="#E4E4E7" stroke-width="1" />
-    <rect x="640" y="402" width="320" height="38" rx="10" fill="#F5F5F6" stroke="#E4E4E7" stroke-width="1" />
-    <text x="654" y="426" class="sans" font-size="13.5" fill="#8E8E96">Room paused by host</text>
-    <rect x="968" y="402" width="38" height="38" rx="10" fill="#EAEBED" />
-    <path d="M987,427 v-12 m-5,5 l5,-5 l5,5" fill="none" stroke="#8E8E96" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+    <line x1="624" y1="392" x2="1023" y2="392" stroke="#DFE2E7" stroke-width="1" />
+    <rect x="640" y="402" width="320" height="38" rx="10" fill="#F3F4F6" stroke="#DFE2E7" stroke-width="1" />
+    <text x="654" y="426" class="sans" font-size="13.5" fill="#596577">Room paused by host</text>
+    <rect x="968" y="402" width="38" height="38" rx="10" fill="#E8EAEE" />
+    <path d="M987,427 v-12 m-5,5 l5,-5 l5,5" fill="none" stroke="#596577" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
   </g>
 </svg>
