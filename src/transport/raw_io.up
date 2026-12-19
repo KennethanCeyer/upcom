@@ -28,9 +28,13 @@ func rawPosixSetsockopt(fd: int32, level: int32, optname: int32, optval: Ptr, op
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "getpeername")
 func rawPosixGetpeername(fd: int32, addr: Ptr, addrlen: Ptr) -> int32
 
-## POSIX `open(2)` binding for O(1)-RAM streaming 64 KiB file transfers without 256 KiB+ `mmap`/`munmap` overhead.
+## POSIX `open(2)` binding for read-only (`O_RDONLY`, 2-arg non-variadic) streaming file transfers on Linux and macOS arm64.
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "open")
-func rawPosixOpen(filePath: str, flags: int32, mode: int32) -> int32
+func rawPosixOpenRo(filePath: str, flags: int32) -> int32
+
+## POSIX `creat(2)` binding (non-variadic 2-arg equivalent to `open(O_WRONLY|O_CREAT|O_TRUNC, mode)`) safe on macOS arm64 and Linux.
+@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "creat")
+func rawPosixCreat(filePath: str, mode: int32) -> int32
 
 ## POSIX `read(2)` binding for streaming file chunk reads directly into a reusable buffer.
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "read")
@@ -377,17 +381,16 @@ func rawUdpRecvFrom(fd: int, maxBytes: int) -> RawUdpPacket {
 func rawFileOpenRead(filePath: str) -> int {
     pk = rawPlatformKind()
     if pk != 1 && pk != 2 { return -1 }
-    return int(rawPosixOpen(filePath, 0, 0))
+    return int(rawPosixOpenRo(filePath, 0))
 }
 
-## Opens or truncates a file write-only (`0644`) via POSIX `open(2)` for O(1)-RAM streaming receives (returns `-1` on Windows or error).
+## Opens or truncates a file write-only (`0644`) via non-variadic POSIX `creat(2)` (safe on Linux and macOS arm64; returns `-1` on Windows or error).
 ## @param filePath Destination file path.
 ## @returns Non-negative file descriptor, or `-1` on failure/unsupported OS.
 func rawFileOpenWrite(filePath: str) -> int {
     pk = rawPlatformKind()
-    if pk == 1 { return int(rawPosixOpen(filePath, 577, 420)) } # O_WRONLY|O_CREAT|O_TRUNC on Linux
-    if pk == 2 { return int(rawPosixOpen(filePath, 1537, 420)) } # O_WRONLY|O_CREAT|O_TRUNC on macOS
-    return -1
+    if pk != 1 && pk != 2 { return -1 }
+    return int(rawPosixCreat(filePath, 420))
 }
 
 ## Returns the byte length of an open POSIX file descriptor and rewinds its offset to 0 (returns `-1` on error).

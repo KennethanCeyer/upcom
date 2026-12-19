@@ -256,13 +256,21 @@ func rawPosixGetpeername(fd: int32, addr: Ptr, addrlen: Ptr) -> int32
 
 POSIX `getpeername(2)` binding for zero-NSS IPv4 peer address resolution on accepted sockets.
 
-### `rawPosixOpen`
+### `rawPosixOpenRo`
 
 ```up
-func rawPosixOpen(filePath: str, flags: int32, mode: int32) -> int32
+func rawPosixOpenRo(filePath: str, flags: int32) -> int32
 ```
 
-POSIX `open(2)` binding for O(1)-RAM streaming 64 KiB file transfers without 256 KiB+ `mmap`/`munmap` overhead.
+POSIX `open(2)` binding for read-only (`O_RDONLY`, 2-arg non-variadic) streaming file transfers on Linux and macOS arm64.
+
+### `rawPosixCreat`
+
+```up
+func rawPosixCreat(filePath: str, mode: int32) -> int32
+```
+
+POSIX `creat(2)` binding (non-variadic 2-arg equivalent to `open(O_WRONLY|O_CREAT|O_TRUNC, mode)`) safe on macOS arm64 and Linux.
 
 ### `rawPosixFileRead`
 
@@ -592,7 +600,7 @@ Opens an existing file read-only via POSIX `open(2)` for O(1)-RAM streaming tran
 func rawFileOpenWrite(filePath: str) -> int
 ```
 
-Opens or truncates a file write-only (`0644`) via POSIX `open(2)` for O(1)-RAM streaming receives (returns `-1` on Windows or error).
+Opens or truncates a file write-only (`0644`) via non-variadic POSIX `creat(2)` (safe on Linux and macOS arm64; returns `-1` on Windows or error).
 
 | Parameter | Description |
 | --- | --- |
