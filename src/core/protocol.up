@@ -44,6 +44,45 @@ class WireEnvelope {
     }
 }
 
+## Bounded FIFO deduplication cache tracking recent message identifiers to drop duplicates across session reconnects.
+class ProtoDeduper {
+    maxEntries: int
+    seen: Map<str, int>
+    order: List<str>
+
+    ## Initializes a bounded message deduplicator.
+    ## @param maxEntries Maximum identifiers retained before oldest entries are evicted (defaults to 256 if <= 0).
+    func init(maxEntries: int) {
+        this.maxEntries = maxEntries
+        if this.maxEntries <= 0 { this.maxEntries = 256 }
+        this.seen = Map<str, int>()
+        this.order = List<str>()
+    }
+
+    ## Records `key` and returns true if `key` is new, or false if it was already seen (duplicate).
+    ## Empty keys are never deduplicated and always return true.
+    ## @param key Composite deduplication key (e.g. `"peer:msgId"`).
+    ## @returns True if unseen, false if duplicate.
+    func accept(key: str) -> bool {
+        if key == "" { return true }
+        if this.seen.has(key) { return false }
+        this.seen[key] = 1
+        this.order.push(key)
+        if len(this.order) > this.maxEntries {
+            oldest = this.order[0]
+            this.order.remove(0)
+            this.seen.delete(oldest)
+        }
+        return true
+    }
+
+    ## Clears all recorded message identifiers.
+    func clear() -> nil {
+        this.seen = Map<str, int>()
+        this.order.clear()
+    }
+}
+
 ## Sanitizes a peer handle to lowercase alphanumeric, hyphen, and underscore (1..24 chars).
 ## @param raw User-provided or hostname-derived peer name.
 ## @returns Clean peer handle defaulting to `"peer"`.
@@ -237,24 +276,23 @@ func protoBinPayloadSize(env: WireEnvelope) -> int {
     fl = len(env.fromPeer)
     tl = len(env.toPeer)
     cl = len(env.channel)
+    il = len(env.msgId)
+    bl = len(env.body)
+    nl = len(env.fileName)
+    sl = len(env.fileSha256)
     if fl > 255 || tl > 255 || cl > 255 { return 0 }
     if kc == 1 || kc == 2 || kc == 5 || kc == 7 || kc == 8 || kc == 9 || kc == 10 || kc == 11 {
-        il = len(env.msgId)
         if il > 255 { return 0 }
-        return 12 + fl + tl + cl + il + len(env.body)
-    }
-    if kc == 3 {
-        il = len(env.msgId)
-        nl = len(env.fileName)
-        sl = len(env.fileSha256)
+        return 12 + fl + tl + cl + il + bl
+    } else if kc == 3 {
         if il > 255 || nl > 65535 || sl > 255 { return 0 }
         return 32 + fl + tl + cl + il + nl + sl
-    }
-    if kc == 6 {
+    } else if kc == 6 {
         tot = 12 + fl + tl + 2
-        for i in range(len(env.peers)) {
-            if len(env.peers[i]) > 255 { return 0 }
-            tot += 1 + len(env.peers[i])
+        ps = env.peers
+        for i in range(len(ps)) {
+            if len(ps[i]) > 255 { return 0 }
+            tot += 1 + len(ps[i])
         }
         return tot
     }
@@ -271,9 +309,9 @@ func protoEncodeBinEnvelope(env: WireEnvelope, dst: Ptr) -> int {
     tl = len(env.toPeer)
     cl = len(env.channel)
     if fl > 255 || tl > 255 || cl > 255 { return -1 }
+    il = len(env.msgId)
 
     if kc == 1 || kc == 2 || kc == 5 || kc == 7 || kc == 8 || kc == 9 || kc == 10 || kc == 11 {
-        il = len(env.msgId)
         if il > 255 { return -1 }
         dst.writeU8(0, fl)
         dst.writeU8(1, tl)
@@ -288,10 +326,7 @@ func protoEncodeBinEnvelope(env: WireEnvelope, dst: Ptr) -> int {
         bl = len(env.body)
         if bl > 0 { _ = dst.writeStr(off, env.body); off += bl }
         return off
-    }
-
-    if kc == 3 {
-        il = len(env.msgId)
+    } else if kc == 3 {
         nl = len(env.fileName)
         sl = len(env.fileSha256)
         if il > 255 || nl > 65535 || sl > 255 { return -1 }
@@ -314,9 +349,7 @@ func protoEncodeBinEnvelope(env: WireEnvelope, dst: Ptr) -> int {
         if nl > 0 { _ = dst.writeStr(off, env.fileName); off += nl }
         if sl > 0 { _ = dst.writeStr(off, env.fileSha256); off += sl }
         return off
-    }
-
-    if kc == 6 {
+    } else if kc == 6 {
         dst.writeU8(0, fl)
         dst.writeU8(1, tl)
         dst.writeU8(2, 0)

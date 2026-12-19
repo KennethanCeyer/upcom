@@ -14,7 +14,7 @@ import path
 import codeEncode, codeIsIpv6, codeFormatHostPort from core.code
 import aeadFrameMagic, aeadHeaderBytes, aeadTagBytes, aeadMaxFrameBody, aeadBytesToHex from core.aead_bin
 import E2eeSession, RateLimiter, e2eeDeriveRoomKey from core.crypto_e2ee
-import WireEnvelope, protoSanitizePeerName, protoDefaultPeerName, protoSanitizeChannel, protoOpenEnvelope, protoSealEnvelope, protoEncodeFastEnvelope, protoDecodeFastEnvelope, protoMakePeers, protoMakeMsg, protoMakeClip, protoMakePresence, protoFormatPresenceSnapshot, protoEnvelopeFromJson, protoEnvelopeToJson, protoBinKindCode, protoBinPayloadSize, protoEncodeBinEnvelope, protoDecodeBinEnvelope, protoBinPeekTarget, protoBinPeekFrom, protoBinBytesEqStr from core.protocol
+import WireEnvelope, ProtoDeduper, protoSanitizePeerName, protoDefaultPeerName, protoSanitizeChannel, protoOpenEnvelope, protoSealEnvelope, protoEncodeFastEnvelope, protoDecodeFastEnvelope, protoMakePeers, protoMakeMsg, protoMakeClip, protoMakePresence, protoFormatPresenceSnapshot, protoEnvelopeFromJson, protoEnvelopeToJson, protoBinKindCode, protoBinPayloadSize, protoEncodeBinEnvelope, protoDecodeBinEnvelope, protoBinPeekTarget, protoBinPeekFrom, protoBinBytesEqStr from core.protocol
 import rawWriteAllFast, rawWriteStr, rawReadStr, rawUdpRecvFrom, RawByteBuf, RawTxBuf from transport.raw_io
 import PeerChannel, peerAcceptAuth, peerAcceptIpcAuth from transport.tcp_peer
 import IpcEndpoint, ipcSupported, ipcSocketPath, ipcListen, ipcUnlink from transport.ipc_peer
@@ -92,6 +92,7 @@ class GroupHub {
     peers: List<HubPeer>
     peerStatus: Map<str, str>
     transfers: Map<str, FileTransferState>
+    deduper: ProtoDeduper
     hostInbox: List<WireEnvelope>
     receivedDir: str
     webRouters: List<Router>
@@ -145,6 +146,7 @@ class GroupHub {
         this.peers = List<HubPeer>()
         this.peerStatus = Map<str, str>()
         this.transfers = Map<str, FileTransferState>()
+        this.deduper = ProtoDeduper(256)
         this.hostInbox = List<WireEnvelope>()
         this.receivedDir = ""
         this.webRouters = List<Router>()
@@ -221,10 +223,13 @@ class GroupHub {
         twoFactorMode = "auto"
         onceMs = 0
 
+        if (!term.isTty() && os.env("FORCE_COLOR") != "1") || os.env("NO_COLOR") != "" {
+            term.setColor(false)
+        }
         i = 0
         while i < len(args) {
             a = args[i]
-            if a == "--no-color" { term.setColor(false) }
+            if a == "--no-color" || a == "--plain" { term.setColor(false) }
             else if a == "--chat" || a == "--2fa" { return -99 }
             else if a == "--no-2fa" { twoFactorMode = "off" }
             else if a == "--name" && i + 1 < len(args) { i += 1; name = args[i] }
@@ -612,7 +617,8 @@ class GroupHub {
                         if bodyLen >= hdrOff {
                             flP = int(ptPtr.readU8(0)) & 255
                             tlP = int(ptPtr.readU8(1)) & 255
-                            if hdrOff + flP + tlP <= bodyLen && tlP > 0 && protoBinBytesEqStr(ptPtr.offset(hdrOff), flP, p.name) {
+                            ilP = int(ptPtr.readU8(3)) & 255
+                            if ((kc != 1 && kc != 2) || ilP == 0) && hdrOff + flP + tlP <= bodyLen && tlP > 0 && protoBinBytesEqStr(ptPtr.offset(hdrOff), flP, p.name) {
                                 toPtrP = ptPtr.offset(hdrOff + flP)
                                 if !protoBinBytesEqStr(toPtrP, tlP, "all") && !protoBinBytesEqStr(toPtrP, tlP, this.hostName) {
                                     relayed = false
@@ -945,6 +951,7 @@ class GroupHub {
         this.ipcPath = ""
         this.peers.clear()
         this.peerStatus = Map<str, str>()
+        this.deduper.clear()
         this.hostInbox.clear()
         this.webState.roomKey = this.roomKey
         this.webState.passphrase = passphrase
@@ -1183,6 +1190,11 @@ class GroupHub {
         }
         if this.bannedPeers.has(protoSanitizePeerName(senderName)) {
             return
+        }
+        if (env.kind == "msg" || env.kind == "clip") && env.msgId != "" {
+            if !this.deduper.accept(senderName + ":" + env.msgId) {
+                return
+            }
         }
 
         if this.webEnabled && len(this.webState.webPeers) > 0 {

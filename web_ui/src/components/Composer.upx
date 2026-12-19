@@ -1,14 +1,12 @@
-/* Message composer with live @peer and /command auto-suggestion tray and binary file upload picker. */
-import { useState, useRef } from "../runtime.upx"
-import { computeSuggestions } from "../api.upx"
+/* Message composer with live @peer and /command auto-suggestion tray, file upload progress/ETA/cancel bar, and binary file upload picker. */
+import { useState } from "../runtime.upx"
+import { computeSuggestions, formatBytes, formatEta } from "../api.upx"
 
-export func Composer({ peers, selfPeer, paused, onSelectTarget, onSendText, onSendClip, onUploadFile }) {
+export func Composer({ peers, selfPeer, paused, upload, inputRef, fileRef, onSelectTarget, onSendText, onSendClip, onUploadFile, onCancelUpload }) {
     const [text, setText] = useState("")
     const [suggest, setSuggest] = useState([])
     const [suggestIdx, setSuggestIdx] = useState(0)
     const [tokenStart, setTokenStart] = useState(0)
-    const inputRef = useRef(null)
-    const fileRef = useRef(null)
 
     const hideSuggestions = () => {
         setSuggest([])
@@ -34,7 +32,7 @@ export func Composer({ peers, selfPeer, paused, onSelectTarget, onSendText, onSe
             onSelectTarget(item.peerTarget)
         }
         hideSuggestions()
-        if inputRef.current { inputRef.current.focus() }
+        if inputRef && inputRef.current { inputRef.current.focus() }
     }
 
     const submit = async () => {
@@ -44,7 +42,7 @@ export func Composer({ peers, selfPeer, paused, onSelectTarget, onSendText, onSe
         hideSuggestions()
         if trimmed === "/file" {
             setText("")
-            if fileRef.current { fileRef.current.click() }
+            if fileRef && fileRef.current { fileRef.current.click() }
             return
         }
         if trimmed.startsWith("/clip ") {
@@ -89,12 +87,41 @@ export func Composer({ peers, selfPeer, paused, onSelectTarget, onSendText, onSe
     const onFileChange = async (e) => {
         const f = e.target.files && e.target.files[0]
         if !f { return }
-        await onUploadFile(f)
         e.target.value = ""
+        await onUploadFile(f)
     }
 
     return (
         <>
+            {upload ? (
+                <div className="upload-bar" role="status" aria-live="polite">
+                    <div className="upload-meta">
+                        <span className="upload-name mono">{upload.name}</span>
+                        <span className="upload-stats mono">
+                            {String(upload.pct) + "% · " + formatBytes(upload.size) + " · ETA " + formatEta(upload.eta)}
+                        </span>
+                        <button
+                            type="button"
+                            className="upload-cancel-btn"
+                            aria-label="Cancel file upload"
+                            onClick={onCancelUpload}
+                        >
+                            <i className="ri-close-line" aria-hidden="true"></i>
+                            <span>Cancel</span>
+                        </button>
+                    </div>
+                    <div
+                        className="upload-track"
+                        role="progressbar"
+                        aria-label="File upload progress"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={upload.pct}
+                    >
+                        <div className="upload-fill" style={{ width: String(upload.pct) + "%" }}></div>
+                    </div>
+                </div>
+            ) : null}
             <div className={suggest.length > 0 ? "suggest-tray" : "suggest-tray hidden"} role="listbox" aria-label="Suggestions">
                 {suggest.map((item, i) => (
                     <button
@@ -102,6 +129,7 @@ export func Composer({ peers, selfPeer, paused, onSelectTarget, onSendText, onSe
                         type="button"
                         className={i === suggestIdx ? "suggest-item active" : "suggest-item"}
                         role="option"
+                        aria-selected={i === suggestIdx ? "true" : "false"}
                         onMouseDown={(ev) => { ev.preventDefault(); applySuggestion(i) }}
                     >
                         <span>{item.insert}</span>
@@ -110,23 +138,24 @@ export func Composer({ peers, selfPeer, paused, onSelectTarget, onSendText, onSe
                 ))}
             </div>
             <div className="composer">
-                <input ref={fileRef} type="file" className="hidden" onChange={onFileChange} />
+                <input ref={fileRef} type="file" className="hidden" aria-label="Choose file to send" onChange={onFileChange} />
                 <button
                     className="icon-btn"
                     type="button"
-                    title="Send file"
+                    title="Send file (/file)"
                     aria-label="Send file"
-                    disabled={paused}
-                    onClick={() => { if fileRef.current { fileRef.current.click() } }}
+                    disabled={paused || !!upload}
+                    onClick={() => { if fileRef && fileRef.current { fileRef.current.click() } }}
                 >
-                    <i className="ri-attachment-2"></i>
+                    <i className="ri-attachment-2" aria-hidden="true"></i>
                 </button>
                 <input
                     ref={inputRef}
                     id="msgInput"
                     className="composer-input"
                     type="text"
-                    placeholder={paused ? "Room paused by host" : "Message"}
+                    aria-label="Message input"
+                    placeholder={paused ? "Room paused by host" : "Message (/ to focus, @peer, /file)"}
                     autoComplete="off"
                     disabled={paused}
                     value={text}
@@ -137,12 +166,12 @@ export func Composer({ peers, selfPeer, paused, onSelectTarget, onSendText, onSe
                     id="sendBtn"
                     className="send-btn"
                     type="button"
-                    title="Send"
+                    title="Send (Enter)"
                     aria-label="Send"
                     disabled={paused}
                     onClick={submit}
                 >
-                    <i className="ri-arrow-up-line"></i>
+                    <i className="ri-arrow-up-line" aria-hidden="true"></i>
                 </button>
             </div>
         </>

@@ -1,4 +1,4 @@
-/* Authenticated JSON API client, fuzzy suggestion engine, and theme helpers for the upcom Mobile Web UI. */
+/* Authenticated JSON API client, fuzzy suggestion engine, upload progress, clipboard fallback, and theme helpers for the upcom Mobile Web UI. */
 
 export func authHeaders(peer, token) {
     return {
@@ -15,6 +15,11 @@ export func readHashCode() {
     return decodeURIComponent(location.hash.slice(idx + 5).split("&")[0])
 }
 
+export func buildJoinUrl(code) {
+    if typeof location === "undefined" { return "/#code=" + encodeURIComponent(code || "") }
+    return location.origin + "/#code=" + encodeURIComponent(code || "")
+}
+
 export func detectInitialTheme() {
     try {
         const saved = localStorage.getItem("upcom_theme")
@@ -29,6 +34,79 @@ export func detectInitialTheme() {
 export func applyDocumentTheme(theme) {
     document.documentElement.setAttribute("data-theme", theme)
     try { localStorage.setItem("upcom_theme", theme) } catch (e) {}
+}
+
+export func copyTextSafe(txt) {
+    if !txt { return Promise.resolve(false) }
+    if typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText {
+        return navigator.clipboard.writeText(txt).then(() => true).catch(() => _fallbackCopy(txt))
+    }
+    return Promise.resolve(_fallbackCopy(txt))
+}
+
+func _fallbackCopy(txt) {
+    try {
+        const ta = document.createElement("textarea")
+        ta.value = txt
+        ta.setAttribute("readonly", "")
+        ta.style.position = "fixed"
+        ta.style.opacity = "0"
+        ta.style.left = "-9999px"
+        document.body.appendChild(ta)
+        ta.select()
+        const ok = document.execCommand("copy")
+        document.body.removeChild(ta)
+        return !!ok
+    } catch (e) {
+        return false
+    }
+}
+
+export func formatBytes(n) {
+    const v = Number(n) || 0
+    if v < 1024 { return String(v) + " B" }
+    if v < 1048576 { return (v / 1024).toFixed(1) + " KB" }
+    return (v / 1048576).toFixed(2) + " MB"
+}
+
+export func formatEta(seconds) {
+    if seconds === null || seconds === undefined || !isFinite(seconds) || seconds < 0 { return "estimating" }
+    if seconds < 1 { return "< 1s" }
+    const s = Math.ceil(seconds)
+    if s < 60 { return String(s) + "s" }
+    const m = Math.floor(s / 60)
+    const r = s % 60
+    return String(m) + "m " + String(r) + "s"
+}
+
+export func uploadFileWithProgress(url, headers, bodyStr, onProgress) {
+    const xhr = new XMLHttpRequest()
+    const startedAt = Date.now()
+    const promise = new Promise((resolve, reject) => {
+        xhr.open("POST", url, true)
+        const keys = Object.keys(headers || {})
+        for (let i = 0; i < keys.length; i = i + 1) {
+            xhr.setRequestHeader(keys[i], headers[keys[i]])
+        }
+        if xhr.upload {
+            xhr.upload.onprogress = (ev) => {
+                if !ev.lengthComputable || ev.total <= 0 { return }
+                const pct = Math.min(99, Math.max(1, Math.round((ev.loaded / ev.total) * 100)))
+                const elapsedSec = Math.max(0.05, (Date.now() - startedAt) / 1000)
+                const rate = ev.loaded / elapsedSec
+                const eta = rate > 0 ? (ev.total - ev.loaded) / rate : -1
+                if onProgress { onProgress(pct, ev.loaded, ev.total, eta) }
+            }
+        }
+        xhr.onload = () => {
+            if onProgress { onProgress(100, bodyStr.length, bodyStr.length, 0) }
+            resolve({ status: xhr.status, ok: xhr.status >= 200 && xhr.status < 300, responseText: xhr.responseText })
+        }
+        xhr.onerror = () => reject(new Error("network_error"))
+        xhr.onabort = () => reject(new Error("aborted"))
+        xhr.send(bodyStr)
+    })
+    return { xhr: xhr, promise: promise }
 }
 
 export func fuzzyScore(cand, query) {

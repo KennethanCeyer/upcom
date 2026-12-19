@@ -1,6 +1,6 @@
-/* Join code authentication screen auto-populated from the URL #code= fragment, with optional 2FA TOTP / recovery code field. */
+/* Join code authentication screen auto-populated from the URL #code= fragment, with one-click copy and optional 2FA TOTP / recovery code field. */
 
-export func AuthView({ code, name, totp, twoFactorRequired, error, onCodeChange, onNameChange, onTotpChange, onConnect }) {
+export func AuthView({ code, name, totp, twoFactorRequired, error, onCodeChange, onNameChange, onTotpChange, onCopyCode, onConnect }) {
     const onKeyDown = (e) => {
         if e.key === "Enter" {
             e.preventDefault()
@@ -8,10 +8,18 @@ export func AuthView({ code, name, totp, twoFactorRequired, error, onCodeChange,
         }
     }
     return (
-        <section className="auth-wrap">
+        <main id="main-feed" tabIndex={-1} className="auth-wrap">
             <h1 className="auth-title">Join group</h1>
             <div className="field">
-                <label className="field-label" htmlFor="codeInput">Join code</label>
+                <div className="field-row">
+                    <label className="field-label" htmlFor="codeInput">Join code</label>
+                    {code && code.trim() ? (
+                        <button type="button" className="text-link-btn" onClick={onCopyCode} aria-label="Copy join code">
+                            <i className="ri-file-copy-line" aria-hidden="true"></i>
+                            <span>Copy code</span>
+                        </button>
+                    ) : null}
+                </div>
                 <input
                     id="codeInput"
                     className="text-input mono"
@@ -53,10 +61,14 @@ export func AuthView({ code, name, totp, twoFactorRequired, error, onCodeChange,
                 </div>
             ) : null}
             <button id="joinBtn" className="primary-btn" type="button" onClick={onConnect}>
-                <i className="ri-lock-2-line"></i>
+                <i className="ri-lock-2-line" aria-hidden="true"></i>
                 <span>Connect</span>
             </button>
-            <div className="err-text" role="alert">{error}</div>
-        </section>
+            <div className="auth-hints">
+                <span>Press <kbd>Enter</kbd> to connect</span>
+                <span>Press <kbd>?</kbd> for shortcuts</span>
+            </div>
+            <div className="err-text" role="alert" aria-live="assertive">{error}</div>
+        </main>
     )
 }

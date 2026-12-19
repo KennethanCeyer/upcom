@@ -25,6 +25,7 @@ Connected peer client supporting reactive event-driven waits, multiplexed channe
 | `inbox` | `inbox: List<WireEnvelope>` |
 | `pendingInbox` | `pendingInbox: List<WireEnvelope>` |
 | `transfers` | `transfers: Map<str,FileTransferState>` |
+| `deduper` | `deduper: ProtoDeduper` |
 | `receivedDir` | `receivedDir: str` |
 | `autoClip` | `autoClip: bool` |
 | `shaAccel` | `shaAccel: bool` |
@@ -147,6 +148,37 @@ Sends an encrypted text message tagged with logical multiplexed `channel` to `to
 | `body` | UTF-8 message body. |
 
 **Returns:** True if sent cleanly.
+
+#### `sendMessageWithId`
+
+```up
+func sendMessageWithId(toPeer: str, channel: str, msgId: str, body: str) -> bool
+```
+
+Sends an encrypted text message tagged with logical multiplexed `channel` and explicit deduplication `msgId` to `toPeer` (or `"all"`).
+
+| Parameter | Description |
+| --- | --- |
+| `toPeer` | Target peer handle or `"all"`. |
+| `channel` | Logical channel name (empty for default channel). |
+| `msgId` | Client-assigned idempotency identifier used to drop duplicates across reconnects. |
+| `body` | UTF-8 message body. |
+
+**Returns:** True if sent cleanly.
+
+#### `reconnect`
+
+```up
+func reconnect(timeoutMs: int) -> bool
+```
+
+Reconnects to the last joined group after a network drop while preserving inbox history, partial transfers, and message deduplication state.
+
+| Parameter | Description |
+| --- | --- |
+| `timeoutMs` | Connection timeout in milliseconds. |
+
+**Returns:** True on successful authenticated rejoin.
 
 #### `inboxForChannel`
 

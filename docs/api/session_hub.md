@@ -81,6 +81,7 @@ Multi-peer encrypted group host driven by a single non-blocking `asyncio` event 
 | `peers` | `peers: List<HubPeer>` |
 | `peerStatus` | `peerStatus: Map<str,str>` |
 | `transfers` | `transfers: Map<str,FileTransferState>` |
+| `deduper` | `deduper: ProtoDeduper` |
 | `hostInbox` | `hostInbox: List<WireEnvelope>` |
 | `receivedDir` | `receivedDir: str` |
 | `webRouters` | `webRouters: List<Router>` |

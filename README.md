@@ -34,18 +34,18 @@ Or download a release archive directly from [GitHub Releases](https://github.com
 <details>
 <summary>Other install options (wget, pin version, self-upgrade, build from source)</summary>
 
-Install with `wget`, pin a tag, or upgrade later (see [`docs/UPGRADING.md`](./docs/UPGRADING.md)):
+Install with `wget`, pin a release version, or upgrade later (see [`docs/UPGRADING.md`](./docs/UPGRADING.md)):
 
 ```bash
 wget -qO- https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | sh
-curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | UPCOM_REF=v0.1.0 sh
+curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | UPCOM_VERSION=latest sh
 upcom upgrade
 ```
 
-Build manually from source with standalone [`up v0.3.0`](https://uplang.dev) (no external C/Zig compiler required; pinned in `upkg.toml` via `[toolchain] up = "0.3.0"`):
+Build manually from source with standalone [`up v0.4.2`](https://uplang.dev) (no external C/Zig compiler required; pinned in `upkg.toml` via `[toolchain] up = "0.4.2"`):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.3.0/install.sh | UP_VERSION=0.3.0 sh
+curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.4.2/install.sh | UP_VERSION=0.4.2 sh
 git clone https://github.com/KennethanCeyer/uplift.git
 git clone https://github.com/KennethanCeyer/upcom.git
 cd upcom

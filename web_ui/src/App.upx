@@ -1,6 +1,7 @@
 /* Root stateful .upx application for upcom's built-in Mobile Web Bridge UI. */
+/* Features auto-reconnect countdown banner, XHR file progress/ETA/cancel, one-click pairing copy, keyboard shortcuts, and aria-live announcements. */
 import { useState, useEffect, useRef } from "./runtime.upx"
-import { authHeaders, readHashCode, detectInitialTheme, applyDocumentTheme, bytesToHex } from "./api.upx"
+import { authHeaders, readHashCode, buildJoinUrl, detectInitialTheme, applyDocumentTheme, copyTextSafe, uploadFileWithProgress, bytesToHex } from "./api.upx"
 import { Topbar } from "./components/Topbar.upx"
 import { AuthView } from "./components/AuthView.upx"
 import { PeerBar } from "./components/PeerBar.upx"
@@ -21,15 +22,33 @@ export func App() {
     const [messages, setMessages] = useState([])
     const [paused, setPaused] = useState(false)
     const [toast, setToast] = useState("")
+    const [liveMsg, setLiveMsg] = useState("")
+    const [connStatus, setConnStatus] = useState("connected")
+    const [reconnectSec, setReconnectSec] = useState(0)
+    const [upload, setUpload] = useState(null)
+    const [showShortcuts, setShowShortcuts] = useState(false)
+    const [showPairing, setShowPairing] = useState(false)
 
     const feedRef = useRef(null)
+    const inputRef = useRef(null)
+    const fileRef = useRef(null)
     const toastTimerRef = useRef(null)
+    const uploadXhrRef = useRef(null)
+    const backoffRef = useRef(2)
+    const failCountRef = useRef(0)
     const sessionRef = useRef({ peer: "", token: "" })
+    const prevMsgLenRef = useRef(0)
+
+    const announce = (msg) => {
+        setLiveMsg("")
+        setTimeout(() => setLiveMsg(msg), 20)
+    }
 
     const showToast = (msg) => {
         setToast(msg)
+        announce(msg)
         if toastTimerRef.current { clearTimeout(toastTimerRef.current) }
-        toastTimerRef.current = setTimeout(() => setToast(""), 1800)
+        toastTimerRef.current = setTimeout(() => setToast(""), 2000)
     }
 
     useEffect(() => {
@@ -48,29 +67,107 @@ export func App() {
     const pollState = async (curPeer, curToken) => {
         const p = curPeer || sessionRef.current.peer
         const t = curToken || sessionRef.current.token
-        if !t { return }
+        if !t { return false }
         try {
             const r = await fetch("/api/state", { headers: authHeaders(p, t) })
             if r.status === 403 {
                 sessionRef.current = { peer: "", token: "" }
                 setToken("")
                 setPeer("")
+                setConnStatus("connected")
+                setReconnectSec(0)
                 setAuthErr("Disconnected by host")
-                return
+                announce("Disconnected by host")
+                return false
             }
-            if !r.ok { return }
+            if !r.ok {
+                throw new Error("http_" + String(r.status))
+            }
             const data = await r.json()
+            const nextMsgs = data.messages || []
             setPeers(data.peers || [])
-            setMessages(data.messages || [])
+            setMessages(nextMsgs)
             setPaused(!!data.paused)
-        } catch (e) {}
+            if failCountRef.current > 0 {
+                failCountRef.current = 0
+                backoffRef.current = 2
+                setConnStatus("connected")
+                setReconnectSec(0)
+                showToast("Reconnected")
+            }
+            if nextMsgs.length > prevMsgLenRef.current && prevMsgLenRef.current > 0 {
+                const last = nextMsgs[nextMsgs.length - 1]
+                if last && last.from !== p {
+                    announce("New " + (last.kind || "message") + " from " + (last.from || "peer"))
+                }
+            }
+            prevMsgLenRef.current = nextMsgs.length
+            return true
+        } catch (e) {
+            failCountRef.current = failCountRef.current + 1
+            const isOff = typeof navigator !== "undefined" && navigator.onLine === false
+            const nextDelay = Math.min(15, backoffRef.current)
+            backoffRef.current = Math.min(15, backoffRef.current * 2)
+            setConnStatus(isOff ? "offline" : "reconnecting")
+            setReconnectSec(nextDelay)
+            announce("Connection lost. Reconnecting in " + String(nextDelay) + " seconds.")
+            return false
+        }
+    }
+
+    const retryNow = () => {
+        backoffRef.current = 2
+        setReconnectSec(0)
+        pollState()
     }
 
     useEffect(() => {
         if !token { return }
-        const id = setInterval(() => { pollState() }, 1500)
+        const id = setInterval(() => {
+            if failCountRef.current === 0 {
+                pollState()
+            }
+        }, 1500)
         return () => clearInterval(id)
     }, [token])
+
+    useEffect(() => {
+        if !token || connStatus === "connected" { return }
+        const id = setInterval(() => {
+            setReconnectSec((prev) => {
+                if prev <= 1 {
+                    pollState()
+                    return 0
+                }
+                return prev - 1
+            })
+        }, 1000)
+        return () => clearInterval(id)
+    }, [token, connStatus])
+
+    useEffect(() => {
+        if typeof window === "undefined" { return }
+        const onOnline = () => {
+            if sessionRef.current.token {
+                backoffRef.current = 2
+                pollState()
+            }
+        }
+        const onOffline = () => {
+            if sessionRef.current.token {
+                failCountRef.current = failCountRef.current + 1
+                setConnStatus("offline")
+                setReconnectSec(3)
+                announce("Network offline. Waiting to reconnect.")
+            }
+        }
+        window.addEventListener("online", onOnline)
+        window.addEventListener("offline", onOffline)
+        return () => {
+            window.removeEventListener("online", onOnline)
+            window.removeEventListener("offline", onOffline)
+        }
+    }, [])
 
     useEffect(() => {
         if feedRef.current {
@@ -79,8 +176,73 @@ export func App() {
     }, [messages.length])
 
     const toggleTheme = () => {
-        setTheme(theme === "dark" ? "light" : "dark")
+        setTheme((prev) => {
+            const next = prev === "dark" ? "light" : "dark"
+            announce("Switched to " + next + " theme")
+            return next
+        })
     }
+
+    const copyPairingCode = () => {
+        const trimmed = (code || "").trim()
+        if !trimmed { showToast("No pairing code"); return }
+        copyTextSafe(trimmed).then((ok) => {
+            showToast(ok ? "Pairing code copied" : "Copy failed")
+        })
+    }
+
+    const copyJoinUrl = () => {
+        const trimmed = (code || "").trim()
+        if !trimmed { showToast("No pairing code"); return }
+        copyTextSafe(buildJoinUrl(trimmed)).then((ok) => {
+            showToast(ok ? "Join link copied" : "Copy failed")
+        })
+    }
+
+    useEffect(() => {
+        if typeof window === "undefined" { return }
+        const onKeyDown = (e) => {
+            const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : ""
+            const inInput = tag === "input" || tag === "textarea"
+            if e.key === "Escape" {
+                setShowShortcuts(false)
+                setShowPairing(false)
+                return
+            }
+            if (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" {
+                if sessionRef.current.token && inputRef.current {
+                    e.preventDefault()
+                    inputRef.current.focus()
+                }
+                return
+            }
+            if e.altKey && e.key.toLowerCase() === "t" {
+                e.preventDefault()
+                toggleTheme()
+                return
+            }
+            if e.altKey && e.key.toLowerCase() === "c" {
+                if (code || "").trim() {
+                    e.preventDefault()
+                    copyPairingCode()
+                }
+                return
+            }
+            if !inInput && e.key === "/" {
+                if sessionRef.current.token && inputRef.current {
+                    e.preventDefault()
+                    inputRef.current.focus()
+                }
+                return
+            }
+            if !inInput && e.key === "?" {
+                e.preventDefault()
+                setShowShortcuts((prev) => !prev)
+            }
+        }
+        window.addEventListener("keydown", onKeyDown)
+        return () => window.removeEventListener("keydown", onKeyDown)
+    }, [code])
 
     const connect = async () => {
         setAuthErr("")
@@ -110,22 +272,47 @@ export func App() {
             }
             const data = await r.json()
             setTotp("")
+            failCountRef.current = 0
+            backoffRef.current = 2
+            setConnStatus("connected")
+            setReconnectSec(0)
             sessionRef.current = { peer: data.peer, token: data.token }
             setPeer(data.peer)
             setToken(data.token)
+            announce("Connected as " + data.peer)
             await pollState(data.peer, data.token)
         } catch (e) {
             setAuthErr("Connection failed")
         }
     }
 
+    const cancelUpload = () => {
+        if uploadXhrRef.current {
+            try { uploadXhrRef.current.abort() } catch (e) {}
+            uploadXhrRef.current = null
+        }
+        setUpload(null)
+        showToast("Upload cancelled")
+    }
+
     const leave = () => {
+        if uploadXhrRef.current {
+            try { uploadXhrRef.current.abort() } catch (e) {}
+            uploadXhrRef.current = null
+        }
         sessionRef.current = { peer: "", token: "" }
+        failCountRef.current = 0
+        prevMsgLenRef.current = 0
         setToken("")
         setPeer("")
         setPeers([])
         setMessages([])
         setPaused(false)
+        setUpload(null)
+        setConnStatus("connected")
+        setReconnectSec(0)
+        setShowPairing(false)
+        announce("Left group")
     }
 
     const sendText = async (raw) => {
@@ -144,29 +331,37 @@ export func App() {
             setTarget("all")
         }
         if !body || !sessionRef.current.token { return }
-        const r = await fetch("/api/send", {
-            method: "POST",
-            headers: authHeaders(sessionRef.current.peer, sessionRef.current.token),
-            body: JSON.stringify({ to: dest, body: body })
-        })
-        if r.status === 423 { showToast("Room paused"); return }
-        await pollState()
+        try {
+            const r = await fetch("/api/send", {
+                method: "POST",
+                headers: authHeaders(sessionRef.current.peer, sessionRef.current.token),
+                body: JSON.stringify({ to: dest, body: body })
+            })
+            if r.status === 423 { showToast("Room paused"); return }
+            await pollState()
+        } catch (e) {
+            showToast("Send failed — offline")
+        }
     }
 
     const sendClip = async (clipBody) => {
         if !clipBody || !sessionRef.current.token { return }
-        const r = await fetch("/api/clip", {
-            method: "POST",
-            headers: authHeaders(sessionRef.current.peer, sessionRef.current.token),
-            body: JSON.stringify({ to: target, body: clipBody })
-        })
-        if r.status === 423 { showToast("Room paused"); return }
-        showToast("Clipboard pushed")
-        await pollState()
+        try {
+            const r = await fetch("/api/clip", {
+                method: "POST",
+                headers: authHeaders(sessionRef.current.peer, sessionRef.current.token),
+                body: JSON.stringify({ to: target, body: clipBody })
+            })
+            if r.status === 423 { showToast("Room paused"); return }
+            showToast("Clipboard pushed")
+            await pollState()
+        } catch (e) {
+            showToast("Clipboard push failed")
+        }
     }
 
     const pushDeviceClipboard = async () => {
-        if !navigator.clipboard || !sessionRef.current.token { return }
+        if !navigator.clipboard || !sessionRef.current.token { showToast("Clipboard unavailable"); return }
         try {
             const txt = await navigator.clipboard.readText()
             if !txt { showToast("Clipboard empty"); return }
@@ -178,38 +373,77 @@ export func App() {
 
     const uploadFile = async (f) => {
         if !f || !sessionRef.current.token { return }
-        const buf = await f.arrayBuffer()
-        const hex = bytesToHex(new Uint8Array(buf))
-        const r = await fetch("/api/file", {
-            method: "POST",
-            headers: authHeaders(sessionRef.current.peer, sessionRef.current.token),
-            body: JSON.stringify({ to: target, fileName: f.name, dataHex: hex })
-        })
-        if r.status === 423 { showToast("Room paused"); return }
-        showToast("Sent " + f.name)
-        await pollState()
-    }
-
-    const copySnippet = (txt) => {
-        if navigator.clipboard {
-            navigator.clipboard.writeText(txt).then(() => showToast("Copied"))
+        setUpload({ name: f.name, size: f.size, pct: 5, eta: -1 })
+        announce("Uploading " + f.name)
+        try {
+            const buf = await f.arrayBuffer()
+            const hex = bytesToHex(new Uint8Array(buf))
+            const bodyStr = JSON.stringify({ to: target, fileName: f.name, dataHex: hex })
+            const task = uploadFileWithProgress(
+                "/api/file",
+                authHeaders(sessionRef.current.peer, sessionRef.current.token),
+                bodyStr,
+                (pct, loaded, total, eta) => {
+                    setUpload({ name: f.name, size: f.size, pct: pct, eta: eta })
+                }
+            )
+            uploadXhrRef.current = task.xhr
+            const res = await task.promise
+            uploadXhrRef.current = null
+            setUpload(null)
+            if res.status === 423 { showToast("Room paused"); return }
+            if !res.ok { showToast("Upload failed"); return }
+            showToast("Sent " + f.name)
+            await pollState()
+        } catch (e) {
+            uploadXhrRef.current = null
+            setUpload(null)
+            if e && e.message === "aborted" { return }
+            showToast("Upload failed")
         }
     }
 
+    const copySnippet = (txt) => {
+        copyTextSafe(txt).then((ok) => {
+            showToast(ok ? "Copied" : "Copy failed")
+        })
+    }
+
     const connected = token !== ""
+    const hasCode = (code || "").trim() !== ""
 
     return (
         <>
+            <a href="#main-feed" className="skip-link">Skip to content</a>
             <div className="app">
                 <Topbar
                     connected={connected}
                     peerCount={peers.length}
                     paused={paused}
                     theme={theme}
+                    hasCode={hasCode}
+                    onOpenPairing={() => setShowPairing(true)}
+                    onOpenShortcuts={() => setShowShortcuts(true)}
                     onPushClipboard={pushDeviceClipboard}
                     onToggleTheme={toggleTheme}
                     onLeave={leave}
                 />
+                {connected && connStatus !== "connected" ? (
+                    <div className="reconnect-banner" role="status" aria-live="polite">
+                        <div className="reconnect-text">
+                            <i className="ri-wifi-off-line" aria-hidden="true"></i>
+                            <span>
+                                {connStatus === "offline"
+                                    ? "Offline — waiting for network" + (reconnectSec > 0 ? " (retrying in " + String(reconnectSec) + "s)" : "")
+                                    : "Connection lost — reconnecting" + (reconnectSec > 0 ? " in " + String(reconnectSec) + "s" : "...")}
+                            </span>
+                        </div>
+                        <button type="button" className="banner-btn" onClick={retryNow}>
+                            <i className="ri-refresh-line" aria-hidden="true"></i>
+                            <span>Retry now</span>
+                        </button>
+                    </div>
+                ) : null}
                 {!connected ? (
                     <AuthView
                         code={code}
@@ -220,6 +454,7 @@ export func App() {
                         onCodeChange={setCode}
                         onNameChange={setName}
                         onTotpChange={setTotp}
+                        onCopyCode={copyPairingCode}
                         onConnect={connect}
                     />
                 ) : (
@@ -229,22 +464,75 @@ export func App() {
                             messages={messages}
                             selfPeer={peer}
                             token={token}
+                            hasCode={hasCode}
                             feedRef={feedRef}
                             onCopy={copySnippet}
+                            onCopyCode={copyPairingCode}
+                            onTriggerFile={() => { if fileRef.current { fileRef.current.click() } }}
                         />
                         <Composer
                             peers={peers}
                             selfPeer={peer}
                             paused={paused}
+                            upload={upload}
+                            inputRef={inputRef}
+                            fileRef={fileRef}
                             onSelectTarget={setTarget}
                             onSendText={sendText}
                             onSendClip={sendClip}
                             onUploadFile={uploadFile}
+                            onCancelUpload={cancelUpload}
                         />
                     </section>
                 )}
             </div>
-            <div className={toast ? "status-toast show" : "status-toast"}>{toast}</div>
+            {showPairing && hasCode ? (
+                <div className="modal-backdrop" onClick={() => setShowPairing(false)}>
+                    <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="pairTitle" onClick={(e) => e.stopPropagation()}>
+                        <div className="modal-head">
+                            <h2 id="pairTitle" className="modal-title">Pairing code & link</h2>
+                            <button type="button" className="icon-btn modal-close" aria-label="Close dialog" onClick={() => setShowPairing(false)}>
+                                <i className="ri-close-line" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                        <p className="modal-desc">Share this code with another device on your LAN or VPN. The code stays inside the URL fragment and is never sent in HTTP request paths.</p>
+                        <div className="code-box mono">{code.trim()}</div>
+                        <div className="modal-actions">
+                            <button type="button" className="primary-btn" onClick={copyPairingCode}>
+                                <i className="ri-file-copy-line" aria-hidden="true"></i>
+                                <span>Copy code</span>
+                            </button>
+                            <button type="button" className="secondary-btn" onClick={copyJoinUrl}>
+                                <i className="ri-link" aria-hidden="true"></i>
+                                <span>Copy mobile URL</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            ) : null}
+            {showShortcuts ? (
+                <div className="modal-backdrop" onClick={() => setShowShortcuts(false)}>
+                    <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="kbdTitle" onClick={(e) => e.stopPropagation()}>
+                        <div className="modal-head">
+                            <h2 id="kbdTitle" className="modal-title">Keyboard shortcuts</h2>
+                            <button type="button" className="icon-btn modal-close" aria-label="Close dialog" onClick={() => setShowShortcuts(false)}>
+                                <i className="ri-close-line" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                        <div className="kbd-list">
+                            <div className="kbd-row"><span>Focus message input</span><span><kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>K</kbd></span></div>
+                            <div className="kbd-row"><span>Complete @peer or /command</span><span><kbd>Tab</kbd></span></div>
+                            <div className="kbd-row"><span>Send message</span><span><kbd>Enter</kbd></span></div>
+                            <div className="kbd-row"><span>Copy pairing code</span><span><kbd>Alt</kbd>+<kbd>C</kbd></span></div>
+                            <div className="kbd-row"><span>Toggle dark / light theme</span><span><kbd>Alt</kbd>+<kbd>T</kbd></span></div>
+                            <div className="kbd-row"><span>Toggle shortcuts</span><span><kbd>?</kbd></span></div>
+                            <div className="kbd-row"><span>Dismiss tray or dialog</span><span><kbd>Esc</kbd></span></div>
+                        </div>
+                    </div>
+                </div>
+            ) : null}
+            <div className={toast ? "status-toast show" : "status-toast"} role="status" aria-live="polite">{toast}</div>
+            <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{liveMsg}</div>
         </>
     )
 }

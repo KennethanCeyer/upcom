@@ -1,0 +1,420 @@
+##! Security, reliability, reconnect deduplication, large resumable file transfer edge cases, CLI ergonomics, and Web UI accessibility tests.
+
+import c
+import os
+import net
+import file
+import path
+import time
+import atomic
+import bytes
+import crypto
+import term
+import aeadFrameMagic, aeadHeaderBytes, aeadTagBytes, aeadBytesToHex from core.aead_bin
+import sha256RawHex from core.sha256_raw
+import E2eeSession, e2eeDeriveRoomKey from core.crypto_e2ee
+import WireEnvelope, ProtoDeduper, protoMakeMsg, protoMakeMsgOnChannel, protoSealEnvelope, protoOpenEnvelope, protoEncodeBinEnvelope, protoBinKindCode from core.protocol
+import totpGenerateSecret, totpGenerateCodeAt, totpComputeHotp, TotpStore from core.totp
+import FileTransferState, fileBeginReceive, fileAcceptChunkRaw, fileApplyCommitRaw, fileMissingChunks, fileFormatMissingCsv, fileParseMissingCsv, fileSavePartialState, fileLoadPartialState from transfer.files
+import rawWriteAll from transport.raw_io
+import GroupHub from session.hub
+import GroupClient from session.client
+import webIndexHtml from web.ui_html
+import cmdDispatch, cmdEditDistance, cmdDidYouMean, cmdCompletionScript, cmdPrepareArgs from cli.commands
+
+func secTestDir(tag: str) -> str {
+    td = file.tempDir().replace("\\", "/")
+    if len(td) > 45 && os.platform() != "windows" && file.isDir("/tmp") {
+        td = "/tmp"
+    }
+    return path.join(td, tag + "_" + str(time.nowMs()) + "_" + crypto.randomHex(4))
+}
+
+func bgRunSecHub(stopAtom: int, readyAtom: int, peerCountAtom: int, hostName: str, passphrase: str, tmpDir: str) -> int {
+    os.setEnv("UPCOM_HOME", tmpDir)
+    os.setEnv("UPCOM_DISABLE_IPC", "1")
+    hub = GroupHub(hostName, "127.0.0.1", "127.0.0.1", 0, passphrase, false, 0)
+    if !hub.start() {
+        atomic.store(readyAtom, -1)
+        return -1
+    }
+    file.writeAll(path.join(tmpDir, "join_code.txt"), hub.joinCode)
+    atomic.store(readyAtom, 1)
+    deadline = time.nowMs() + 15000
+    while atomic.load(stopAtom) == 0 && time.nowMs() < deadline {
+        hub.step(10)
+        atomic.store(peerCountAtom, len(hub.peers))
+    }
+    inboxCount = len(hub.hostInbox)
+    hub.stop()
+    return inboxCount
+}
+
+test "security: malformed and replayed v1/v2 AEAD frames and TOTP skew/replay defense" {
+    # 1. Pure v1/v2 session replay & tamper rejection
+    rk = e2eeDeriveRoomKey("0123456789abcdef0123", "sec-edge")
+    tx = E2eeSession(rk, "11111111111111111111111111111111", "22222222222222222222222222222222", true)
+    rx = E2eeSession(rk, "11111111111111111111111111111111", "22222222222222222222222222222222", false)
+
+    # v1 replay & tamper
+    env1 = protoMakeMsg("alice", "bob", "hello-v1", time.nowMs())
+    frame1 = protoSealEnvelope(tx, env1)
+    dec1 = protoOpenEnvelope(rx, frame1)
+    assertEq(dec1.kind, "msg")
+    assertEq(dec1.body, "hello-v1")
+    # Replay of exact same v1 frame must be rejected (empty kind)
+    replay1 = protoOpenEnvelope(rx, frame1)
+    assertEq(replay1.kind, "")
+    # Tampered v1 frame must be rejected
+    badFrame1 = frame1.slice(0, len(frame1) - 3) + "ff\n"
+    assertEq(protoOpenEnvelope(rx, badFrame1).kind, "")
+    assertEq(protoOpenEnvelope(rx, "BAD|frame").kind, "")
+
+    # v2 binary AEAD tamper & replay rejection
+    ptBuf = bytes.alloc(64)
+    _ = ptBuf.ptr().writeStr(0, "payload-v2")
+    frameBuf = bytes.alloc(128)
+    fLen = tx.sealBinFrame(1, ptBuf.ptr(), 10, frameBuf.ptr())
+    assertTrue(fLen > 0)
+    # Keep untouched copy for replay attempt
+    copyBuf = bytes.alloc(fLen)
+    copyBuf.ptr().copyFrom(frameBuf.ptr(), fLen)
+    outBuf = bytes.alloc(64)
+    assertTrue(rx.openBinFrame(frameBuf.ptr(), 10, outBuf.ptr()))
+    # Exact replay of same v2 seq must fail
+    assertFalse(rx.openBinFrame(copyBuf.ptr(), 10, outBuf.ptr()))
+    # Bit-flip in ciphertext or tag of fresh frame must fail
+    fLen2 = tx.sealBinFrame(1, ptBuf.ptr(), 10, frameBuf.ptr())
+    assertTrue(fLen2 > 0)
+    origB = int(frameBuf.ptr().readU8(aeadHeaderBytes() + 2)) & 255
+    frameBuf.ptr().writeU8(aeadHeaderBytes() + 2, origB ^ 1)
+    assertFalse(rx.openBinFrame(frameBuf.ptr(), 10, outBuf.ptr()))
+
+    # 2. Live GroupHub rejects tampered/replayed wire frame from attacker while keeping healthy peers alive
+    tmpSec = secTestDir("upcom_sec_hub")
+    file.mkdirAll(tmpSec)
+    os.setEnv("UPCOM_HOME", tmpSec)
+    os.setEnv("UPCOM_DISABLE_IPC", "1")
+    stopS = atomic.new(0)
+    readyS = atomic.new(0)
+    peersS = atomic.new(0)
+    fHub = up bgRunSecHub(stopS, readyS, peersS, "host-sec", "sec-pass", tmpSec)
+    while atomic.load(readyS) == 0 { time.sleepMs(5) }
+    assertEq(atomic.load(readyS), 1)
+    joinCodeSec = file.readAll(path.join(tmpSec, "join_code.txt")).trim()
+
+    goodCli = GroupClient()
+    badCli = GroupClient()
+    assertTrue(goodCli.connect(joinCodeSec, "good", "sec-pass", 2500))
+    assertTrue(badCli.connect(joinCodeSec, "attacker", "sec-pass", 2500))
+    time.sleepMs(40)
+    assertEq(atomic.load(peersS), 2)
+
+    # Attacker sends a forged v2 frame with corrupted Poly1305 tag directly on socket
+    forged = bytes.alloc(aeadHeaderBytes() + 16 + aeadTagBytes())
+    fp = forged.ptr()
+    fp.writeU8(0, aeadFrameMagic())
+    fp.writeU8(1, 2)
+    fp.writeU32(2, 16)
+    fp.writeI64(6, 999)
+    for bi in range(16 + aeadTagBytes()) {
+        fp.writeU8(aeadHeaderBytes() + bi, (bi * 17 + 3) & 255)
+    }
+    _ = rawWriteAll(badCli.channel.fd, fp, forged.len())
+    time.sleepMs(80)
+
+    # Attacker should have been dropped by hub, while goodCli still delivers messages cleanly
+    assertEq(atomic.load(peersS), 1)
+    assertTrue(goodCli.sendMessage("host-sec", "still-alive"))
+    time.sleepMs(60)
+
+    goodCli.disconnect()
+    badCli.disconnect()
+    atomic.store(stopS, 1)
+    inboxCnt = down fHub
+    assertTrue(inboxCnt >= 1)
+    atomic.free(stopS)
+    atomic.free(readyS)
+    atomic.free(peersS)
+    os.setEnv("UPCOM_DISABLE_IPC", "")
+
+    # 3. TOTP clock skew boundary (+2/-2 steps rejected, +1 accepted once, replay rejected)
+    st = TotpStore()
+    nowMs = 1710000030000
+    _ = st.beginSetup("upcom", "edge", "KeePass", nowMs)
+    c0 = totpGenerateCodeAt(st.pendingSecret, nowMs, 6, 30)
+    recCodes = st.confirmSetup(c0, nowMs)
+    assertEq(len(recCodes), 10)
+    stepNow = nowMs / 30000
+    tooFarPast = totpComputeHotp(st.secret, stepNow - 2, 6)
+    tooFarFuture = totpComputeHotp(st.secret, stepNow + 2, 6)
+    assertFalse(st.verify(tooFarPast, nowMs, true).ok)
+    assertFalse(st.verify(tooFarFuture, nowMs, true).ok)
+    # +1 step valid once, then replayed -> rejected
+    nextStep = totpComputeHotp(st.secret, stepNow + 1, 6)
+    assertTrue(st.verify(nextStep, nowMs, true).ok)
+    repNext = st.verify(nextStep, nowMs, true)
+    assertFalse(repNext.ok)
+    assertTrue(repNext.replayed)
+}
+
+test "reliability: message ordering and deduplication across network disconnect and reconnect" {
+    # Unit test ProtoDeduper bounded FIFO eviction
+    dd = ProtoDeduper(3)
+    assertTrue(dd.accept(""))
+    assertTrue(dd.accept("a:1"))
+    assertFalse(dd.accept("a:1"))
+    assertTrue(dd.accept("a:2"))
+    assertTrue(dd.accept("a:3"))
+    assertTrue(dd.accept("a:4"))
+    # "a:1" evicted when capacity 3 exceeded
+    assertTrue(dd.accept("a:1"))
+    dd.clear()
+    assertTrue(dd.accept("a:2"))
+
+    # Default capacity fallback
+    ddDef = ProtoDeduper(0)
+    assertEq(ddDef.maxEntries, 256)
+
+    # Live loopback E2EE hub + two clients with disconnect/reconnect and duplicate retries
+    tmpDedup = secTestDir("upcom_dedup_hub")
+    file.mkdirAll(tmpDedup)
+    os.setEnv("UPCOM_HOME", tmpDedup)
+    os.setEnv("UPCOM_DISABLE_IPC", "1")
+    stopD = atomic.new(0)
+    readyD = atomic.new(0)
+    peersD = atomic.new(0)
+    fHubD = up bgRunSecHub(stopD, readyD, peersD, "host-dedup", "", tmpDedup)
+    while atomic.load(readyD) == 0 { time.sleepMs(5) }
+    assertEq(atomic.load(readyD), 1)
+    joinCodeDedup = file.readAll(path.join(tmpDedup, "join_code.txt")).trim()
+
+    cA = GroupClient()
+    cB = GroupClient()
+    # Reconnect before initial connect fails safely
+    assertFalse(cA.reconnect(500))
+    assertTrue(cA.connect(joinCodeDedup, "alice", "", 2500))
+    assertTrue(cB.connect(joinCodeDedup, "bob", "", 2500))
+    time.sleepMs(40)
+
+    # Alice sends ordered messages m-1 and m-2 to Bob
+    assertTrue(cA.sendMessageWithId("bob", "ops", "m-1", "first"))
+    assertTrue(cA.sendMessageWithId("bob", "ops", "m-2", "second"))
+    for _ in range(25) {
+        if len(cB.inboxForChannel("ops")) >= 2 { break }
+        cB.waitReactive(30)
+    }
+
+    # Simulate network drop and reconnect for Alice
+    assertTrue(cA.reconnect(2500))
+    time.sleepMs(40)
+
+    # Alice retries m-2 (duplicate!) and sends m-3 and m-4
+    assertTrue(cA.sendMessageWithId("bob", "ops", "m-2", "second"))
+    assertTrue(cA.sendMessageWithId("bob", "ops", "m-3", "third"))
+    assertTrue(cA.sendMessageWithId("bob", "ops", "m-4", "fourth"))
+    for _ in range(30) {
+        if len(cB.inboxForChannel("ops")) >= 4 { break }
+        cB.waitReactive(30)
+    }
+
+    # Simulate network drop and reconnect for Bob; verify client-side dedup preserves seen IDs
+    assertTrue(cB.reconnect(2500))
+    time.sleepMs(40)
+    dupLocal = protoMakeMsgOnChannel("alice", "bob", "ops", "fourth", time.nowMs())
+    dupLocal.msgId = "m-4"
+    cB.applyEnvelope(dupLocal)
+
+    # New message m-5 after Bob's reconnect arrives in exact order
+    assertTrue(cA.sendMessageWithId("bob", "ops", "m-5", "fifth"))
+    for _ in range(25) {
+        if len(cB.inboxForChannel("ops")) >= 5 { break }
+        cB.waitReactive(30)
+    }
+
+    opsMsgs = cB.inboxForChannel("ops")
+    bodies = List<str>()
+    for i in range(len(opsMsgs)) {
+        if opsMsgs[i].kind == "msg" {
+            bodies.push(opsMsgs[i].body)
+        }
+    }
+    assertEq(len(bodies), 5)
+    assertEq(bodies[0], "first")
+    assertEq(bodies[1], "second")
+    assertEq(bodies[2], "third")
+    assertEq(bodies[3], "fourth")
+    assertEq(bodies[4], "fifth")
+
+    cA.disconnect()
+    cB.disconnect()
+    atomic.store(stopD, 1)
+    _ = down fHubD
+    atomic.free(stopD)
+    atomic.free(readyD)
+    atomic.free(peersD)
+    os.setEnv("UPCOM_DISABLE_IPC", "")
+}
+
+test "reliability: large >320KiB multi-chunk file transfer interruption, edge errors, and resume" {
+    tmpDir = secTestDir("upcom_large_resume")
+    recvDir = path.join(tmpDir, "recv")
+    file.mkdirAll(recvDir)
+
+    # Generate deterministic 350,000-byte (>341 KiB, 6 x 64 KiB chunks) binary payload
+    totalSize = 350000
+    chunkSz = 65536
+    totalChunks = (totalSize + chunkSz - 1) / chunkSz
+    assertEq(totalChunks, 6)
+    srcBuf = bytes.alloc(totalSize)
+    sp = srcBuf.ptr()
+    for i in range(totalSize) {
+        sp.writeU8(i, ((i * 31) ^ (i >> 8) ^ 0xA5) & 255)
+    }
+    srcPath = path.join(tmpDir, "archive_350k.bin")
+    assertEq(file.writeBytes(srcPath, srcBuf), totalSize)
+    expectedSha = sha256RawHex(sp, totalSize)
+
+    # Begin receive in streaming binary mode (shaMode=2 -> commit digest arrives at end)
+    meta = WireEnvelope()
+    meta.kind = "file_meta"
+    meta.fromPeer = "sender"
+    meta.toPeer = "receiver"
+    meta.channel = "artifacts"
+    meta.msgId = "tx-large-350k"
+    meta.fileName = "archive_350k.bin"
+    meta.fileSize = totalSize
+    meta.chunkTotal = totalChunks
+    meta.chunkBytes = chunkSz
+    meta.shaMode = 2
+
+    st = fileBeginReceive(meta)
+    assertTrue(st.binaryMode)
+    assertTrue(st.awaitCommit)
+
+    # Deliver chunks 0, 1, 3, 5 (simulate drop of chunks 2 and 4)
+    present = [0, 1, 3, 5]
+    for pi in range(len(present)) {
+        idx = present[pi]
+        off = idx * chunkSz
+        ln = totalSize - off
+        if ln > chunkSz { ln = chunkSz }
+        assertFalse(fileAcceptChunkRaw(st, idx, sp.offset(off), ln, recvDir, false))
+    }
+    # Duplicate delivery of chunk 1 is idempotent (still 4 chunks received)
+    assertFalse(fileAcceptChunkRaw(st, 1, sp.offset(chunkSz), chunkSz, recvDir, false))
+    assertEq(st.chunksReceived, 4)
+
+    miss = fileMissingChunks(st)
+    assertEq(fileFormatMissingCsv(miss), "2,4")
+    assertTrue(fileSavePartialState(st, recvDir))
+
+    # Reload partial state after simulated crash/disconnect
+    st2 = fileLoadPartialState("tx-large-350k", recvDir)
+    assertTrue(st2.binaryMode)
+    assertTrue(st2.fromPartial)
+    assertEq(st2.chunksReceived, 4)
+    assertEq(fileFormatMissingCsv(fileMissingChunks(st2)), "2,4")
+
+    # Edge error checks on separate copy: out-of-range index & oversized chunk & wrong SHA-256
+    stBad = fileLoadPartialState("tx-large-350k", recvDir)
+    assertFalse(fileAcceptChunkRaw(stBad, 99, sp, 16, recvDir, false))
+    assertTrue(stBad.err != "")
+
+    stBadSha = fileLoadPartialState("tx-large-350k", recvDir)
+    assertFalse(fileAcceptChunkRaw(stBadSha, 2, sp.offset(2 * chunkSz), chunkSz, recvDir, false))
+    assertFalse(fileAcceptChunkRaw(stBadSha, 4, sp.offset(4 * chunkSz), chunkSz, recvDir, false))
+    assertFalse(fileApplyCommitRaw(stBadSha, "0000000000000000000000000000000000000000000000000000000000000000", recvDir))
+    assertTrue(stBadSha.err.contains("sha256"))
+
+    # Complete resume of missing chunks [2, 4] + valid SHA-256 commit on st2
+    missParsed = fileParseMissingCsv("2,4")
+    assertEq(len(missParsed), 2)
+    for mi in range(len(missParsed)) {
+        idx = missParsed[mi]
+        off = idx * chunkSz
+        ln = totalSize - off
+        if ln > chunkSz { ln = chunkSz }
+        assertFalse(fileAcceptChunkRaw(st2, idx, sp.offset(off), ln, recvDir, false))
+    }
+    assertTrue(fileApplyCommitRaw(st2, expectedSha, recvDir))
+    assertTrue(st2.complete)
+    assertTrue(file.exists(st2.savedPath))
+    gotBytes = file.readBytes(st2.savedPath)
+    assertEq(gotBytes.len(), totalSize)
+    assertEq(sha256RawHex(gotBytes.ptr(), gotBytes.len()), expectedSha)
+    # Partial sidecar files cleaned up automatically on completion
+    assertFalse(file.exists(path.join(recvDir, ".tx-large-350k.part")))
+    assertFalse(file.exists(path.join(recvDir, ".tx-large-350k.part.json")))
+}
+
+test "cli ergonomics: did-you-mean typo suggestions, shell completions, non-tty clean mode, and web ui a11y" {
+    # Edit distance & Did you mean?
+    assertEq(cmdEditDistance("", "abc"), 3)
+    assertEq(cmdEditDistance("abc", ""), 3)
+    assertEq(cmdEditDistance("host", "hst"), 1)
+    assertEq(cmdEditDistance("doctor", "doctr"), 1)
+
+    topCmds = ["host", "join", "send", "file", "clip", "peers", "inbox", "code", "2fa", "doctor", "plug", "unplug", "mcp", "upgrade", "completion", "version", "help"]
+    assertEq(cmdDidYouMean("hst", topCmds), "host")
+    assertEq(cmdDidYouMean("jon", topCmds), "join")
+    assertEq(cmdDidYouMean("doctr", topCmds), "doctor")
+    assertEq(cmdDidYouMean("upgrde", topCmds), "upgrade")
+    assertEq(cmdDidYouMean("compltion", topCmds), "completion")
+    assertEq(cmdDidYouMean("comp", topCmds), "completion")
+    assertEq(cmdDidYouMean("zzzzzzzz", topCmds), "")
+    assertEq(cmdDidYouMean("", topCmds), "")
+
+    # Unknown commands & typo subcommands return 1 cleanly
+    assertEq(cmdDispatch(["--no-color", "hst"]), 1)
+    assertEq(cmdDispatch(["--no-color", "2fa", "staus"]), 1)
+
+    # Shell completion scripts for all 4 shells
+    bashScript = cmdCompletionScript("bash")
+    assertTrue(bashScript.contains("_upcom_complete"))
+    assertTrue(bashScript.contains("complete -F"))
+    zshScript = cmdCompletionScript("zsh")
+    assertTrue(zshScript.contains("#compdef upcom"))
+    fishScript = cmdCompletionScript("fish")
+    assertTrue(fishScript.contains("complete -c upcom"))
+    pwshScript = cmdCompletionScript("pwsh")
+    assertTrue(pwshScript.contains("Register-ArgumentCompleter"))
+    assertEq(cmdCompletionScript("powershell"), pwshScript)
+    assertEq(cmdCompletionScript("unknown-sh"), "")
+
+    assertEq(cmdDispatch(["completion", "bash"]), 0)
+    assertEq(cmdDispatch(["completion", "zsh"]), 0)
+    assertEq(cmdDispatch(["completion", "fish"]), 0)
+    assertEq(cmdDispatch(["completion", "pwsh"]), 0)
+    assertEq(cmdDispatch(["completion"]), 1)
+    assertEq(cmdDispatch(["completion", "bsh"]), 1)
+
+    # Non-TTY pipe argument preparation & --plain / NO_COLOR handling
+    os.setEnv("NO_COLOR", "")
+    os.setEnv("FORCE_COLOR", "")
+    filtered = cmdPrepareArgs(["--plain", "doctor", "--no-color"], false)
+    assertEq(len(filtered), 1)
+    assertEq(filtered[0], "doctor")
+    os.setEnv("NO_COLOR", "1")
+    filteredNoCol = cmdPrepareArgs(["version"], true)
+    assertEq(len(filteredNoCol), 1)
+    os.setEnv("NO_COLOR", "")
+    os.setEnv("FORCE_COLOR", "1")
+    filteredForce = cmdPrepareArgs(["version"], false)
+    assertEq(len(filteredForce), 1)
+    os.setEnv("FORCE_COLOR", "")
+    term.setColor(false)
+
+    # Embedded Web UI HTML accessibility & UX feature presence
+    html = webIndexHtml()
+    assertTrue(html.contains("skip-link"))
+    assertTrue(html.contains("aria-live"))
+    assertTrue(html.contains("reconnect-banner"))
+    assertTrue(html.contains("upload-bar"))
+    assertTrue(html.contains("progressbar"))
+    assertTrue(html.contains("focus-visible"))
+    assertTrue(html.contains("prefers-reduced-motion"))
+    assertTrue(html.contains("kbd"))
+    assertTrue(html.contains("Pairing code"))
+    assertFalse(html.contains("&amp;"))
+}

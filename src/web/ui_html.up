@@ -63,6 +63,7 @@ func webIndexHtml() -> str {
   --accent-soft: rgba(17, 17, 19, 0.07);
   --accent-contrast: #FFFFFF;
   --status-danger: #991B1B;
+  --backdrop: rgba(17, 17, 19, 0.45);
 }
 [data-theme="dark"] {
   --bg-canvas: #0B0B0C;
@@ -78,6 +79,7 @@ func webIndexHtml() -> str {
   --accent-soft: rgba(244, 244, 245, 0.10);
   --accent-contrast: #0B0B0C;
   --status-danger: #E5A0A0;
+  --backdrop: rgba(0, 0, 0, 0.65);
 }
 *, *::before, *::after { box-sizing: border-box; }
 html, body {
@@ -98,6 +100,56 @@ button, input {
   background: none;
   border: none;
   outline: none;
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.skip-link {
+  position: fixed;
+  top: -48px;
+  left: var(--space-3);
+  z-index: 200;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  text-decoration: none;
+}
+.skip-link:focus {
+  top: var(--space-3);
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
 }
 .app {
   display: flex;
@@ -155,6 +207,40 @@ button, input {
   font-size: 20px;
 }
 .icon-btn:active, .icon-btn:hover { background: var(--bg-subtle); }
+.reconnect-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--gutter-x);
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--text-xs);
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+}
+.reconnect-text {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.banner-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.banner-btn:hover { opacity: 0.9; }
 .auth-wrap {
   flex: 1;
   display: flex;
@@ -176,11 +262,32 @@ button, input {
   flex-direction: column;
   gap: var(--space-2);
 }
+.field-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
 .field-label {
   font-size: var(--text-xs);
   color: var(--text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.04em;
+}
+.text-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+}
+.text-link-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-subtle);
 }
 .text-input {
   width: 100%;
@@ -209,6 +316,31 @@ button, input {
   cursor: pointer;
 }
 .primary-btn:active { opacity: 0.85; }
+.secondary-btn {
+  min-height: 48px;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: var(--text-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+.secondary-btn:hover { background: var(--bg-elevated); }
+.auth-hints {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
 .err-text {
   font-size: var(--text-sm);
   color: var(--status-danger);
@@ -257,15 +389,47 @@ button, input {
 }
 .empty-state {
   margin: auto;
+  max-width: 380px;
   text-align: center;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   font-size: var(--text-sm);
   display: flex;
   flex-direction: column;
   align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+.empty-state i { font-size: 26px; color: var(--text-primary); }
+.empty-title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.empty-desc {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
   gap: var(--space-2);
 }
-.empty-state i { font-size: 24px; }
+.empty-actions .msg-action {
+  margin-top: 0;
+}
+.empty-hints {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
 .msg {
   display: flex;
   flex-direction: column;
@@ -306,6 +470,62 @@ button, input {
   text-decoration: none;
   width: fit-content;
   cursor: pointer;
+}
+.msg-action:hover { background: var(--bg-subtle); }
+.upload-bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--gutter-x) var(--space-3);
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+}
+.upload-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+}
+.upload-name {
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+.upload-stats {
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.upload-cancel-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.upload-cancel-btn:hover { background: var(--bg-elevated); }
+.upload-track {
+  width: 100%;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+.upload-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.12s ease;
 }
 .composer {
   display: flex;
@@ -374,6 +594,82 @@ button, input {
   color: var(--text-tertiary);
   cursor: default;
 }
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--backdrop);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+}
+.modal-card {
+  width: 100%;
+  max-width: 420px;
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.modal-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+.modal-close {
+  width: 36px;
+  height: 36px;
+}
+.modal-desc {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+.code-box {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  font-size: var(--text-sm);
+  word-break: break-all;
+  text-align: center;
+}
+.modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.modal-actions .primary-btn,
+.modal-actions .secondary-btn {
+  flex: 1;
+  min-width: 140px;
+}
+.kbd-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.kbd-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+.kbd-row:last-child { border-bottom: none; }
 .hidden { display: none !important; }
 .status-toast {
   position: fixed;
@@ -389,6 +685,7 @@ button, input {
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.15s ease;
+  z-index: 150;
 }
 .status-toast.show { opacity: 1; }
 
@@ -412,14 +709,33 @@ button, input {
     flex-shrink: 0;
   }
   .topbar .icon-btn {
-    width: 38px;
-    height: 38px;
+    width: 36px;
+    height: 36px;
     font-size: 18px;
+  }
+  .topbar .kbd-btn {
+    display: none;
   }
   .composer {
     gap: var(--space-1);
     padding-left: var(--space-3);
     padding-right: var(--space-3);
+  }
+  .reconnect-banner {
+    padding: var(--space-2) var(--space-3);
+    gap: var(--space-2);
+  }
+  .upload-meta {
+    flex-wrap: wrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
   </style>
@@ -765,6 +1081,12 @@ function readHashCode() {
   }
   return decodeURIComponent(location.hash.slice((idx + 5)).split("&")[0]);
 }
+function buildJoinUrl(code) {
+  if (((typeof location) === "undefined")) {
+    return ("/#code=" + encodeURIComponent((code || "")));
+  }
+  return ((location.origin + "/#code=") + encodeURIComponent((code || "")));
+}
 function detectInitialTheme() {
   try {
     const saved = localStorage.getItem("upcom_theme");
@@ -784,6 +1106,92 @@ function applyDocumentTheme(theme) {
     localStorage.setItem("upcom_theme", theme);
   } catch (e) {
   }
+}
+function copyTextSafe(txt) {
+  if ((!txt)) {
+    return Promise.resolve(false);
+  }
+  if (((((typeof navigator) !== "undefined") && navigator.clipboard) && navigator.clipboard.writeText)) {
+    return navigator.clipboard.writeText(txt).then(() => true).catch(() => _fallbackCopy(txt));
+  }
+  return Promise.resolve(_fallbackCopy(txt));
+}
+function _fallbackCopy(txt) {
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = txt;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return (!(!ok));
+  } catch (e) {
+    return false;
+  }
+}
+function formatBytes(n) {
+  const v = (Number(n) || 0);
+  if ((v < 1024)) {
+    return (String(v) + " B");
+  }
+  if ((v < 1048576)) {
+    return ((v / 1024).toFixed(1) + " KB");
+  }
+  return ((v / 1048576).toFixed(2) + " MB");
+}
+function formatEta(seconds) {
+  if (((((seconds === null) || (seconds === undefined)) || (!isFinite(seconds))) || (seconds < 0))) {
+    return "estimating";
+  }
+  if ((seconds < 1)) {
+    return "< 1s";
+  }
+  const s = Math.ceil(seconds);
+  if ((s < 60)) {
+    return (String(s) + "s");
+  }
+  const m = Math.floor((s / 60));
+  const r = (s % 60);
+  return (((String(m) + "m ") + String(r)) + "s");
+}
+function uploadFileWithProgress(url, headers, bodyStr, onProgress) {
+  const xhr = new XMLHttpRequest();
+  const startedAt = Date.now();
+  const promise = new Promise((resolve, reject) => {
+    xhr.open("POST", url, true);
+    const keys = Object.keys((headers || {}));
+    for (let i = 0; (i < keys.length); (i = (i + 1))) {
+      xhr.setRequestHeader(keys[i], headers[keys[i]]);
+    }
+    if (xhr.upload) {
+      xhr.upload.onprogress = (ev) => {
+        if (((!ev.lengthComputable) || (ev.total <= 0))) {
+          return;
+        }
+        const pct = Math.min(99, Math.max(1, Math.round(((ev.loaded / ev.total) * 100))));
+        const elapsedSec = Math.max(0.05, ((Date.now() - startedAt) / 1000));
+        const rate = (ev.loaded / elapsedSec);
+        const eta = ((rate > 0) ? ((ev.total - ev.loaded) / rate) : (-1));
+        if (onProgress) {
+          onProgress(pct, ev.loaded, ev.total, eta);
+        }
+      };
+    }
+    xhr.onload = () => {
+      if (onProgress) {
+        onProgress(100, bodyStr.length, bodyStr.length, 0);
+      }
+      resolve({status: xhr.status, ok: ((xhr.status >= 200) && (xhr.status < 300)), responseText: xhr.responseText});
+    };
+    xhr.onerror = () => reject(new Error("network_error"));
+    xhr.onabort = () => reject(new Error("aborted"));
+    xhr.send(bodyStr);
+  });
+  return {xhr: xhr, promise: promise};
 }
 function fuzzyScore(cand, query) {
   const c = cand.toLowerCase();
@@ -857,18 +1265,18 @@ function buildDownloadUrl(fileName, peer, token) {
   return ((((("/api/download/" + encodeURIComponent(fileName)) + "?peer=") + encodeURIComponent(peer)) + "&token=") + encodeURIComponent(token));
 }
 
-function Topbar({ connected, peerCount, paused, theme, onPushClipboard, onToggleTheme, onLeave }) {
-  return _jsxs("header", {className: "topbar", children: [_jsxs("div", {className: "brand", children: [_jsx("i", {className: "ri-terminal-box-line"}), _jsx("span", {children: "upcom"}), (connected ? _jsx("span", {className: "count", children: peerCount}) : null), ((connected && paused) ? _jsx("span", {className: "paused-pill", children: "paused"}) : null)]}), _jsxs("div", {className: "actions", children: [(connected ? _jsx("button", {className: "icon-btn", type: "button", title: "Push clipboard", "aria-label": "Push clipboard", onClick: onPushClipboard, children: _jsx("i", {className: "ri-clipboard-line"})}) : null), _jsx("button", {className: "icon-btn", type: "button", title: "Toggle theme", "aria-label": "Toggle theme", onClick: onToggleTheme, children: _jsx("i", {className: ((theme === "dark") ? "ri-sun-line" : "ri-moon-line")})}), (connected ? _jsx("button", {className: "icon-btn", type: "button", title: "Leave", "aria-label": "Leave", onClick: onLeave, children: _jsx("i", {className: "ri-logout-box-r-line"})}) : null)]})]});
+function Topbar({ connected, peerCount, paused, theme, hasCode, onOpenPairing, onOpenShortcuts, onPushClipboard, onToggleTheme, onLeave }) {
+  return _jsxs("header", {className: "topbar", children: [_jsxs("div", {className: "brand", children: [_jsx("i", {className: "ri-terminal-box-line", "aria-hidden": "true"}), _jsx("span", {children: "upcom"}), (connected ? _jsx("span", {className: "count", "aria-label": (String(peerCount) + " peers connected"), children: peerCount}) : null), ((connected && paused) ? _jsx("span", {className: "paused-pill", children: "paused"}) : null)]}), _jsxs("div", {className: "actions", children: [(hasCode ? _jsx("button", {className: "icon-btn", type: "button", title: "Pairing code & QR (Alt+C)", "aria-label": "Pairing code", onClick: onOpenPairing, children: _jsx("i", {className: "ri-qr-code-line", "aria-hidden": "true"})}) : null), (connected ? _jsx("button", {className: "icon-btn", type: "button", title: "Push clipboard", "aria-label": "Push clipboard", onClick: onPushClipboard, children: _jsx("i", {className: "ri-clipboard-line", "aria-hidden": "true"})}) : null), _jsx("button", {className: "icon-btn kbd-btn", type: "button", title: "Keyboard shortcuts (?)", "aria-label": "Keyboard shortcuts", onClick: onOpenShortcuts, children: _jsx("i", {className: "ri-keyboard-line", "aria-hidden": "true"})}), _jsx("button", {className: "icon-btn", type: "button", title: "Toggle theme (Alt+T)", "aria-label": "Toggle theme", onClick: onToggleTheme, children: _jsx("i", {className: ((theme === "dark") ? "ri-sun-line" : "ri-moon-line"), "aria-hidden": "true"})}), (connected ? _jsx("button", {className: "icon-btn", type: "button", title: "Leave", "aria-label": "Leave", onClick: onLeave, children: _jsx("i", {className: "ri-logout-box-r-line", "aria-hidden": "true"})}) : null)]})]});
 }
 
-function AuthView({ code, name, totp, twoFactorRequired, error, onCodeChange, onNameChange, onTotpChange, onConnect }) {
+function AuthView({ code, name, totp, twoFactorRequired, error, onCodeChange, onNameChange, onTotpChange, onCopyCode, onConnect }) {
   const onKeyDown = (e) => {
     if ((e.key === "Enter")) {
       e.preventDefault();
       onConnect();
     }
   };
-  return _jsxs("section", {className: "auth-wrap", children: [_jsx("h1", {className: "auth-title", children: "Join group"}), _jsxs("div", {className: "field", children: [_jsx("label", {className: "field-label", htmlFor: "codeInput", children: "Join code"}), _jsx("input", {id: "codeInput", className: "text-input mono", type: "text", autoComplete: "off", autoCapitalize: "characters", placeholder: "XXXX-XXXX-XXXX", value: code, onInput: (e) => onCodeChange(e.target.value), onKeyDown: onKeyDown})]}), _jsxs("div", {className: "field", children: [_jsx("label", {className: "field-label", htmlFor: "nameInput", children: "Device name"}), _jsx("input", {id: "nameInput", className: "text-input", type: "text", autoComplete: "off", placeholder: "mobile", value: name, onInput: (e) => onNameChange(e.target.value), onKeyDown: onKeyDown})]}), (twoFactorRequired ? _jsxs("div", {className: "field", children: [_jsx("label", {className: "field-label", htmlFor: "totpInput", children: "2FA / Recovery code (Google Authenticator or KeePass)"}), _jsx("input", {id: "totpInput", className: "text-input mono", type: "text", autoComplete: "one-time-code", placeholder: "123456 or XXXX-XXXX-XXXX-XXXX", value: totp, onInput: (e) => onTotpChange(e.target.value), onKeyDown: onKeyDown})]}) : null), _jsxs("button", {id: "joinBtn", className: "primary-btn", type: "button", onClick: onConnect, children: [_jsx("i", {className: "ri-lock-2-line"}), _jsx("span", {children: "Connect"})]}), _jsx("div", {className: "err-text", role: "alert", children: error})]});
+  return _jsxs("main", {id: "main-feed", tabIndex: (-1), className: "auth-wrap", children: [_jsx("h1", {className: "auth-title", children: "Join group"}), _jsxs("div", {className: "field", children: [_jsxs("div", {className: "field-row", children: [_jsx("label", {className: "field-label", htmlFor: "codeInput", children: "Join code"}), ((code && code.trim()) ? _jsxs("button", {type: "button", className: "text-link-btn", onClick: onCopyCode, "aria-label": "Copy join code", children: [_jsx("i", {className: "ri-file-copy-line", "aria-hidden": "true"}), _jsx("span", {children: "Copy code"})]}) : null)]}), _jsx("input", {id: "codeInput", className: "text-input mono", type: "text", autoComplete: "off", autoCapitalize: "characters", placeholder: "XXXX-XXXX-XXXX", value: code, onInput: (e) => onCodeChange(e.target.value), onKeyDown: onKeyDown})]}), _jsxs("div", {className: "field", children: [_jsx("label", {className: "field-label", htmlFor: "nameInput", children: "Device name"}), _jsx("input", {id: "nameInput", className: "text-input", type: "text", autoComplete: "off", placeholder: "mobile", value: name, onInput: (e) => onNameChange(e.target.value), onKeyDown: onKeyDown})]}), (twoFactorRequired ? _jsxs("div", {className: "field", children: [_jsx("label", {className: "field-label", htmlFor: "totpInput", children: "2FA / Recovery code (Google Authenticator or KeePass)"}), _jsx("input", {id: "totpInput", className: "text-input mono", type: "text", autoComplete: "one-time-code", placeholder: "123456 or XXXX-XXXX-XXXX-XXXX", value: totp, onInput: (e) => onTotpChange(e.target.value), onKeyDown: onKeyDown})]}) : null), _jsxs("button", {id: "joinBtn", className: "primary-btn", type: "button", onClick: onConnect, children: [_jsx("i", {className: "ri-lock-2-line", "aria-hidden": "true"}), _jsx("span", {children: "Connect"})]}), _jsxs("div", {className: "auth-hints", children: [_jsxs("span", {children: ["Press ", _jsx("kbd", {children: "Enter"}), " to connect"]}), _jsxs("span", {children: ["Press ", _jsx("kbd", {children: "?"}), " for shortcuts"]})]}), _jsx("div", {className: "err-text", role: "alert", "aria-live": "assertive", children: error})]});
 }
 
 function PeerBar({ peers, target, onSelect }) {
@@ -879,26 +1287,24 @@ function PeerBar({ peers, target, onSelect }) {
   return _jsx("div", {className: "peer-bar", children: items.map((p) => _jsx("button", {type: "button", className: ((target === p) ? "peer-pill active" : "peer-pill"), onClick: () => onSelect(p), children: ("@" + p)}, p))});
 }
 
-function MessageFeed({ messages, selfPeer, token, feedRef, onCopy }) {
+function MessageFeed({ messages, selfPeer, token, hasCode, feedRef, onCopy, onCopyCode, onTriggerFile }) {
   if (((!messages) || (messages.length === 0))) {
-    return _jsx("main", {ref: feedRef, className: "feed", children: _jsxs("div", {className: "empty-state", children: [_jsx("i", {className: "ri-shield-keyhole-line"}), _jsx("span", {children: "Encrypted channel ready"})]})});
+    return _jsx("main", {id: "main-feed", tabIndex: (-1), ref: feedRef, className: "feed", "aria-label": "Encrypted message feed", children: _jsxs("div", {className: "empty-state", children: [_jsx("i", {className: "ri-shield-keyhole-line", "aria-hidden": "true"}), _jsx("p", {className: "empty-title", children: "Encrypted channel ready"}), _jsx("p", {className: "empty-desc", children: "Send messages, binary files, or clipboard snippets directly over your LAN or VPN with no central server."}), _jsxs("div", {className: "empty-actions", children: [(hasCode ? _jsxs("button", {type: "button", className: "msg-action", onClick: onCopyCode, children: [_jsx("i", {className: "ri-file-copy-line", "aria-hidden": "true"}), _jsx("span", {children: "Copy pairing code"})]}) : null), _jsxs("button", {type: "button", className: "msg-action", onClick: onTriggerFile, children: [_jsx("i", {className: "ri-attachment-2", "aria-hidden": "true"}), _jsx("span", {children: "Send file"})]})]}), _jsxs("div", {className: "empty-hints", "aria-label": "Quick keyboard shortcuts", children: [_jsxs("span", {children: [_jsx("kbd", {children: "/"}), " focus"]}), _jsxs("span", {children: [_jsx("kbd", {children: "@"}), " mention peer"]}), _jsxs("span", {children: [_jsx("kbd", {children: "?"}), " shortcuts"]})]})]})});
   }
-  return _jsx("main", {ref: feedRef, className: "feed", children: messages.map((m, idx) => {
+  return _jsx("main", {id: "main-feed", tabIndex: (-1), ref: feedRef, className: "feed", "aria-label": "Encrypted message feed", children: messages.map((m, idx) => {
     const isMine = (m.from === selfPeer);
     const headerLabel = (((m.from || "") + " -> ") + (m.to || "all"));
     const isFile = ((m.kind === "file_meta") || (m.kind === "file"));
     const isClip = (m.kind === "clip");
-    return _jsxs("div", {className: (isMine ? "msg mine" : "msg"), children: [_jsxs("div", {className: "msg-head", children: [_jsx("span", {children: headerLabel}), _jsx("span", {children: (m.kind || "msg")})]}), (isFile ? _jsxs(_Fragment, {children: [_jsx("div", {className: "msg-body mono", children: ((((m.fileName || "file") + " (") + String((m.fileSize || 0))) + " B)")}), (m.fileName ? _jsxs("a", {className: "msg-action", href: buildDownloadUrl(m.fileName, selfPeer, token), download: m.fileName, children: [_jsx("i", {className: "ri-download-line"}), _jsx("span", {children: "Download"})]}) : null)]}) : (isClip ? _jsxs(_Fragment, {children: [_jsx("div", {className: "msg-body mono", children: (m.body || "")}), _jsxs("button", {type: "button", className: "msg-action", onClick: () => onCopy((m.body || "")), children: [_jsx("i", {className: "ri-file-copy-line"}), _jsx("span", {children: "Copy"})]})]}) : _jsx("div", {className: "msg-body", children: (m.body || "")})))]}, ((String(idx) + "-") + String((m.ts || idx))));
+    return _jsxs("div", {className: (isMine ? "msg mine" : "msg"), children: [_jsxs("div", {className: "msg-head", children: [_jsx("span", {children: headerLabel}), _jsx("span", {children: (m.kind || "msg")})]}), (isFile ? _jsxs(_Fragment, {children: [_jsx("div", {className: "msg-body mono", children: ((((m.fileName || "file") + " (") + formatBytes((m.fileSize || 0))) + ")")}), (m.fileName ? _jsxs("a", {className: "msg-action", href: buildDownloadUrl(m.fileName, selfPeer, token), download: m.fileName, children: [_jsx("i", {className: "ri-download-line", "aria-hidden": "true"}), _jsx("span", {children: "Download"})]}) : null)]}) : (isClip ? _jsxs(_Fragment, {children: [_jsx("div", {className: "msg-body mono", children: (m.body || "")}), _jsxs("button", {type: "button", className: "msg-action", onClick: () => onCopy((m.body || "")), children: [_jsx("i", {className: "ri-file-copy-line", "aria-hidden": "true"}), _jsx("span", {children: "Copy"})]})]}) : _jsx("div", {className: "msg-body", children: (m.body || "")})))]}, ((String(idx) + "-") + String((m.ts || idx))));
   })});
 }
 
-function Composer({ peers, selfPeer, paused, onSelectTarget, onSendText, onSendClip, onUploadFile }) {
+function Composer({ peers, selfPeer, paused, upload, inputRef, fileRef, onSelectTarget, onSendText, onSendClip, onUploadFile, onCancelUpload }) {
   const [text, setText] = useState("");
   const [suggest, setSuggest] = useState([]);
   const [suggestIdx, setSuggestIdx] = useState(0);
   const [tokenStart, setTokenStart] = useState(0);
-  const inputRef = useRef(null);
-  const fileRef = useRef(null);
   const hideSuggestions = () => {
     setSuggest([]);
     setSuggestIdx(0);
@@ -923,7 +1329,7 @@ function Composer({ peers, selfPeer, paused, onSelectTarget, onSendText, onSendC
       onSelectTarget(item.peerTarget);
     }
     hideSuggestions();
-    if (inputRef.current) {
+    if ((inputRef && inputRef.current)) {
       inputRef.current.focus();
     }
   };
@@ -938,7 +1344,7 @@ function Composer({ peers, selfPeer, paused, onSelectTarget, onSendText, onSendC
     hideSuggestions();
     if ((trimmed === "/file")) {
       setText("");
-      if (fileRef.current) {
+      if ((fileRef && fileRef.current)) {
         fileRef.current.click();
       }
       return;
@@ -985,17 +1391,17 @@ function Composer({ peers, selfPeer, paused, onSelectTarget, onSendText, onSendC
     if ((!f)) {
       return;
     }
-    (await onUploadFile(f));
     e.target.value = "";
+    (await onUploadFile(f));
   };
-  return _jsxs(_Fragment, {children: [_jsx("div", {className: ((suggest.length > 0) ? "suggest-tray" : "suggest-tray hidden"), role: "listbox", "aria-label": "Suggestions", children: suggest.map((item, i) => _jsxs("button", {type: "button", className: ((i === suggestIdx) ? "suggest-item active" : "suggest-item"), role: "option", onMouseDown: (ev) => {
+  return _jsxs(_Fragment, {children: [(upload ? _jsxs("div", {className: "upload-bar", role: "status", "aria-live": "polite", children: [_jsxs("div", {className: "upload-meta", children: [_jsx("span", {className: "upload-name mono", children: upload.name}), _jsx("span", {className: "upload-stats mono", children: ((((String(upload.pct) + "% · ") + formatBytes(upload.size)) + " · ETA ") + formatEta(upload.eta))}), _jsxs("button", {type: "button", className: "upload-cancel-btn", "aria-label": "Cancel file upload", onClick: onCancelUpload, children: [_jsx("i", {className: "ri-close-line", "aria-hidden": "true"}), _jsx("span", {children: "Cancel"})]})]}), _jsx("div", {className: "upload-track", role: "progressbar", "aria-label": "File upload progress", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": upload.pct, children: _jsx("div", {className: "upload-fill", style: {width: (String(upload.pct) + "%")}})})]}) : null), _jsx("div", {className: ((suggest.length > 0) ? "suggest-tray" : "suggest-tray hidden"), role: "listbox", "aria-label": "Suggestions", children: suggest.map((item, i) => _jsxs("button", {type: "button", className: ((i === suggestIdx) ? "suggest-item active" : "suggest-item"), role: "option", "aria-selected": ((i === suggestIdx) ? "true" : "false"), onMouseDown: (ev) => {
     ev.preventDefault();
     applySuggestion(i);
-  }, children: [_jsx("span", {children: item.insert}), _jsx("span", {className: "suggest-hint", children: item.hint})]}, item.insert))}), _jsxs("div", {className: "composer", children: [_jsx("input", {ref: fileRef, type: "file", className: "hidden", onChange: onFileChange}), _jsx("button", {className: "icon-btn", type: "button", title: "Send file", "aria-label": "Send file", disabled: paused, onClick: () => {
-    if (fileRef.current) {
+  }, children: [_jsx("span", {children: item.insert}), _jsx("span", {className: "suggest-hint", children: item.hint})]}, item.insert))}), _jsxs("div", {className: "composer", children: [_jsx("input", {ref: fileRef, type: "file", className: "hidden", "aria-label": "Choose file to send", onChange: onFileChange}), _jsx("button", {className: "icon-btn", type: "button", title: "Send file (/file)", "aria-label": "Send file", disabled: (paused || (!(!upload))), onClick: () => {
+    if ((fileRef && fileRef.current)) {
       fileRef.current.click();
     }
-  }, children: _jsx("i", {className: "ri-attachment-2"})}), _jsx("input", {ref: inputRef, id: "msgInput", className: "composer-input", type: "text", placeholder: (paused ? "Room paused by host" : "Message"), autoComplete: "off", disabled: paused, value: text, onInput: onInput, onKeyDown: onKeyDown}), _jsx("button", {id: "sendBtn", className: "send-btn", type: "button", title: "Send", "aria-label": "Send", disabled: paused, onClick: submit, children: _jsx("i", {className: "ri-arrow-up-line"})})]})]});
+  }, children: _jsx("i", {className: "ri-attachment-2", "aria-hidden": "true"})}), _jsx("input", {ref: inputRef, id: "msgInput", className: "composer-input", type: "text", "aria-label": "Message input", placeholder: (paused ? "Room paused by host" : "Message (/ to focus, @peer, /file)"), autoComplete: "off", disabled: paused, value: text, onInput: onInput, onKeyDown: onKeyDown}), _jsx("button", {id: "sendBtn", className: "send-btn", type: "button", title: "Send (Enter)", "aria-label": "Send", disabled: paused, onClick: submit, children: _jsx("i", {className: "ri-arrow-up-line", "aria-hidden": "true"})})]})]});
 }
 
 function App() {
@@ -1012,15 +1418,32 @@ function App() {
   const [messages, setMessages] = useState([]);
   const [paused, setPaused] = useState(false);
   const [toast, setToast] = useState("");
+  const [liveMsg, setLiveMsg] = useState("");
+  const [connStatus, setConnStatus] = useState("connected");
+  const [reconnectSec, setReconnectSec] = useState(0);
+  const [upload, setUpload] = useState(null);
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showPairing, setShowPairing] = useState(false);
   const feedRef = useRef(null);
+  const inputRef = useRef(null);
+  const fileRef = useRef(null);
   const toastTimerRef = useRef(null);
+  const uploadXhrRef = useRef(null);
+  const backoffRef = useRef(2);
+  const failCountRef = useRef(0);
   const sessionRef = useRef({peer: "", token: ""});
+  const prevMsgLenRef = useRef(0);
+  const announce = (msg) => {
+    setLiveMsg("");
+    setTimeout(() => setLiveMsg(msg), 20);
+  };
   const showToast = (msg) => {
     setToast(msg);
+    announce(msg);
     if (toastTimerRef.current) {
       clearTimeout(toastTimerRef.current);
     }
-    toastTimerRef.current = setTimeout(() => setToast(""), 1800);
+    toastTimerRef.current = setTimeout(() => setToast(""), 2000);
   };
   useEffect(() => {
     applyDocumentTheme(theme);
@@ -1037,7 +1460,7 @@ function App() {
     const p = (curPeer || sessionRef.current.peer);
     const t = (curToken || sessionRef.current.token);
     if ((!t)) {
-      return;
+      return false;
     }
     try {
       const r = (await fetch("/api/state", {headers: authHeaders(p, t)}));
@@ -1045,36 +1468,180 @@ function App() {
         sessionRef.current = {peer: "", token: ""};
         setToken("");
         setPeer("");
+        setConnStatus("connected");
+        setReconnectSec(0);
         setAuthErr("Disconnected by host");
-        return;
+        announce("Disconnected by host");
+        return false;
       }
       if ((!r.ok)) {
-        return;
+        throw new Error(("http_" + String(r.status)));
       }
       const data = (await r.json());
+      const nextMsgs = (data.messages || []);
       setPeers((data.peers || []));
-      setMessages((data.messages || []));
+      setMessages(nextMsgs);
       setPaused((!(!data.paused)));
+      if ((failCountRef.current > 0)) {
+        failCountRef.current = 0;
+        backoffRef.current = 2;
+        setConnStatus("connected");
+        setReconnectSec(0);
+        showToast("Reconnected");
+      }
+      if (((nextMsgs.length > prevMsgLenRef.current) && (prevMsgLenRef.current > 0))) {
+        const last = nextMsgs[(nextMsgs.length - 1)];
+        if ((last && (last.from !== p))) {
+          announce(((("New " + (last.kind || "message")) + " from ") + (last.from || "peer")));
+        }
+      }
+      prevMsgLenRef.current = nextMsgs.length;
+      return true;
     } catch (e) {
+      failCountRef.current = (failCountRef.current + 1);
+      const isOff = (((typeof navigator) !== "undefined") && (navigator.onLine === false));
+      const nextDelay = Math.min(15, backoffRef.current);
+      backoffRef.current = Math.min(15, (backoffRef.current * 2));
+      setConnStatus((isOff ? "offline" : "reconnecting"));
+      setReconnectSec(nextDelay);
+      announce((("Connection lost. Reconnecting in " + String(nextDelay)) + " seconds."));
+      return false;
     }
+  };
+  const retryNow = () => {
+    backoffRef.current = 2;
+    setReconnectSec(0);
+    pollState();
   };
   useEffect(() => {
     if ((!token)) {
       return;
     }
     const id = setInterval(() => {
-      pollState();
+      if ((failCountRef.current === 0)) {
+        pollState();
+      }
     }, 1500);
     return () => clearInterval(id);
   }, [token]);
+  useEffect(() => {
+    if (((!token) || (connStatus === "connected"))) {
+      return;
+    }
+    const id = setInterval(() => {
+      setReconnectSec((prev) => {
+        if ((prev <= 1)) {
+          pollState();
+          return 0;
+        }
+        return (prev - 1);
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, [token, connStatus]);
+  useEffect(() => {
+    if (((typeof window) === "undefined")) {
+      return;
+    }
+    const onOnline = () => {
+      if (sessionRef.current.token) {
+        backoffRef.current = 2;
+        pollState();
+      }
+    };
+    const onOffline = () => {
+      if (sessionRef.current.token) {
+        failCountRef.current = (failCountRef.current + 1);
+        setConnStatus("offline");
+        setReconnectSec(3);
+        announce("Network offline. Waiting to reconnect.");
+      }
+    };
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
   useEffect(() => {
     if (feedRef.current) {
       feedRef.current.scrollTop = feedRef.current.scrollHeight;
     }
   }, [messages.length]);
   const toggleTheme = () => {
-    setTheme(((theme === "dark") ? "light" : "dark"));
+    setTheme((prev) => {
+      const next = ((prev === "dark") ? "light" : "dark");
+      announce((("Switched to " + next) + " theme"));
+      return next;
+    });
   };
+  const copyPairingCode = () => {
+    const trimmed = (code || "").trim();
+    if ((!trimmed)) {
+      showToast("No pairing code");
+      return;
+    }
+    copyTextSafe(trimmed).then((ok) => {
+      showToast((ok ? "Pairing code copied" : "Copy failed"));
+    });
+  };
+  const copyJoinUrl = () => {
+    const trimmed = (code || "").trim();
+    if ((!trimmed)) {
+      showToast("No pairing code");
+      return;
+    }
+    copyTextSafe(buildJoinUrl(trimmed)).then((ok) => {
+      showToast((ok ? "Join link copied" : "Copy failed"));
+    });
+  };
+  useEffect(() => {
+    if (((typeof window) === "undefined")) {
+      return;
+    }
+    const onKeyDown = (e) => {
+      const tag = ((e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "");
+      const inInput = ((tag === "input") || (tag === "textarea"));
+      if ((e.key === "Escape")) {
+        setShowShortcuts(false);
+        setShowPairing(false);
+        return;
+      }
+      if (((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "k"))) {
+        if ((sessionRef.current.token && inputRef.current)) {
+          e.preventDefault();
+          inputRef.current.focus();
+        }
+        return;
+      }
+      if ((e.altKey && (e.key.toLowerCase() === "t"))) {
+        e.preventDefault();
+        toggleTheme();
+        return;
+      }
+      if ((e.altKey && (e.key.toLowerCase() === "c"))) {
+        if ((code || "").trim()) {
+          e.preventDefault();
+          copyPairingCode();
+        }
+        return;
+      }
+      if (((!inInput) && (e.key === "/"))) {
+        if ((sessionRef.current.token && inputRef.current)) {
+          e.preventDefault();
+          inputRef.current.focus();
+        }
+        return;
+      }
+      if (((!inInput) && (e.key === "?"))) {
+        e.preventDefault();
+        setShowShortcuts((prev) => (!prev));
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [code]);
   const connect = async () => {
     setAuthErr("");
     const c = code.trim();
@@ -1106,21 +1673,51 @@ function App() {
       }
       const data = (await r.json());
       setTotp("");
+      failCountRef.current = 0;
+      backoffRef.current = 2;
+      setConnStatus("connected");
+      setReconnectSec(0);
       sessionRef.current = {peer: data.peer, token: data.token};
       setPeer(data.peer);
       setToken(data.token);
+      announce(("Connected as " + data.peer));
       (await pollState(data.peer, data.token));
     } catch (e) {
       setAuthErr("Connection failed");
     }
   };
+  const cancelUpload = () => {
+    if (uploadXhrRef.current) {
+      try {
+        uploadXhrRef.current.abort();
+      } catch (e) {
+      }
+      uploadXhrRef.current = null;
+    }
+    setUpload(null);
+    showToast("Upload cancelled");
+  };
   const leave = () => {
+    if (uploadXhrRef.current) {
+      try {
+        uploadXhrRef.current.abort();
+      } catch (e) {
+      }
+      uploadXhrRef.current = null;
+    }
     sessionRef.current = {peer: "", token: ""};
+    failCountRef.current = 0;
+    prevMsgLenRef.current = 0;
     setToken("");
     setPeer("");
     setPeers([]);
     setMessages([]);
     setPaused(false);
+    setUpload(null);
+    setConnStatus("connected");
+    setReconnectSec(0);
+    setShowPairing(false);
+    announce("Left group");
   };
   const sendText = async (raw) => {
     let dest = target;
@@ -1140,27 +1737,36 @@ function App() {
     if (((!body) || (!sessionRef.current.token))) {
       return;
     }
-    const r = (await fetch("/api/send", {method: "POST", headers: authHeaders(sessionRef.current.peer, sessionRef.current.token), body: JSON.stringify({to: dest, body: body})}));
-    if ((r.status === 423)) {
-      showToast("Room paused");
-      return;
+    try {
+      const r = (await fetch("/api/send", {method: "POST", headers: authHeaders(sessionRef.current.peer, sessionRef.current.token), body: JSON.stringify({to: dest, body: body})}));
+      if ((r.status === 423)) {
+        showToast("Room paused");
+        return;
+      }
+      (await pollState());
+    } catch (e) {
+      showToast("Send failed — offline");
     }
-    (await pollState());
   };
   const sendClip = async (clipBody) => {
     if (((!clipBody) || (!sessionRef.current.token))) {
       return;
     }
-    const r = (await fetch("/api/clip", {method: "POST", headers: authHeaders(sessionRef.current.peer, sessionRef.current.token), body: JSON.stringify({to: target, body: clipBody})}));
-    if ((r.status === 423)) {
-      showToast("Room paused");
-      return;
+    try {
+      const r = (await fetch("/api/clip", {method: "POST", headers: authHeaders(sessionRef.current.peer, sessionRef.current.token), body: JSON.stringify({to: target, body: clipBody})}));
+      if ((r.status === 423)) {
+        showToast("Room paused");
+        return;
+      }
+      showToast("Clipboard pushed");
+      (await pollState());
+    } catch (e) {
+      showToast("Clipboard push failed");
     }
-    showToast("Clipboard pushed");
-    (await pollState());
   };
   const pushDeviceClipboard = async () => {
     if (((!navigator.clipboard) || (!sessionRef.current.token))) {
+      showToast("Clipboard unavailable");
       return;
     }
     try {
@@ -1178,23 +1784,50 @@ function App() {
     if (((!f) || (!sessionRef.current.token))) {
       return;
     }
-    const buf = (await f.arrayBuffer());
-    const hex = bytesToHex(new Uint8Array(buf));
-    const r = (await fetch("/api/file", {method: "POST", headers: authHeaders(sessionRef.current.peer, sessionRef.current.token), body: JSON.stringify({to: target, fileName: f.name, dataHex: hex})}));
-    if ((r.status === 423)) {
-      showToast("Room paused");
-      return;
+    setUpload({name: f.name, size: f.size, pct: 5, eta: (-1)});
+    announce(("Uploading " + f.name));
+    try {
+      const buf = (await f.arrayBuffer());
+      const hex = bytesToHex(new Uint8Array(buf));
+      const bodyStr = JSON.stringify({to: target, fileName: f.name, dataHex: hex});
+      const task = uploadFileWithProgress("/api/file", authHeaders(sessionRef.current.peer, sessionRef.current.token), bodyStr, (pct, loaded, total, eta) => {
+        setUpload({name: f.name, size: f.size, pct: pct, eta: eta});
+      });
+      uploadXhrRef.current = task.xhr;
+      const res = (await task.promise);
+      uploadXhrRef.current = null;
+      setUpload(null);
+      if ((res.status === 423)) {
+        showToast("Room paused");
+        return;
+      }
+      if ((!res.ok)) {
+        showToast("Upload failed");
+        return;
+      }
+      showToast(("Sent " + f.name));
+      (await pollState());
+    } catch (e) {
+      uploadXhrRef.current = null;
+      setUpload(null);
+      if ((e && (e.message === "aborted"))) {
+        return;
+      }
+      showToast("Upload failed");
     }
-    showToast(("Sent " + f.name));
-    (await pollState());
   };
   const copySnippet = (txt) => {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(txt).then(() => showToast("Copied"));
-    }
+    copyTextSafe(txt).then((ok) => {
+      showToast((ok ? "Copied" : "Copy failed"));
+    });
   };
   const connected = (token !== "");
-  return _jsxs(_Fragment, {children: [_jsxs("div", {className: "app", children: [_jsx(Topbar, {connected: connected, peerCount: peers.length, paused: paused, theme: theme, onPushClipboard: pushDeviceClipboard, onToggleTheme: toggleTheme, onLeave: leave}), ((!connected) ? _jsx(AuthView, {code: code, name: name, totp: totp, twoFactorRequired: twoFactorRequired, error: authErr, onCodeChange: setCode, onNameChange: setName, onTotpChange: setTotp, onConnect: connect}) : _jsxs("section", {className: "room-wrap", children: [_jsx(PeerBar, {peers: peers, target: target, onSelect: setTarget}), _jsx(MessageFeed, {messages: messages, selfPeer: peer, token: token, feedRef: feedRef, onCopy: copySnippet}), _jsx(Composer, {peers: peers, selfPeer: peer, paused: paused, onSelectTarget: setTarget, onSendText: sendText, onSendClip: sendClip, onUploadFile: uploadFile})]}))]}), _jsx("div", {className: (toast ? "status-toast show" : "status-toast"), children: toast})]});
+  const hasCode = ((code || "").trim() !== "");
+  return _jsxs(_Fragment, {children: [_jsx("a", {href: "#main-feed", className: "skip-link", children: "Skip to content"}), _jsxs("div", {className: "app", children: [_jsx(Topbar, {connected: connected, peerCount: peers.length, paused: paused, theme: theme, hasCode: hasCode, onOpenPairing: () => setShowPairing(true), onOpenShortcuts: () => setShowShortcuts(true), onPushClipboard: pushDeviceClipboard, onToggleTheme: toggleTheme, onLeave: leave}), ((connected && (connStatus !== "connected")) ? _jsxs("div", {className: "reconnect-banner", role: "status", "aria-live": "polite", children: [_jsxs("div", {className: "reconnect-text", children: [_jsx("i", {className: "ri-wifi-off-line", "aria-hidden": "true"}), _jsx("span", {children: ((connStatus === "offline") ? ("Offline — waiting for network" + ((reconnectSec > 0) ? ((" (retrying in " + String(reconnectSec)) + "s)") : "")) : ("Connection lost — reconnecting" + ((reconnectSec > 0) ? ((" in " + String(reconnectSec)) + "s") : "...")))})]}), _jsxs("button", {type: "button", className: "banner-btn", onClick: retryNow, children: [_jsx("i", {className: "ri-refresh-line", "aria-hidden": "true"}), _jsx("span", {children: "Retry now"})]})]}) : null), ((!connected) ? _jsx(AuthView, {code: code, name: name, totp: totp, twoFactorRequired: twoFactorRequired, error: authErr, onCodeChange: setCode, onNameChange: setName, onTotpChange: setTotp, onCopyCode: copyPairingCode, onConnect: connect}) : _jsxs("section", {className: "room-wrap", children: [_jsx(PeerBar, {peers: peers, target: target, onSelect: setTarget}), _jsx(MessageFeed, {messages: messages, selfPeer: peer, token: token, hasCode: hasCode, feedRef: feedRef, onCopy: copySnippet, onCopyCode: copyPairingCode, onTriggerFile: () => {
+    if (fileRef.current) {
+      fileRef.current.click();
+    }
+  }}), _jsx(Composer, {peers: peers, selfPeer: peer, paused: paused, upload: upload, inputRef: inputRef, fileRef: fileRef, onSelectTarget: setTarget, onSendText: sendText, onSendClip: sendClip, onUploadFile: uploadFile, onCancelUpload: cancelUpload})]}))]}), ((showPairing && hasCode) ? _jsx("div", {className: "modal-backdrop", onClick: () => setShowPairing(false), children: _jsxs("div", {className: "modal-card", role: "dialog", "aria-modal": "true", "aria-labelledby": "pairTitle", onClick: (e) => e.stopPropagation(), children: [_jsxs("div", {className: "modal-head", children: [_jsx("h2", {id: "pairTitle", className: "modal-title", children: "Pairing code & link"}), _jsx("button", {type: "button", className: "icon-btn modal-close", "aria-label": "Close dialog", onClick: () => setShowPairing(false), children: _jsx("i", {className: "ri-close-line", "aria-hidden": "true"})})]}), _jsx("p", {className: "modal-desc", children: "Share this code with another device on your LAN or VPN. The code stays inside the URL fragment and is never sent in HTTP request paths."}), _jsx("div", {className: "code-box mono", children: code.trim()}), _jsxs("div", {className: "modal-actions", children: [_jsxs("button", {type: "button", className: "primary-btn", onClick: copyPairingCode, children: [_jsx("i", {className: "ri-file-copy-line", "aria-hidden": "true"}), _jsx("span", {children: "Copy code"})]}), _jsxs("button", {type: "button", className: "secondary-btn", onClick: copyJoinUrl, children: [_jsx("i", {className: "ri-link", "aria-hidden": "true"}), _jsx("span", {children: "Copy mobile URL"})]})]})]})}) : null), (showShortcuts ? _jsx("div", {className: "modal-backdrop", onClick: () => setShowShortcuts(false), children: _jsxs("div", {className: "modal-card", role: "dialog", "aria-modal": "true", "aria-labelledby": "kbdTitle", onClick: (e) => e.stopPropagation(), children: [_jsxs("div", {className: "modal-head", children: [_jsx("h2", {id: "kbdTitle", className: "modal-title", children: "Keyboard shortcuts"}), _jsx("button", {type: "button", className: "icon-btn modal-close", "aria-label": "Close dialog", onClick: () => setShowShortcuts(false), children: _jsx("i", {className: "ri-close-line", "aria-hidden": "true"})})]}), _jsxs("div", {className: "kbd-list", children: [_jsxs("div", {className: "kbd-row", children: [_jsx("span", {children: "Focus message input"}), _jsxs("span", {children: [_jsx("kbd", {children: "/"}), " or ", _jsx("kbd", {children: "Ctrl"}), "+", _jsx("kbd", {children: "K"})]})]}), _jsxs("div", {className: "kbd-row", children: [_jsx("span", {children: "Complete @peer or /command"}), _jsx("span", {children: _jsx("kbd", {children: "Tab"})})]}), _jsxs("div", {className: "kbd-row", children: [_jsx("span", {children: "Send message"}), _jsx("span", {children: _jsx("kbd", {children: "Enter"})})]}), _jsxs("div", {className: "kbd-row", children: [_jsx("span", {children: "Copy pairing code"}), _jsxs("span", {children: [_jsx("kbd", {children: "Alt"}), "+", _jsx("kbd", {children: "C"})]})]}), _jsxs("div", {className: "kbd-row", children: [_jsx("span", {children: "Toggle dark / light theme"}), _jsxs("span", {children: [_jsx("kbd", {children: "Alt"}), "+", _jsx("kbd", {children: "T"})]})]}), _jsxs("div", {className: "kbd-row", children: [_jsx("span", {children: "Toggle shortcuts"}), _jsx("span", {children: _jsx("kbd", {children: "?"})})]}), _jsxs("div", {className: "kbd-row", children: [_jsx("span", {children: "Dismiss tray or dialog"}), _jsx("span", {children: _jsx("kbd", {children: "Esc"})})]})]})]})}) : null), _jsx("div", {className: (toast ? "status-toast show" : "status-toast"), role: "status", "aria-live": "polite", children: toast}), _jsx("div", {className: "sr-only", role: "status", "aria-live": "polite", "aria-atomic": "true", children: liveMsg})]});
 }
 
 const rootEl = document.getElementById("root");

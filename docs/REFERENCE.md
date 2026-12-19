@@ -426,6 +426,79 @@ func cmdPrintHelp()
 
 Prints concise, usage-first help text for the `upcom` CLI.
 
+### `cmdEditDistance`
+
+```up
+func cmdEditDistance(a: str, b: str) -> int
+```
+
+Computes the Levenshtein edit distance between lowercase strings `a` and `b` for CLI typo suggestions.
+
+| Parameter | Description |
+| --- | --- |
+| `a` | First string. |
+| `b` | Second string. |
+
+**Returns:** Minimum single-character edits required to transform `a` into `b`.
+
+### `cmdDidYouMean`
+
+```up
+func cmdDidYouMean(input: str, candidates: List<str>) -> str
+```
+
+Finds the closest matching command name from `candidates` for a mistyped `input` token.
+
+| Parameter | Description |
+| --- | --- |
+| `input` | Unknown user-supplied command token. |
+| `candidates` | List of valid command names. |
+
+**Returns:** Closest candidate if within edit-distance threshold, or empty string.
+
+### `cmdCompletionScript`
+
+```up
+func cmdCompletionScript(shellName: str) -> str
+```
+
+Generates a shell completion script for `bash`, `zsh`, `fish`, or `pwsh`.
+
+| Parameter | Description |
+| --- | --- |
+| `shellName` | Target shell identifier (`bash`, `zsh`, `fish`, `pwsh`, or `powershell`). |
+
+**Returns:** Ready-to-source completion script, or empty string for unsupported shell names.
+
+### `cmdCompletion`
+
+```up
+func cmdCompletion(args: List<str>) -> int
+```
+
+Runs `upcom completion <bash|zsh|fish|pwsh>` to print clean, pipe-safe shell completion scripts.
+
+| Parameter | Description |
+| --- | --- |
+| `args` | CLI arguments starting after `completion`. |
+
+**Returns:** Process exit code.
+
+### `cmdPrepareArgs`
+
+```up
+func cmdPrepareArgs(rawArgs: List<str>, isTty: bool) -> List<str>
+```
+
+Configures ANSI color mode cleanly for TTY vs piped non-TTY output and strips `--no-color`/`--plain` flags.
+
+| Parameter | Description |
+| --- | --- |
+| `rawArgs` | Raw command-line arguments. |
+| `isTty` | True when stdout is connected to an interactive terminal. |
+
+**Returns:** Filtered argument list.
+
 ### `cmdHost`
 
 ```up
@@ -2194,6 +2267,57 @@ func init()
 ```
 
 Constructs an empty WireEnvelope with safe defaults.
+
+### `ProtoDeduper`
+
+```up
+class ProtoDeduper
+```
+
+Bounded FIFO deduplication cache tracking recent message identifiers to drop duplicates across session reconnects.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `maxEntries` | `maxEntries: int` |
+| `seen` | `seen: Map<str,int>` |
+| `order` | `order: List<str>` |
+
+#### `init`
+
+```up
+func init(maxEntries: int)
+```
+
+Initializes a bounded message deduplicator.
+
+| Parameter | Description |
+| --- | --- |
+| `maxEntries` | Maximum identifiers retained before oldest entries are evicted (defaults to 256 if <= 0). |
+
+#### `accept`
+
+```up
+func accept(key: str) -> bool
+```
+
+Records `key` and returns true if `key` is new, or false if it was already seen (duplicate).
+Empty keys are never deduplicated and always return true.
+
+| Parameter | Description |
+| --- | --- |
+| `key` | Composite deduplication key (e.g. `"peer:msgId"`). |
+
+**Returns:** True if unseen, false if duplicate.
+
+#### `clear`
+
+```up
+func clear()
+```
+
+Clears all recorded message identifiers.
 
 ## Functions
 
@@ -4379,6 +4503,7 @@ Connected peer client supporting reactive event-driven waits, multiplexed channe
 | `inbox` | `inbox: List<WireEnvelope>` |
 | `pendingInbox` | `pendingInbox: List<WireEnvelope>` |
 | `transfers` | `transfers: Map<str,FileTransferState>` |
+| `deduper` | `deduper: ProtoDeduper` |
 | `receivedDir` | `receivedDir: str` |
 | `autoClip` | `autoClip: bool` |
 | `shaAccel` | `shaAccel: bool` |
@@ -4501,6 +4626,37 @@ Sends an encrypted text message tagged with logical multiplexed `channel` to `to
 | `body` | UTF-8 message body. |
 
 **Returns:** True if sent cleanly.
+
+#### `sendMessageWithId`
+
+```up
+func sendMessageWithId(toPeer: str, channel: str, msgId: str, body: str) -> bool
+```
+
+Sends an encrypted text message tagged with logical multiplexed `channel` and explicit deduplication `msgId` to `toPeer` (or `"all"`).
+
+| Parameter | Description |
+| --- | --- |
+| `toPeer` | Target peer handle or `"all"`. |
+| `channel` | Logical channel name (empty for default channel). |
+| `msgId` | Client-assigned idempotency identifier used to drop duplicates across reconnects. |
+| `body` | UTF-8 message body. |
+
+**Returns:** True if sent cleanly.
+
+#### `reconnect`
+
+```up
+func reconnect(timeoutMs: int) -> bool
+```
+
+Reconnects to the last joined group after a network drop while preserving inbox history, partial transfers, and message deduplication state.
+
+| Parameter | Description |
+| --- | --- |
+| `timeoutMs` | Connection timeout in milliseconds. |
+
+**Returns:** True on successful authenticated rejoin.
 
 #### `inboxForChannel`
 
@@ -4739,6 +4895,7 @@ Multi-peer encrypted group host driven by a single non-blocking `asyncio` event 
 | `peers` | `peers: List<HubPeer>` |
 | `peerStatus` | `peerStatus: Map<str,str>` |
 | `transfers` | `transfers: Map<str,FileTransferState>` |
+| `deduper` | `deduper: ProtoDeduper` |
 | `hostInbox` | `hostInbox: List<WireEnvelope>` |
 | `receivedDir` | `receivedDir: str` |
 | `webRouters` | `webRouters: List<Router>` |

@@ -9,7 +9,7 @@ import crypto
 import aeadFrameMagic, aeadHeaderBytes, aeadTagBytes, aeadMaxFrameBody, aeadBytesToHex from core.aead_bin
 import sha256AccelAvailable, sha256RawHexFast, sha256WarmAccel, sha256StreamInit, sha256StreamUpdate, sha256StreamFinalHex, sha256BgCompute from core.sha256_raw
 import rawWriteAllFast, rawFileOpenRead, rawFileSize, rawFileRead, rawFileClose, RawTxBuf from transport.raw_io
-import WireEnvelope, protoMakeMsg, protoMakeMsgOnChannel, protoMakeClip, protoMakePresence, protoMakeFileResume, protoFormatPresenceSnapshot, protoOpenEnvelope, protoDecodeFastEnvelope, protoDecodeBinEnvelope, protoSanitizeChannel from core.protocol
+import WireEnvelope, ProtoDeduper, protoMakeMsg, protoMakeMsgOnChannel, protoMakeClip, protoMakePresence, protoMakeFileResume, protoFormatPresenceSnapshot, protoOpenEnvelope, protoDecodeFastEnvelope, protoDecodeBinEnvelope, protoSanitizeChannel from core.protocol
 import PeerChannel, peerDialCode from transport.tcp_peer
 import FileTransferState, filePrepareEnvelopes, filePrepareEnvelopesFrom, fileBeginReceive, fileBeginReceiveStream, fileBeginReceiveMemStream, fileAcceptStreamChunk, fileCloseStream, fileAcceptChunk, fileAcceptChunkRaw, fileMarkChunkRaw, fileApplyCommitRawAccel, fileSanitizeName, fileDefaultBinChunkBytes, fileMissingChunks, fileFormatMissingCsv, fileSavePartialState, fileLoadPartialState from transfer.files
 import clipWrite from platform.clipboard
@@ -24,6 +24,7 @@ class GroupClient {
     inbox: List<WireEnvelope>
     pendingInbox: List<WireEnvelope>
     transfers: Map<str, FileTransferState>
+    deduper: ProtoDeduper
     receivedDir: str
     autoClip: bool
     shaAccel: bool
@@ -44,6 +45,7 @@ class GroupClient {
         this.inbox = List<WireEnvelope>()
         this.pendingInbox = List<WireEnvelope>()
         this.transfers = Map<str, FileTransferState>()
+        this.deduper = ProtoDeduper(256)
         this.receivedDir = ""
         this.autoClip = true
         this.shaAccel = false
@@ -197,6 +199,33 @@ class GroupClient {
         }
         env = protoMakeMsgOnChannel(this.channel.peerId, target, chClean, body, time.nowMs())
         return this.channel.sendEnvelope(env)
+    }
+
+    ## Sends an encrypted text message tagged with logical multiplexed `channel` and explicit deduplication `msgId` to `toPeer` (or `"all"`).
+    ## @param toPeer Target peer handle or `"all"`.
+    ## @param channel Logical channel name (empty for default channel).
+    ## @param msgId Client-assigned idempotency identifier used to drop duplicates across reconnects.
+    ## @param body UTF-8 message body.
+    ## @returns True if sent cleanly.
+    func sendMessageWithId(toPeer: str, channel: str, msgId: str, body: str) -> bool {
+        target = toPeer.trim()
+        if target == "" { target = "all" }
+        chClean = ""
+        if channel != "" { chClean = protoSanitizeChannel(channel) }
+        env = protoMakeMsgOnChannel(this.channel.peerId, target, chClean, body, time.nowMs())
+        env.msgId = msgId
+        return this.channel.sendEnvelope(env)
+    }
+
+    ## Reconnects to the last joined group after a network drop while preserving inbox history, partial transfers, and message deduplication state.
+    ## @param timeoutMs Connection timeout in milliseconds.
+    ## @returns True on successful authenticated rejoin.
+    func reconnect(timeoutMs: int) -> bool {
+        if this.code == "" { return false }
+        prevName = this.channel.peerId
+        if prevName == "" { prevName = "peer" }
+        this.disconnect()
+        return this.connect(this.code, prevName, this.passphrase, timeoutMs)
     }
 
     ## Returns buffered inbox envelopes filtered to `channel` (empty string returns all envelopes).
@@ -542,6 +571,11 @@ class GroupClient {
                 }
             }
         } else {
+            if (env.kind == "msg" || env.kind == "clip") && env.msgId != "" {
+                if !this.deduper.accept(env.fromPeer + ":" + env.msgId) {
+                    return
+                }
+            }
             if env.kind == "clip" && this.autoClip {
                 clipWrite(env.body)
             }

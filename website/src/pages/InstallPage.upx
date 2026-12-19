@@ -16,12 +16,12 @@ export func InstallPage({ navigate }) {
 
             <h2 style={{ fontSize: "20px", marginTop: "32px" }}>One-Line Install (Linux & macOS)</h2>
             <p style={{ color: "var(--text-secondary)" }}>
-                Downloads the SHA-256 verified prebuilt release binary into <code>~/.local/bin/upcom</code> (with automatic source fallback if needed). Set <code>UPCOM_INSTALL_DIR</code> or <code>UPCOM_REF</code> to customize the target directory or pin a release tag.
+                Downloads the SHA-256 verified prebuilt release binary into <code>~/.local/bin/upcom</code> (with automatic source fallback if needed). Set <code>UPCOM_INSTALL_DIR</code> or <code>UPCOM_VERSION</code> to customize the target directory or pin a release version.
             </p>
             <CodeBlock
                 title="curl"
                 lang="bash"
-                code={`curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | sh\n\n# Pin a specific release tag\ncurl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | UPCOM_REF=v0.1.0 sh`}
+                code={`curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | sh\n\n# Pin a specific release version\ncurl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | UPCOM_VERSION=latest sh`}
             />
             <CodeBlock
                 title="wget"
@@ -31,12 +31,12 @@ export func InstallPage({ navigate }) {
 
             <h2 style={{ fontSize: "20px", marginTop: "36px" }}>Build from Source & Cross-Compile</h2>
             <p style={{ color: "var(--text-secondary)" }}>
-                Requires standalone <code>up v0.3.0</code> on PATH (self-contained with embedded LLVM 18 + LLD 18; no external C or Zig compiler required). Cross-compile a standalone Windows binary from Linux or macOS in one command.
+                Requires standalone <code>up v0.4.2</code> on PATH (self-contained with embedded LLVM 18 + LLD 18; no external C or Zig compiler required). Cross-compile a standalone Windows binary from Linux or macOS in one command.
             </p>
             <CodeBlock
                 title="shell"
                 lang="bash"
-                code={`curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.3.0/install.sh | UP_VERSION=0.3.0 sh\ngit clone https://github.com/KennethanCeyer/uplift.git\ngit clone https://github.com/KennethanCeyer/upcom.git\ncd upcom\nup build -O2 -o ~/.local/bin/upcom src/main.up\n\n# Cross-compile for Windows x86_64\nup build -O2 --target x86_64-windows-gnu -o dist/upcom.exe src/main.up`}
+                code={`curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.4.2/install.sh | UP_VERSION=0.4.2 sh\ngit clone https://github.com/KennethanCeyer/uplift.git\ngit clone https://github.com/KennethanCeyer/upcom.git\ncd upcom\nup build -O2 -o ~/.local/bin/upcom src/main.up\n\n# Cross-compile for Windows x86_64\nup build -O2 --target x86_64-windows-gnu -o dist/upcom.exe src/main.up`}
             />
 
             <h2 style={{ fontSize: "20px", marginTop: "36px" }}>Remote Setup (Tailscale, WireGuard & SSH Tunnel)</h2>

@@ -1,6 +1,6 @@
 # Command Reference
 
-Every `upcom` workflow works both as a short terminal command and inside the interactive chat shell. Pass `--no-color` (or set `NO_COLOR=1`) to disable ANSI styling in scripts or logs.
+Every `upcom` workflow works both as a short terminal command and inside the interactive chat shell. ANSI styling is automatically disabled when piped to a non-TTY (or when `--no-color` / `NO_COLOR=1` is set), and mistyped subcommands automatically print `"did you mean?"` suggestions.
 
 ## Top-Level Commands
 
@@ -14,10 +14,13 @@ Every `upcom` workflow works both as a short terminal command and inside the int
 | `upcom peers` | `upcom peers` | List distinct active peer handles in the group |
 | `upcom inbox` | `upcom inbox --clear` | Show (and optionally clear) received messages and files |
 | `upcom code [CODE]` | `upcom code` | Inspect the active session code or decode a provided join code |
-| `upcom doctor [CODE]` | `upcom doctor` | Run socket, clipboard, and optional remote reachability diagnostics |
+| `upcom 2fa <subcmd>` | `upcom 2fa status` | Manage optional Google Authenticator / KeePass TOTP and recovery codes |
+| `upcom doctor [CODE]` | `upcom doctor --json` | Run socket, clipboard, and optional remote reachability diagnostics |
 | `upcom plug [agent\|all]` | `upcom plug` | Attach the bundled skill and MCP server to detected AI coding agents |
 | `upcom unplug [agent\|all]` | `upcom unplug claude` | Detach `upcom` from agents without touching other MCP servers |
 | `upcom mcp` | `upcom mcp` | Start the local stdio [JSON-RPC 2.0](https://en.wikipedia.org/wiki/JSON-RPC) MCP server |
+| `upcom upgrade` | `upcom upgrade --check` | Check for updates or upgrade `upcom` in place |
+| `upcom completion <shell>` | `upcom completion bash` | Generate shell completion scripts for `bash`, `zsh`, `fish`, or `pwsh` |
 | `upcom version` | `upcom version` | Print version information |
 
 ## Host Options

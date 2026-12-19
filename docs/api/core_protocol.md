@@ -43,6 +43,57 @@ func init()
 
 Constructs an empty WireEnvelope with safe defaults.
 
+### `ProtoDeduper`
+
+```up
+class ProtoDeduper
+```
+
+Bounded FIFO deduplication cache tracking recent message identifiers to drop duplicates across session reconnects.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `maxEntries` | `maxEntries: int` |
+| `seen` | `seen: Map<str,int>` |
+| `order` | `order: List<str>` |
+
+#### `init`
+
+```up
+func init(maxEntries: int)
+```
+
+Initializes a bounded message deduplicator.
+
+| Parameter | Description |
+| --- | --- |
+| `maxEntries` | Maximum identifiers retained before oldest entries are evicted (defaults to 256 if <= 0). |
+
+#### `accept`
+
+```up
+func accept(key: str) -> bool
+```
+
+Records `key` and returns true if `key` is new, or false if it was already seen (duplicate).
+Empty keys are never deduplicated and always return true.
+
+| Parameter | Description |
+| --- | --- |
+| `key` | Composite deduplication key (e.g. `"peer:msgId"`). |
+
+**Returns:** True if unseen, false if duplicate.
+
+#### `clear`
+
+```up
+func clear()
+```
+
+Clears all recorded message identifiers.
+
 ## Functions
 
 ### `protoSanitizePeerName`
