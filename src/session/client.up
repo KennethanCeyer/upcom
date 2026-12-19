@@ -102,7 +102,7 @@ class GroupClient {
                 tp = ch.txRaw.ensure(70656)
                 ch.rxRaw.ensureWritable(270336)
                 rp = ch.rxRaw.mem.ptr()
-                # Pre-fault client streaming buffers and warm up worker pool once during connect()
+                # Pre-fault client streaming buffers once during connect()
                 pi = 0
                 while pi < 262144 {
                     fp.writeU8(pi, 0)
@@ -110,8 +110,6 @@ class GroupClient {
                     if pi < 70656 { tp.writeU8(pi, 0) }
                     pi += 4096
                 }
-                fw = up sha256BgCompute(fp, 0, this.shaOut.ptr(), this.shaAccel)
-                _ = down fw
             }
         }
         net.setNonBlocking(ch.fd, true)

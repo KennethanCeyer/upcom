@@ -11,7 +11,7 @@ import bytes
 import atomic
 import crypto
 import aeadFrameMagic, aeadHeaderBytes, aeadTagBytes, aeadMaxFrameBody, aeadHexVal, aeadHexToBytes32, aeadBytesToHex, aeadConstEqPtr, aeadChacha20Block, aeadChacha20Xor, aeadPoly1305Tag, aeadSealRaw, aeadOpenRaw from core.aead_bin
-import sha256RawPure, sha256RawHex, sha256WarmAccel, sha256AccelAvailable, sha256RawHexAccel, evpChachaAccelAvailable, evpChacha20Poly1305Seal, evpChacha20Poly1305Open from core.sha256_raw
+import sha256RawPure, sha256RawHex, sha256WarmAccel, sha256AccelAvailable, sha256RawHexAccel, evpChachaAccelAvailable, evpCtxNew, evpCipherChacha, evpCtxFree, evpCtxInitEncKey, evpCtxInitDecKey, evpCtxSealNonce, evpCtxOpenNonce, evpChacha20Poly1305Seal, evpChacha20Poly1305Open from core.sha256_raw
 import E2eeSession from core.crypto_e2ee
 import WireEnvelope, protoSanitizeChannel, protoMakeMsgOnChannel, protoMakeFileResume, protoMakeClip, protoMakePeers, protoMakePresence, protoBinKindCode, protoBinKindName, protoBinPayloadSize, protoEncodeBinEnvelope, protoDecodeBinEnvelope, protoEncodeBinFileChunk, protoBinPeekTarget, protoBinPeekFrom from core.protocol
 import rawPlatformKind, rawIoSupported, rawIsWouldBlock, rawIsIntr, rawWriteAll, rawRecvOnce, rawWriteStr, rawReadStr, rawUdpRecvFrom, rawTuneTcpBuffers, rawWaitWritable, rawPeerHost4, rawPeerPort4, rawFileOpenRead, rawFileOpenWrite, rawFileSize, rawFileRead, rawFileWriteAll, rawFileClose, RawByteBuf, RawTxBuf from transport.raw_io
@@ -19,7 +19,7 @@ import FileTransferState, fileBeginReceive, fileBeginReceiveStream, fileBeginRec
 import GroupHub, HubPeer from session.hub
 import GroupClient from session.client
 import PeerChannel from transport.tcp_peer
-import McpSessionState, mcpHandleLine, mcpTryFastInit from agent.mcp
+import McpSessionState, mcpHandleLine, mcpTryFastInit, upcomMcpStdinReady, upcomMcpPumpWhileWaitingStdin from agent.mcp
 import cmdDispatch from cli.commands
 
 func bgBinHub(stopFlag: int, readyFlag: int, codeOut: str) -> int {
@@ -170,6 +170,14 @@ test "rfc8439 chacha20-poly1305 aead vectors, in-place seal/open, tamper rejecti
     evpNonce.writeI64(4, 7)
     assertFalse(evpChacha20Poly1305Seal(k32.ptr(), evpNonce.ptr(), aad.ptr(), 14, evpPt.ptr(), 32, evpCt.ptr(), evpTag.ptr()))
     assertEq(evpChacha20Poly1305Open(k32.ptr(), evpNonce.ptr(), aad.ptr(), 14, evpCt.ptr(), 32, evpTag.ptr(), evpDec.ptr()), -1)
+    evpCtxFree(c.null())
+    assertFalse(evpCtxInitEncKey(c.null(), c.null(), k32.ptr()))
+    assertFalse(evpCtxInitDecKey(c.null(), c.null(), k32.ptr()))
+    assertFalse(evpCtxSealNonce(c.null(), scratch.ptr(), evpNonce.ptr(), aad.ptr(), 14, evpPt.ptr(), 32, evpCt.ptr(), evpTag.ptr()))
+    assertEq(evpCtxOpenNonce(c.null(), scratch.ptr(), evpNonce.ptr(), aad.ptr(), 14, evpCt.ptr(), 32, evpTag.ptr(), evpDec.ptr()), -1)
+    tmpC = evpCtxNew()
+    _ = evpCipherChacha()
+    evpCtxFree(tmpC)
     if evpChachaAccelAvailable() {
         assertTrue(evpChacha20Poly1305Seal(k32.ptr(), evpNonce.ptr(), aad.ptr(), 14, evpPt.ptr(), 8192, evpCt.ptr(), evpTag.ptr()))
         # Decrypt OpenSSL ciphertext with pure-up aeadOpenRaw!
@@ -244,6 +252,8 @@ test "raw_io buffers and protocol v2 binary envelope codec with multiplexed chan
         if tCli >= 0 {
             tAcc = net.acceptNb(tSrv)
             if tAcc >= 0 {
+                net.setNonBlocking(tAcc, false)
+                net.setTimeout(tAcc, 500, 500)
                 assertEq(rawWriteStr(tCli, "hello-raw-str"), 13)
                 assertEq(rawReadStr(tAcc, 64), "hello-raw-str")
                 net.closeFd(tAcc)
@@ -842,6 +852,21 @@ test "live tcp v2 binary aead p2p relay, multiplexed channels, streaming 140KiB 
     fakeCh.rxBuf = "hello\n"
     hpCo = HubPeer(fakeCh)
     assertEq(hpCo.rxRaw.popLine(), "hello")
+    # Direct GroupHub moderation, pause, and unit edge checks (cross-OS coverage)
+    assertFalse(unitHub.kickPeer("u-host"))
+    assertFalse(unitHub.banPeer(""))
+    assertFalse(unitHub.banPeer("u-host"))
+    assertTrue(unitHub.banPeer("bad-peer"))
+    assertTrue(unitHub.banPeer("10.99.99.99"))
+    assertTrue(len(unitHub.deniedList()) >= 2)
+    assertTrue(unitHub.isDenied("bad-peer", ""))
+    assertTrue(unitHub.isDenied("other", "10.99.99.99"))
+    assertFalse(unitHub.unbanPeer(""))
+    assertTrue(unitHub.unbanPeer("bad-peer"))
+    assertTrue(unitHub.unbanPeer("10.99.99.99"))
+    unitHub.setPaused(true)
+    unitHub.setPaused(false)
+    assertEq(unitHub.sendFromHost(protoMakeMsgOnChannel("u-host", "all", "", "hi", 1)), 0)
     unitHub.stop()
 
     # Exercise client drainReadable security rejections on tampered kc=12, tampered kc=1, and oversized bodyLen
@@ -899,6 +924,17 @@ test "live tcp v2 binary aead p2p relay, multiplexed channels, streaming 140KiB 
     assertTrue(mcpHandleLine(mcpSt, "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"no/such\"}").contains("-32601"))
     assertTrue(mcpHandleLine(mcpSt, "{not-json").contains("-32700"))
     assertEq(mcpHandleLine(mcpSt, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"), "")
+    _ = upcomMcpStdinReady(0)
+    upcomMcpPumpWhileWaitingStdin(mcpSt)
+    mcpSt.mode = "host"
+    upcomMcpPumpWhileWaitingStdin(mcpSt)
+    mcpSt.mode = "client"
+    upcomMcpPumpWhileWaitingStdin(mcpSt)
+    mcpSt.mode = "idle"
+    assertEq(cmdDispatch(["help"]), 0)
+    assertEq(cmdDispatch(["version"]), 0)
+    assertEq(cmdDispatch(["unknown-cmd-xyz"]), 1)
+    assertEq(cmdDispatch(["code", "INVALID-CODE"]), 1)
 
     c2.disconnect()
     assertTrue(fileLoadPartialState("tx-save-on-dc", c2.ensureReceivedDir()).binaryMode)
