@@ -35,10 +35,6 @@ func ipcCListen(fd: int32, backlog: int32) -> int32
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "connect")
 func ipcCConnect(fd: int32, addr: Ptr, addrlen: int32) -> int32
 
-## POSIX `chmod(2)` binding for restricting Unix Domain Socket file permissions to `0600`.
-@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "chmod")
-func ipcCChmod(sockPath: str, mode: int32) -> int32
-
 ## POSIX `unlink(2)` binding for removing stale Unix Domain Socket paths before bind or on close.
 @c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "unlink")
 func ipcCUnlink(sockPath: str) -> int32
@@ -159,8 +155,8 @@ func ipcListen(sockPath: str, backlog: int) -> int {
         net.closeFd(fd)
         return -1
     }
-    # Owner-only permissions (0600 = 384) prevent other local OS users from connecting
-    ipcCChmod(sockPath, 384)
+    # Owner-only permissions (0o600) prevent other local OS users from connecting
+    _ = file.chmod(sockPath, 0o600)
     bl = backlog
     if bl <= 0 { bl = 64 }
     if ipcCListen(fd, bl) != 0 {

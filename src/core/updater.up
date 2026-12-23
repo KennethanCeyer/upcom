@@ -6,6 +6,7 @@ import file
 import path
 import time
 import json
+import crypto
 import process
 import term
 
@@ -165,9 +166,8 @@ func updDetectArch(osName: str) -> str {
     if osName == "windows" {
         pa = os.env("PROCESSOR_ARCHITECTURE")
         if pa != "" { return updNormalizeArch(osName, pa) }
-        return "x86_64"
     }
-    raw = process.capture("uname -m 2>/dev/null").trim()
+    raw = os.arch().trim()
     if raw == "" { return "x86_64" }
     return updNormalizeArch(osName, raw)
 }
@@ -185,10 +185,8 @@ func updBinName(osName: str) -> str {
 
 ## Resolves the current user's home directory across POSIX and Windows.
 func updHomeDir() -> str {
-    h = os.env("HOME")
+    h = os.homeDir()
     if h != "" { return h }
-    u = os.env("USERPROFILE")
-    if u != "" { return u }
     return os.cwd()
 }
 
@@ -438,20 +436,12 @@ func updExtractHex64(raw: str) -> str {
     return ""
 }
 
-## Computes the lowercase hex SHA256 digest of a file using platform tools.
+## Computes the lowercase hex SHA256 digest of a file using native `crypto.sha256File`.
 func updComputeFileSha256(filePath: str) -> str {
-    if os.platform() == "windows" {
-        wp = filePath.replace("/", "\\")
-        out = process.capture("certutil -hashfile \"" + wp + "\" SHA256 2>NUL")
-        h = updExtractHex64(out)
-        if h != "" { return h }
-        out2 = process.capture("sha256sum \"" + filePath.replace("\\", "/") + "\" 2>NUL")
-        return updExtractHex64(out2)
+    if filePath == "" || !file.exists(filePath) || file.isDir(filePath) {
+        return ""
     }
-    q = updShellQuote(filePath)
-    out = process.capture("sha256sum " + q + " 2>/dev/null")
-    if out.trim() == "" { out = process.capture("shasum -a 256 " + q + " 2>/dev/null") }
-    return updExtractHex64(out)
+    return crypto.sha256File(filePath)
 }
 
 ## Loads the cached update-check state from `cachePath`.
@@ -526,13 +516,15 @@ func updFetchText(url: str) -> str {
     if file.exists(url) && !file.isDir(url) {
         return file.readAll(url)
     }
-    if os.platform() == "windows" {
-        return process.capture("curl.exe -fsSL --connect-timeout 3 --max-time 8 -H \"Accept: application/vnd.github+json\" -H \"User-Agent: upcom\" \"" + url.replace("'", "''") + "\" 2>NUL")
+    curlBin = "curl"
+    if os.platform() == "windows" { curlBin = "curl.exe" }
+    r = process.run([curlBin, "-fsSL", "--connect-timeout", "3", "--max-time", "8", "-H", "Accept: application/vnd.github+json", "-H", "User-Agent: upcom", url], "", "", 10000)
+    if r.ok() && r.stdout() != "" { return r.stdout() }
+    if os.platform() != "windows" {
+        r2 = process.run(["wget", "-qO-", "--timeout=5", "--header=Accept: application/vnd.github+json", "--header=User-Agent: upcom", url], "", "", 10000)
+        if r2.ok() { return r2.stdout() }
     }
-    q = updShellQuote(url)
-    out = process.capture("curl -fsSL --connect-timeout 3 --max-time 8 -H 'Accept: application/vnd.github+json' -H 'User-Agent: upcom' " + q + " 2>/dev/null")
-    if out != "" { return out }
-    return process.capture("wget -qO- --timeout=5 --header='Accept: application/vnd.github+json' --header='User-Agent: upcom' " + q + " 2>/dev/null")
+    return ""
 }
 
 ## Copies a binary-safe local file from `srcPath` to `destPath`.
@@ -540,12 +532,7 @@ func updCopyFile(srcPath: str, destPath: str) -> bool {
     if srcPath == "" || destPath == "" || !file.exists(srcPath) || file.isDir(srcPath) {
         return false
     }
-    if os.platform() == "windows" {
-        rc = process.exec("copy /Y \"" + srcPath.replace("/", "\\") + "\" \"" + destPath.replace("/", "\\") + "\" >NUL 2>&1")
-        return rc == 0 && file.exists(destPath)
-    }
-    rc = process.exec("cp -f " + updShellQuote(srcPath) + " " + updShellQuote(destPath) + " >/dev/null 2>&1")
-    return rc == 0 && file.exists(destPath)
+    return file.copy(srcPath, destPath) && file.exists(destPath)
 }
 
 ## Downloads an artifact from `url` (or copies a `file://` local artifact) to `destPath`.
@@ -557,13 +544,19 @@ func updDownloadFile(url: str, destPath: str) -> bool {
     if file.exists(url) && !file.isDir(url) {
         return updCopyFile(url, destPath)
     }
+    curlBin = "curl"
+    outPath = destPath
     if os.platform() == "windows" {
-        rc = process.exec("curl.exe -fsSL --connect-timeout 5 --max-time 60 -o \"" + destPath.replace("/", "\\") + "\" \"" + url + "\" >NUL 2>&1")
-        return rc == 0 && file.exists(destPath)
+        curlBin = "curl.exe"
+        outPath = destPath.replace("/", "\\")
     }
-    rc = process.exec("curl -fsSL --connect-timeout 5 --max-time 60 -o " + updShellQuote(destPath) + " " + updShellQuote(url) + " >/dev/null 2>&1")
-    if rc == 0 && file.exists(destPath) { return true }
-    return process.exec("wget -qO " + updShellQuote(destPath) + " " + updShellQuote(url) + " >/dev/null 2>&1") == 0 && file.exists(destPath)
+    if process.run([curlBin, "-fsSL", "--connect-timeout", "5", "--max-time", "60", "-o", outPath, url], "", "", 65000).ok() && file.exists(destPath) {
+        return true
+    }
+    if os.platform() != "windows" {
+        return process.run(["wget", "-qO", destPath, url], "", "", 65000).ok() && file.exists(destPath)
+    }
+    return false
 }
 
 ## Synchronously refreshes the release cache file and returns the updated state.
@@ -630,11 +623,7 @@ func updMaybeNotify(args: List<str>) -> bool {
 ## Recursively removes a temporary directory tree.
 func updRemoveTree(dirPath: str) -> nil {
     if dirPath == "" || !file.exists(dirPath) { return }
-    if os.platform() == "windows" {
-        _ = process.exec("rmdir /S /Q \"" + dirPath.replace("/", "\\") + "\" >NUL 2>&1")
-    } else {
-        _ = process.exec("rm -rf " + updShellQuote(dirPath))
-    }
+    _ = file.removeAll(dirPath)
 }
 
 ## Extracts a `.tar.gz` or `.zip` release archive into `destDir`.
@@ -642,17 +631,15 @@ func updExtractArchive(archivePath: str, destDir: str) -> bool {
     _ = file.mkdirAll(destDir)
     if archivePath.toLower().endsWith(".zip") {
         if os.platform() == "windows" {
-            return process.exec("powershell -NoProfile -Command \"Expand-Archive -Force -LiteralPath '" + archivePath.replace("/", "\\").replace("'", "''") + "' -DestinationPath '" + destDir.replace("/", "\\").replace("'", "''") + "'\" >NUL 2>&1") == 0
+            cmd = "Expand-Archive -Force -LiteralPath '" + archivePath.replace("/", "\\").replace("'", "''") + "' -DestinationPath '" + destDir.replace("/", "\\").replace("'", "''") + "'"
+            return process.run(["powershell", "-NoProfile", "-Command", cmd]).ok()
         }
-        return process.exec("unzip -oq " + updShellQuote(archivePath) + " -d " + updShellQuote(destDir) + " >/dev/null 2>&1") == 0
+        return process.run(["unzip", "-oq", archivePath, "-d", destDir]).ok()
     }
     if os.platform() == "windows" {
-        aDir = path.dir(archivePath).replace("/", "\\")
-        aBase = path.base(archivePath)
-        dWin = destDir.replace("/", "\\")
-        return process.exec("cd /d \"" + aDir + "\" && C:\\Windows\\System32\\tar.exe -xzf \"" + aBase + "\" -C \"" + dWin + "\" >NUL 2>&1") == 0
+        return process.run(["C:\\Windows\\System32\\tar.exe", "-xzf", path.base(archivePath), "-C", destDir.replace("/", "\\")], path.dir(archivePath).replace("/", "\\")).ok()
     }
-    return process.exec("tar -xzf " + updShellQuote(archivePath) + " -C " + updShellQuote(destDir) + " >/dev/null 2>&1") == 0
+    return process.run(["tar", "-xzf", archivePath, "-C", destDir]).ok()
 }
 
 ## Searches an extracted archive directory for the `upcom` executable.
@@ -682,7 +669,7 @@ func updAtomicInstallBin(srcBin: str, installDir: str, osName: str) -> str {
     staged = dest + ".new." + str(os.pid())
     if !updCopyFile(srcBin, staged) { return "" }
     if osName != "windows" {
-        _ = process.exec("chmod +x " + updShellQuote(staged))
+        _ = file.chmod(staged, 0o755)
         if !file.rename(staged, dest) {
             _ = file.remove(staged)
             return ""
@@ -716,12 +703,12 @@ func updBuildFromSource(targetTag: str, installDir: str, osName: str) -> str {
     cloneOk = false
     if file.exists(repoUrl) && file.isDir(repoUrl) {
         if osName == "windows" {
-            cloneOk = process.exec("xcopy /E /I /Q /Y \"" + repoUrl.replace("/", "\\") + "\" \"" + srcDir.replace("/", "\\") + "\" >NUL 2>&1") == 0
+            cloneOk = process.run(["xcopy", "/E", "/I", "/Q", "/Y", repoUrl.replace("/", "\\"), srcDir.replace("/", "\\")]).ok()
         } else {
-            cloneOk = process.exec("cp -R " + updShellQuote(repoUrl) + " " + updShellQuote(srcDir)) == 0
+            cloneOk = process.run(["cp", "-R", repoUrl, srcDir]).ok()
         }
     } else {
-        cloneOk = process.exec("git clone -q --depth 1 --branch " + updShellQuote(ref) + " " + updShellQuote(repoUrl) + " " + updShellQuote(srcDir) + " >/dev/null 2>&1") == 0
+        cloneOk = process.run(["git", "clone", "-q", "--depth", "1", "--branch", ref, repoUrl, srcDir]).ok()
     }
     if !cloneOk {
         updRemoveTree(tmpDir)
@@ -729,14 +716,11 @@ func updBuildFromSource(targetTag: str, installDir: str, osName: str) -> str {
     }
     upliftDir = path.join(tmpDir, "uplift")
     if !file.exists(path.join(upliftDir, "src")) && file.exists(path.join(srcDir, "src/main.up")) {
-        _ = process.exec("git clone -q --depth 1 --branch " + updShellQuote(upliftRef) + " " + updShellQuote(upliftUrl) + " " + updShellQuote(upliftDir) + " >/dev/null 2>&1")
+        _ = process.run(["git", "clone", "-q", "--depth", "1", "--branch", upliftRef, upliftUrl, upliftDir])
     }
     outBin = path.join(tmpDir, "build-" + updBinName(osName))
-    buildCmd = "cd " + updShellQuote(srcDir) + " && up build -O2 -o " + updShellQuote(outBin) + " src/main.up >/dev/null 2>&1"
-    if osName == "windows" {
-        buildCmd = "cd /d \"" + srcDir.replace("/", "\\") + "\" && up build -O2 -o \"" + outBin.replace("/", "\\") + "\" src/main.up >NUL 2>&1"
-    }
-    if process.exec(buildCmd) != 0 || !file.exists(outBin) {
+    buildRes = process.run(["up", "build", "-O2", "-o", outBin, "src/main.up"], srcDir)
+    if !buildRes.ok() || !file.exists(outBin) {
         updRemoveTree(tmpDir)
         return ""
     }

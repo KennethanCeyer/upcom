@@ -11,8 +11,7 @@ import WireEnvelope, protoEnvelopeToJson, protoEnvelopeFromJson from core.protoc
 func storeHomeDir() -> str {
     ov = os.env("UPCOM_HOME")
     if ov != "" { return ov }
-    h = os.env("HOME")
-    if h == "" { h = os.env("USERPROFILE") }
+    h = os.homeDir()
     if h == "" { return ".upcom" }
     return path.join(h, ".upcom")
 }
@@ -83,21 +82,15 @@ class SessionRecord {
     }
 }
 
-## Escapes a UTF-8 string for JSON serialization without pulling floating-point printf formatters into host startup RSS.
+## Escapes a UTF-8 string for JSON serialization using native `json.quote`.
 ## @param s Raw string value.
 ## @returns JSON-escaped string (without enclosing quotes).
 func storeJsonEscape(s: str) -> str {
-    sb = StrBuf()
-    for i in range(len(s)) {
-        b = s.byteAt(i) & 255
-        if b == 34 { sb.append("\\\"") }
-        else if b == 92 { sb.append("\\\\") }
-        else if b == 10 { sb.append("\\n") }
-        else if b == 13 { sb.append("\\r") }
-        else if b == 9 { sb.append("\\t") }
-        else { sb.appendByte(byte(b)) }
+    q = json.quote(s)
+    if len(q) >= 2 {
+        return q.slice(1, len(q) - 1)
     }
-    return sb.str()
+    return ""
 }
 
 ## Saves the active session metadata to `~/.upcom/session.json`.

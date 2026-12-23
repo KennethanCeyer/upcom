@@ -6,6 +6,38 @@ Context-aware auto-suggestion and tab-completion engine for @peer mentions, slas
 
 ## Classes
 
+### `SuggestEntry`
+
+```up
+class SuggestEntry
+```
+
+Internal scored candidate record sorted natively with `List.sort(cmp)`.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `cand` | `cand: str` |
+| `hint` | `hint: str` |
+| `score` | `score: int` |
+| `ord` | `ord: int` |
+
+#### `init`
+
+```up
+func init(cand: str, hint: str, score: int, ord: int)
+```
+
+Initializes a scored suggestion entry.
+
+| Parameter | Description |
+| --- | --- |
+| `cand` | Candidate completion text. |
+| `hint` | Short descriptive hint. |
+| `score` | Fuzzy match score. |
+| `ord` | Insertion order used for deterministic tie-breaking. |
+
 ### `SuggestResult`
 
 ```up
@@ -51,22 +83,34 @@ Prioritizes exact prefix (`300`), word/hyphen boundary match (`220`), substring 
 
 **Returns:** Integer match score (`0` if unmatched).
 
-### `suggestInsertSorted`
+### `suggestPushUnique`
 
 ```up
-func suggestInsertSorted(cands: List<str>, hints: List<str>, scores: List<int>, cand: str, hint: str, score: int)
+func suggestPushUnique(entries: List<SuggestEntry>, cand: str, hint: str, score: int)
 ```
 
-Inserts a candidate and hint into parallel score-sorted lists (descending score).
+Appends a unique candidate entry to `entries` if not already present.
 
 | Parameter | Description |
 | --- | --- |
-| `cands` | Candidate strings (mutated in place). |
-| `hints` | Candidate hints (mutated in place). |
-| `scores` | Parallel score array (mutated in place). |
-| `cand` | New candidate value. |
+| `entries` | Scored entry list (mutated in place). |
+| `cand` | Candidate completion text. |
 | `hint` | Short descriptive hint. |
 | `score` | Match score. |
+
+### `suggestFinalize`
+
+```up
+func suggestFinalize(res: SuggestResult, entries: List<SuggestEntry>, maxCount: int)
+```
+
+Sorts `entries` in descending score order (stable by insertion order) using `List.sort(cmp)` and populates `res`.
+
+| Parameter | Description |
+| --- | --- |
+| `res` | Target SuggestResult (mutated in place). |
+| `entries` | Collected scored candidate entries. |
+| `maxCount` | Maximum entries to keep (`<= 0` means unlimited). |
 
 ### `suggestTokenStart`
 

@@ -63,14 +63,6 @@ func ipcCConnect(fd: int32, addr: Ptr, addrlen: int32) -> int32
 
 POSIX `connect(2)` binding for connecting to a peer Unix Domain Socket.
 
-### `ipcCChmod`
-
-```up
-func ipcCChmod(sockPath: str, mode: int32) -> int32
-```
-
-POSIX `chmod(2)` binding for restricting Unix Domain Socket file permissions to `0600`.
-
 ### `ipcCUnlink`
 
 ```up

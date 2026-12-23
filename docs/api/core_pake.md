@@ -391,7 +391,7 @@ XORs two equal-length 64-character hex strings byte-by-byte (used for PAKE passw
 func pakeHmacSha256Raw(keyPtr: Ptr, keyLen: int, msgPtr: Ptr, msgLen: int) -> str
 ```
 
-Computes binary-safe RFC 2104 HMAC-SHA256 over arbitrary raw byte pointers (preserving embedded NUL `0x00` bytes).
+Computes binary-safe RFC 2104 HMAC-SHA256 over arbitrary raw byte pointers using native `crypto.hmacSha256HexBytes`.
 
 | Parameter | Description |
 | --- | --- |

@@ -1,9 +1,9 @@
 ##! Password-Authenticated Ephemeral Key Exchange (PAKE / SPAKE2-X25519) with RFC 7748 Curve25519, RFC 5869 HKDF-SHA256, Perfect Forward Secrecy (PFS), Short Authentication Strings (SAS words/emoji/numeric), and brute-force lockout guard.
 
 import c
+import bytes
 import crypto
 import aeadHexToBytes32, aeadBytesToHex, aeadHexVal from core.aead_bin
-import sha256RawHex from core.sha256_raw
 import RateLimiter from core.crypto_e2ee
 
 ## Allocates a 16-limb signed 64-bit Curve25519 field element initialized to zero.
@@ -250,33 +250,18 @@ func pakeXorHex32(aHex: str, bHex: str) -> str {
     return aeadBytesToHex(op, 32)
 }
 
-## Computes binary-safe RFC 2104 HMAC-SHA256 over arbitrary raw byte pointers (preserving embedded NUL `0x00` bytes).
+## Computes binary-safe RFC 2104 HMAC-SHA256 over arbitrary raw byte pointers using native `crypto.hmacSha256HexBytes`.
 ## @param keyPtr Pointer to key bytes.
 ## @param keyLen Byte length of key.
 ## @param msgPtr Pointer to message bytes.
 ## @param msgLen Byte length of message.
 ## @returns 64-character lowercase hex HMAC-SHA256 digest.
 func pakeHmacSha256Raw(keyPtr: Ptr, keyLen: int, msgPtr: Ptr, msgLen: int) -> str {
-    kBlock = c.alloc(64)
-    kBlock.zero()
-    kp = kBlock.ptr()
-    if keyLen > 64 {
-        kh = sha256RawHex(keyPtr, keyLen)
-        _ = aeadHexToBytes32(kh, kp)
-    } else if keyLen > 0 {
-        kp.copyFrom(keyPtr, keyLen)
-    }
-    inBuf = c.alloc(64 + msgLen + 1)
-    ip = inBuf.ptr()
-    for i in range(64) { ip.writeU8(i, (int(kp.readU8(i)) ^ 54) & 255) }
-    if msgLen > 0 { ip.offset(64).copyFrom(msgPtr, msgLen) }
-    innerHex = sha256RawHex(ip, 64 + msgLen)
-
-    outBuf = c.alloc(96)
-    op = outBuf.ptr()
-    for i in range(64) { op.writeU8(i, (int(kp.readU8(i)) ^ 92) & 255) }
-    _ = aeadHexToBytes32(innerHex, op.offset(64))
-    return sha256RawHex(op, 96)
+    kb = bytes.alloc(keyLen)
+    if keyLen > 0 { kb.ptr().copyFrom(keyPtr, keyLen) }
+    mb = bytes.alloc(msgLen)
+    if msgLen > 0 { mb.ptr().copyFrom(msgPtr, msgLen) }
+    return crypto.hmacSha256HexBytes(kb, mb)
 }
 
 ## Decodes a hex string into a freshly allocated `CMem` buffer (`len(hexStr) / 2` bytes).

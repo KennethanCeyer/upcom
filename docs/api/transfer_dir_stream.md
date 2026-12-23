@@ -67,14 +67,6 @@ Constructs an empty DirStreamResult.
 
 ## Functions
 
-### `dirPosixReadlink`
-
-```up
-func dirPosixReadlink(filePath: str, buf: Ptr, bufsiz: int64) -> int64
-```
-
-POSIX `readlink(2)` binding for portable symlink detection on Linux and macOS.
-
 ### `dirPosixStat`
 
 ```up
@@ -82,14 +74,6 @@ func dirPosixStat(filePath: str, buf: Ptr) -> int32
 ```
 
 POSIX `stat(2)` binding for reading permission bits and modification time.
-
-### `dirPosixChmod`
-
-```up
-func dirPosixChmod(filePath: str, mode: int32) -> int32
-```
-
-POSIX `chmod(2)` binding for restoring safe file permission bits (`& 0o777`).
 
 ### `dirPosixUtimes`
 
@@ -127,7 +111,7 @@ Validates that `relPath` is a strictly contained, portable relative path with ze
 func dirIsSymlink(fullPath: str) -> bool
 ```
 
-Checks whether `fullPath` is a symbolic link or Windows reparse point using `readlink(2)` / `GetFileAttributesA`.
+Checks whether `fullPath` is a symbolic link or Windows reparse point using native `file.isSymlink` / `GetFileAttributesA`.
 
 | Parameter | Description |
 | --- | --- |
@@ -162,7 +146,7 @@ Reads safe POSIX permission mode (`0..0o777`) and modification time (Unix second
 | --- | --- |
 | `fullPath` | Local file path. |
 
-**Returns:** Two-element list `[mode, mtime]` (defaults to `[420, 0]` on unsupported platforms).
+**Returns:** Two-element list `[mode, mtime]` (defaults to `[0o644, 0]` on unsupported platforms).
 
 ### `dirApplyMeta`
 
@@ -175,7 +159,7 @@ Applies safe permission bits (stripping setuid/setgid/sticky via `& 0o777`) and 
 | Parameter | Description |
 | --- | --- |
 | `fullPath` | Extracted local file path. |
-| `mode` | Permission bits (`0..511`). |
+| `mode` | Permission bits (`0..0o777`). |
 | `mtime` | Unix modification timestamp in seconds (ignored if `<= 0`). |
 
 ### `dirShouldSkipCompress`

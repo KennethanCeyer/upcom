@@ -2,7 +2,7 @@
 
 Source: `src/core/sha256_raw.up`
 
-Pure-up register-unrolled FIPS 180-4 SHA-256 over raw binary byte buffers (zero external dependencies, zero dynamic library overhead).
+Native Bytes-first FIPS 180-4 SHA-256 and optional platform hardware SHA-256 / ChaCha20-Poly1305 acceleration over raw binary buffers.
 
 ## Functions
 
@@ -156,7 +156,7 @@ Lazy OpenSSL `EVP_CIPHER_CTX_ctrl` binding for AEAD tag get/set.
 func sha256RawPure(data: Ptr, dataLen: int, out32: Ptr)
 ```
 
-Pure-up register-unrolled FIPS 180-4 SHA-256 over arbitrary raw binary bytes at `data` (zero memory loads/stores in all 64 rounds).
+Computes FIPS 180-4 SHA-256 over arbitrary raw binary bytes at `data` using native `crypto.sha256Bytes`.
 
 | Parameter | Description |
 | --- | --- |
@@ -170,7 +170,7 @@ Pure-up register-unrolled FIPS 180-4 SHA-256 over arbitrary raw binary bytes at 
 func sha256RawHex(data: Ptr, dataLen: int) -> str
 ```
 
-Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes at `data` using pure-up SHA-256 (zero dynamic library overhead).
+Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes at `data` using native `crypto.sha256HexBytes`.
 
 | Parameter | Description |
 | --- | --- |

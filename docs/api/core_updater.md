@@ -294,7 +294,7 @@ Parses a 64-character hex SHA256 digest from tool output.
 func updComputeFileSha256(filePath: str) -> str
 ```
 
-Computes the lowercase hex SHA256 digest of a file using platform tools.
+Computes the lowercase hex SHA256 digest of a file using native `crypto.sha256File`.
 
 ### `updLoadCache`
 

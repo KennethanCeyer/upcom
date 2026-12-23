@@ -1212,6 +1212,38 @@ Context-aware auto-suggestion and tab-completion engine for @peer mentions, slas
 
 ## Classes
 
+### `SuggestEntry`
+
+```up
+class SuggestEntry
+```
+
+Internal scored candidate record sorted natively with `List.sort(cmp)`.
+
+#### Fields
+
+| Field | Declaration |
+| --- | --- |
+| `cand` | `cand: str` |
+| `hint` | `hint: str` |
+| `score` | `score: int` |
+| `ord` | `ord: int` |
+
+#### `init`
+
+```up
+func init(cand: str, hint: str, score: int, ord: int)
+```
+
+Initializes a scored suggestion entry.
+
+| Parameter | Description |
+| --- | --- |
+| `cand` | Candidate completion text. |
+| `hint` | Short descriptive hint. |
+| `score` | Fuzzy match score. |
+| `ord` | Insertion order used for deterministic tie-breaking. |
+
 ### `SuggestResult`
 
 ```up
@@ -1257,22 +1289,34 @@ Prioritizes exact prefix (`300`), word/hyphen boundary match (`220`), substring 
 
 **Returns:** Integer match score (`0` if unmatched).
 
-### `suggestInsertSorted`
+### `suggestPushUnique`
 
 ```up
-func suggestInsertSorted(cands: List<str>, hints: List<str>, scores: List<int>, cand: str, hint: str, score: int)
+func suggestPushUnique(entries: List<SuggestEntry>, cand: str, hint: str, score: int)
 ```
 
-Inserts a candidate and hint into parallel score-sorted lists (descending score).
+Appends a unique candidate entry to `entries` if not already present.
 
 | Parameter | Description |
 | --- | --- |
-| `cands` | Candidate strings (mutated in place). |
-| `hints` | Candidate hints (mutated in place). |
-| `scores` | Parallel score array (mutated in place). |
-| `cand` | New candidate value. |
+| `entries` | Scored entry list (mutated in place). |
+| `cand` | Candidate completion text. |
 | `hint` | Short descriptive hint. |
 | `score` | Match score. |
+
+### `suggestFinalize`
+
+```up
+func suggestFinalize(res: SuggestResult, entries: List<SuggestEntry>, maxCount: int)
+```
+
+Sorts `entries` in descending score order (stable by insertion order) using `List.sort(cmp)` and populates `res`.
+
+| Parameter | Description |
+| --- | --- |
+| `res` | Target SuggestResult (mutated in place). |
+| `entries` | Collected scored candidate entries. |
+| `maxCount` | Maximum entries to keep (`<= 0` means unlimited). |
 
 ### `suggestTokenStart`
 
@@ -2879,7 +2923,7 @@ XORs two equal-length 64-character hex strings byte-by-byte (used for PAKE passw
 func pakeHmacSha256Raw(keyPtr: Ptr, keyLen: int, msgPtr: Ptr, msgLen: int) -> str
 ```
 
-Computes binary-safe RFC 2104 HMAC-SHA256 over arbitrary raw byte pointers (preserving embedded NUL `0x00` bytes).
+Computes binary-safe RFC 2104 HMAC-SHA256 over arbitrary raw byte pointers using native `crypto.hmacSha256HexBytes`.
 
 | Parameter | Description |
 | --- | --- |
@@ -3613,7 +3657,7 @@ Formats a compact peer-presence table and optional file/worktree conflict check 
 
 Source: `src/core/sha256_raw.up`
 
-Pure-up register-unrolled FIPS 180-4 SHA-256 over raw binary byte buffers (zero external dependencies, zero dynamic library overhead).
+Native Bytes-first FIPS 180-4 SHA-256 and optional platform hardware SHA-256 / ChaCha20-Poly1305 acceleration over raw binary buffers.
 
 ## Functions
 
@@ -3767,7 +3811,7 @@ Lazy OpenSSL `EVP_CIPHER_CTX_ctrl` binding for AEAD tag get/set.
 func sha256RawPure(data: Ptr, dataLen: int, out32: Ptr)
 ```
 
-Pure-up register-unrolled FIPS 180-4 SHA-256 over arbitrary raw binary bytes at `data` (zero memory loads/stores in all 64 rounds).
+Computes FIPS 180-4 SHA-256 over arbitrary raw binary bytes at `data` using native `crypto.sha256Bytes`.
 
 | Parameter | Description |
 | --- | --- |
@@ -3781,7 +3825,7 @@ Pure-up register-unrolled FIPS 180-4 SHA-256 over arbitrary raw binary bytes at 
 func sha256RawHex(data: Ptr, dataLen: int) -> str
 ```
 
-Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes at `data` using pure-up SHA-256 (zero dynamic library overhead).
+Computes the lowercase hex SHA-256 digest of `dataLen` raw binary bytes at `data` using native `crypto.sha256HexBytes`.
 
 | Parameter | Description |
 | --- | --- |
@@ -4330,14 +4374,6 @@ Resets all 2FA secrets, pending setups, recovery codes, and failure strikes (for
 
 ## Functions
 
-### `totpLibcChmod`
-
-```up
-func totpLibcChmod(p: str, mode: int) -> int
-```
-
-Applies POSIX file permissions via libc `chmod(2)` for `0600` secret protection.
-
 ### `totpHexNibble`
 
 ```up
@@ -4432,28 +4468,13 @@ Formats a Base32 secret into readable 4-character groups for manual entry.
 
 **Returns:** Space-grouped Base32 string.
 
-### `totpRotl32`
-
-```up
-func totpRotl32(x: int, n: int) -> int
-```
-
-Performs a 32-bit unsigned left rotation.
-
-| Parameter | Description |
-| --- | --- |
-| `x` | 32-bit value. |
-| `n` | Bit shift count (`1..31`). |
-
-**Returns:** Rotated 32-bit unsigned integer.
-
 ### `totpSha1Bytes`
 
 ```up
 func totpSha1Bytes(msg: List<int>) -> List<int>
 ```
 
-Computes the RFC 3174 SHA-1 digest of raw byte list `msg` and returns the 20-byte digest list.
+Computes the RFC 3174 SHA-1 digest of raw byte list `msg` using native `crypto.sha1Bytes`.
 
 | Parameter | Description |
 | --- | --- |
@@ -4644,7 +4665,7 @@ Loads a `TotpStore` from `fp` (returns an empty disabled store when the file doe
 func totpSaveFile(fp: str, st: TotpStore)
 ```
 
-Atomically persists `st` to `fp` with owner-only `0600` permissions.
+Atomically persists `st` to `fp` with owner-only `0o600` permissions.
 
 | Parameter | Description |
 | --- | --- |
@@ -4949,7 +4970,7 @@ Parses a 64-character hex SHA256 digest from tool output.
 func updComputeFileSha256(filePath: str) -> str
 ```
 
-Computes the lowercase hex SHA256 digest of a file using platform tools.
+Computes the lowercase hex SHA256 digest of a file using native `crypto.sha256File`.
 
 ### `updLoadCache`
 
@@ -6755,7 +6776,7 @@ Returns the path to the optional two-factor authentication config file (`~/.upco
 func storeJsonEscape(s: str) -> str
 ```
 
-Escapes a UTF-8 string for JSON serialization without pulling floating-point printf formatters into host startup RSS.
+Escapes a UTF-8 string for JSON serialization using native `json.quote`.
 
 | Parameter | Description |
 | --- | --- |
@@ -6923,14 +6944,6 @@ Constructs an empty DirStreamResult.
 
 ## Functions
 
-### `dirPosixReadlink`
-
-```up
-func dirPosixReadlink(filePath: str, buf: Ptr, bufsiz: int64) -> int64
-```
-
-POSIX `readlink(2)` binding for portable symlink detection on Linux and macOS.
-
 ### `dirPosixStat`
 
 ```up
@@ -6938,14 +6951,6 @@ func dirPosixStat(filePath: str, buf: Ptr) -> int32
 ```
 
 POSIX `stat(2)` binding for reading permission bits and modification time.
-
-### `dirPosixChmod`
-
-```up
-func dirPosixChmod(filePath: str, mode: int32) -> int32
-```
-
-POSIX `chmod(2)` binding for restoring safe file permission bits (`& 0o777`).
 
 ### `dirPosixUtimes`
 
@@ -6983,7 +6988,7 @@ Validates that `relPath` is a strictly contained, portable relative path with ze
 func dirIsSymlink(fullPath: str) -> bool
 ```
 
-Checks whether `fullPath` is a symbolic link or Windows reparse point using `readlink(2)` / `GetFileAttributesA`.
+Checks whether `fullPath` is a symbolic link or Windows reparse point using native `file.isSymlink` / `GetFileAttributesA`.
 
 | Parameter | Description |
 | --- | --- |
@@ -7018,7 +7023,7 @@ Reads safe POSIX permission mode (`0..0o777`) and modification time (Unix second
 | --- | --- |
 | `fullPath` | Local file path. |
 
-**Returns:** Two-element list `[mode, mtime]` (defaults to `[420, 0]` on unsupported platforms).
+**Returns:** Two-element list `[mode, mtime]` (defaults to `[0o644, 0]` on unsupported platforms).
 
 ### `dirApplyMeta`
 
@@ -7031,7 +7036,7 @@ Applies safe permission bits (stripping setuid/setgid/sticky via `& 0o777`) and 
 | Parameter | Description |
 | --- | --- |
 | `fullPath` | Extracted local file path. |
-| `mode` | Permission bits (`0..511`). |
+| `mode` | Permission bits (`0..0o777`). |
 | `mtime` | Unix modification timestamp in seconds (ignored if `<= 0`). |
 
 ### `dirShouldSkipCompress`
@@ -7999,14 +8004,6 @@ func ipcCConnect(fd: int32, addr: Ptr, addrlen: int32) -> int32
 ```
 
 POSIX `connect(2)` binding for connecting to a peer Unix Domain Socket.
-
-### `ipcCChmod`
-
-```up
-func ipcCChmod(sockPath: str, mode: int32) -> int32
-```
-
-POSIX `chmod(2)` binding for restricting Unix Domain Socket file permissions to `0600`.
 
 ### `ipcCUnlink`
 

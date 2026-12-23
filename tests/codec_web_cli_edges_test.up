@@ -194,6 +194,9 @@ test "cli suggest scoring/truncation, shell prompt tab-active, shell error usage
     assert(len(rDelim.candidates) >= 1)
     rSelf = suggestAnalyze("@self", ["self-peer", "other"], "self-peer", "")
     assert(len(rSelf.candidates) >= 1)
+    rTypo = suggestAnalyze("/sends", ["self-peer"], "self-peer", "")
+    assert(len(rTypo.candidates) >= 1)
+    assert_eq(rTypo.candidates[0], "/send")
 
     rNoDir = suggestAnalyze("/send " + path.join(tmpBase, "no_such_dir") + "/a", List<str>(), "me", "")
     assert_eq(len(rNoDir.candidates), 0)

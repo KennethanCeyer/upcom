@@ -30,10 +30,10 @@ func clipDetectBackend() -> str {
     plat = os.platform().toLower()
     if plat.contains("darwin") || plat.contains("mac") { return "pbcopy" }
     if plat.contains("win") { return "clip.exe" }
-    hasClip = process.capture("command -v clip.exe 2>/dev/null").trim() != ""
-    hasWl = os.env("WAYLAND_DISPLAY") != "" && process.capture("command -v wl-copy 2>/dev/null").trim() != ""
-    hasXc = process.capture("command -v xclip 2>/dev/null").trim() != ""
-    hasXs = process.capture("command -v xsel 2>/dev/null").trim() != ""
+    hasClip = os.lookPath("clip.exe") != ""
+    hasWl = os.env("WAYLAND_DISPLAY") != "" && os.lookPath("wl-copy") != ""
+    hasXc = os.lookPath("xclip") != ""
+    hasXs = os.lookPath("xsel") != ""
     return clipSelectBackend(plat, hasClip, hasWl, hasXc, hasXs)
 }
 

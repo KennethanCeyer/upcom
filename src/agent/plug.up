@@ -47,9 +47,7 @@ class PlugResult {
 func plugUserHome() -> str {
     ov = os.env("UPCOM_AGENT_HOME")
     if ov != "" { return ov }
-    h = os.env("HOME")
-    if h == "" { h = os.env("USERPROFILE") }
-    return h
+    return os.homeDir()
 }
 
 ## Resolves the `upcom` executable name or path (`UPCOM_BIN` override or `"upcom"`).

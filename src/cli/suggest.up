@@ -2,7 +2,28 @@
 
 import file
 import path
+import strings
 import term
+
+## Internal scored candidate record sorted natively with `List.sort(cmp)`.
+class SuggestEntry {
+    cand: str
+    hint: str
+    score: int
+    ord: int
+
+    ## Initializes a scored suggestion entry.
+    ## @param cand Candidate completion text.
+    ## @param hint Short descriptive hint.
+    ## @param score Fuzzy match score.
+    ## @param ord Insertion order used for deterministic tie-breaking.
+    func init(cand: str, hint: str, score: int, ord: int) {
+        this.cand = cand
+        this.hint = hint
+        this.score = score
+        this.ord = ord
+    }
+}
 
 ## Ranked auto-suggestion result for the active input buffer.
 class SuggestResult {
@@ -62,33 +83,39 @@ func suggestMatchScore(cand: str, query: str) -> int {
     if qi == qn {
         return 80 + boundaryHits * 20 - cn
     }
+    if qn >= 3 && strings.levenshtein(c, q) <= 1 {
+        return 40
+    }
     return 0
 }
 
-## Inserts a candidate and hint into parallel score-sorted lists (descending score).
-## @param cands Candidate strings (mutated in place).
-## @param hints Candidate hints (mutated in place).
-## @param scores Parallel score array (mutated in place).
-## @param cand New candidate value.
+## Appends a unique candidate entry to `entries` if not already present.
+## @param entries Scored entry list (mutated in place).
+## @param cand Candidate completion text.
 ## @param hint Short descriptive hint.
 ## @param score Match score.
-func suggestInsertSorted(cands: List<str>, hints: List<str>, scores: List<int>, cand: str, hint: str, score: int) -> nil {
-    for i in range(len(cands)) {
-        if cands[i] == cand { return }
+func suggestPushUnique(entries: List<SuggestEntry>, cand: str, hint: str, score: int) -> nil {
+    for i in range(len(entries)) {
+        if entries[i].cand == cand { return }
     }
-    cands.push(cand)
-    hints.push(hint)
-    scores.push(score)
-    idx = len(cands) - 1
-    while idx > 0 && scores[idx - 1] < score {
-        cands[idx] = cands[idx - 1]
-        hints[idx] = hints[idx - 1]
-        scores[idx] = scores[idx - 1]
-        idx -= 1
+    entries.push(SuggestEntry(cand, hint, score, len(entries)))
+}
+
+## Sorts `entries` in descending score order (stable by insertion order) using `List.sort(cmp)` and populates `res`.
+## @param res Target SuggestResult (mutated in place).
+## @param entries Collected scored candidate entries.
+## @param maxCount Maximum entries to keep (`<= 0` means unlimited).
+func suggestFinalize(res: SuggestResult, entries: List<SuggestEntry>, maxCount: int) -> nil {
+    entries.sort((a, b) => {
+        if a.score != b.score { return b.score - a.score }
+        return a.ord - b.ord
+    })
+    limit = len(entries)
+    if maxCount > 0 && limit > maxCount { limit = maxCount }
+    for i in range(limit) {
+        res.candidates.push(entries[i].cand)
+        res.hints.push(entries[i].hint)
     }
-    cands[idx] = cand
-    hints[idx] = hint
-    scores[idx] = score
 }
 
 ## Finds the starting byte index of the last whitespace-delimited token in `buf`.
@@ -122,7 +149,7 @@ func suggestPeers(query: str, peers: List<str>, selfPeer: str, recentPeer: str, 
     res.prefix = rawPrefix
     res.appendSpace = true
 
-    scores = List<int>()
+    entries = List<SuggestEntry>()
     qLo = query.toLower()
     atPfx = ""
     if withAt { atPfx = "@" }
@@ -142,14 +169,15 @@ func suggestPeers(query: str, peers: List<str>, selfPeer: str, recentPeer: str, 
             sc -= 50
             hint = "self"
         }
-        suggestInsertSorted(res.candidates, res.hints, scores, atPfx + p, hint, sc)
+        suggestPushUnique(entries, atPfx + p, hint, sc)
     }
 
     allSc = suggestMatchScore("all", qLo)
     if allSc > 0 {
         if qLo == "" { allSc = 90 }
-        suggestInsertSorted(res.candidates, res.hints, scores, atPfx + "all", "broadcast", allSc)
+        suggestPushUnique(entries, atPfx + "all", "broadcast", allSc)
     }
+    suggestFinalize(res, entries, 0)
     return res
 }
 
@@ -166,14 +194,15 @@ func suggestSlashCommands(rawPrefix: str) -> SuggestResult {
     cmds = ["/send", "/clip", "/peers", "/to", "/kick", "/ban", "/deny", "/unban", "/pause", "/resume", "/code", "/doctor", "/clear", "/help", "/quit"]
     descs = ["send file", "push clipboard", "list peers", "direct msg", "kick peer", "ban peer/ip", "deny peer/ip", "unban peer/ip", "pause room", "resume room", "show code", "network check", "clear screen", "commands", "leave"]
     q = rawPrefix.stripPrefix("/").toLower()
-    scores = List<int>()
+    entries = List<SuggestEntry>()
     for i in range(len(cmds)) {
         name = cmds[i].stripPrefix("/")
         sc = suggestMatchScore(name, q)
         if sc > 0 {
-            suggestInsertSorted(res.candidates, res.hints, scores, cmds[i], descs[i], sc)
+            suggestPushUnique(entries, cmds[i], descs[i], sc)
         }
     }
+    suggestFinalize(res, entries, 0)
     if len(res.candidates) > 0 {
         top = res.candidates[0]
         if top == "/peers" || top == "/code" || top == "/doctor" || top == "/clear" || top == "/help" || top == "/quit" || top == "/pause" || top == "/resume" {
@@ -212,7 +241,7 @@ func suggestFilePath(tokenStart: int, rawPrefix: str) -> SuggestResult {
         return res
     }
     entries = file.listDir(scanDir)
-    scores = List<int>()
+    ranked = List<SuggestEntry>()
     showHidden = nameQuery.startsWith(".")
     for i in range(len(entries)) {
         ent = entries[i]
@@ -228,14 +257,11 @@ func suggestFilePath(tokenStart: int, rawPrefix: str) -> SuggestResult {
             cand = cand + "/"
             hint = "dir"
         }
-        suggestInsertSorted(res.candidates, res.hints, scores, cand, hint, sc)
+        suggestPushUnique(ranked, cand, hint, sc)
     }
 
     # Cap to 8 entries for minimal latency and clean display
-    while len(res.candidates) > 8 {
-        res.candidates.pop()
-        res.hints.pop()
-    }
+    suggestFinalize(res, ranked, 8)
     if len(res.candidates) > 0 && res.candidates[0].endsWith("/") {
         res.appendSpace = false
     }

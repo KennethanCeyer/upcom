@@ -278,14 +278,6 @@ Resets all 2FA secrets, pending setups, recovery codes, and failure strikes (for
 
 ## Functions
 
-### `totpLibcChmod`
-
-```up
-func totpLibcChmod(p: str, mode: int) -> int
-```
-
-Applies POSIX file permissions via libc `chmod(2)` for `0600` secret protection.
-
 ### `totpHexNibble`
 
 ```up
@@ -380,28 +372,13 @@ Formats a Base32 secret into readable 4-character groups for manual entry.
 
 **Returns:** Space-grouped Base32 string.
 
-### `totpRotl32`
-
-```up
-func totpRotl32(x: int, n: int) -> int
-```
-
-Performs a 32-bit unsigned left rotation.
-
-| Parameter | Description |
-| --- | --- |
-| `x` | 32-bit value. |
-| `n` | Bit shift count (`1..31`). |
-
-**Returns:** Rotated 32-bit unsigned integer.
-
 ### `totpSha1Bytes`
 
 ```up
 func totpSha1Bytes(msg: List<int>) -> List<int>
 ```
 
-Computes the RFC 3174 SHA-1 digest of raw byte list `msg` and returns the 20-byte digest list.
+Computes the RFC 3174 SHA-1 digest of raw byte list `msg` using native `crypto.sha1Bytes`.
 
 | Parameter | Description |
 | --- | --- |
@@ -592,7 +569,7 @@ Loads a `TotpStore` from `fp` (returns an empty disabled store when the file doe
 func totpSaveFile(fp: str, st: TotpStore)
 ```
 
-Atomically persists `st` to `fp` with owner-only `0600` permissions.
+Atomically persists `st` to `fp` with owner-only `0o600` permissions.
 
 | Parameter | Description |
 | --- | --- |

@@ -408,7 +408,7 @@ func rawFileOpenRead(filePath: str) -> int {
 func rawFileOpenWrite(filePath: str) -> int {
     pk = rawPlatformKind()
     if pk != 1 && pk != 2 { return -1 }
-    return int(rawPosixCreat(filePath, 420))
+    return int(rawPosixCreat(filePath, 0o644))
 }
 
 ## Returns the byte length of an open POSIX file descriptor and rewinds its offset to 0 (returns `-1` on error).

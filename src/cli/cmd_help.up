@@ -2,6 +2,7 @@
 
 import os
 import json
+import strings
 import time
 import term
 import uiHeader, uiErr, uiInfo from cli.ui
@@ -51,33 +52,7 @@ Usage:
 ## @param b Second string.
 ## @returns Minimum single-character edits required to transform `a` into `b`.
 func cmdHelpEditDistance(a: str, b: str) -> int {
-    la = len(a)
-    lb = len(b)
-    if la == 0 { return lb }
-    if lb == 0 { return la }
-    prev = List<int>()
-    curr = List<int>()
-    for j in range(lb + 1) {
-        prev.push(j)
-        curr.push(0)
-    }
-    for i in range(1, la + 1) {
-        curr[0] = i
-        ca = a.byteAt(i - 1)
-        for j in range(1, lb + 1) {
-            cost = 1
-            if ca == b.byteAt(j - 1) { cost = 0 }
-            delC = prev[j] + 1
-            insC = curr[j - 1] + 1
-            subC = prev[j - 1] + cost
-            best = delC
-            if insC < best { best = insC }
-            if subC < best { best = subC }
-            curr[j] = best
-        }
-        for j in range(lb + 1) { prev[j] = curr[j] }
-    }
-    return prev[lb]
+    return strings.levenshtein(a, b)
 }
 
 ## Finds the closest matching command name from `candidates` for a mistyped `input` token.

@@ -111,7 +111,7 @@ Returns the path to the optional two-factor authentication config file (`~/.upco
 func storeJsonEscape(s: str) -> str
 ```
 
-Escapes a UTF-8 string for JSON serialization without pulling floating-point printf formatters into host startup RSS.
+Escapes a UTF-8 string for JSON serialization using native `json.quote`.
 
 | Parameter | Description |
 | --- | --- |
