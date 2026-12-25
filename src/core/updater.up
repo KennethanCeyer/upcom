@@ -166,6 +166,7 @@ func updDetectArch(osName: str) -> str {
     if osName == "windows" {
         pa = os.env("PROCESSOR_ARCHITECTURE")
         if pa != "" { return updNormalizeArch(osName, pa) }
+        return "x86_64"
     }
     raw = os.arch().trim()
     if raw == "" { return "x86_64" }
