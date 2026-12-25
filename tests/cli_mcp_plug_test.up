@@ -419,9 +419,17 @@ test "interactive shell commands and top-level CLI dispatch" {
     assertEq(cmdDispatch(["join", liveCode, "--name", "cli-join", "--timeout", "1500"]), 0)
     assertEq(cmdDispatch(["doctor", liveCode]), 0)
     assertEq(cmdDispatch(["send", "sh-host", "one-shot-msg", "--code", liveCode, "--name", "cli-one", "--pass", ""]), 0)
+    assertEq(cmdDispatch(["send", "sh-host", "one-shot-json", "--code", liveCode, "--name", "cli-one", "--json"]), 0)
     assertEq(cmdDispatch(["file", "sh-host", tf, "--code", liveCode, "--name", "cli-two", "--pass", ""]), 0)
+    assertEq(cmdDispatch(["file", "sh-host", tf, "--code", liveCode, "--name", "cli-two", "--json"]), 0)
+    subDir = path.join(base, "bundle_dir")
+    file.mkdirAll(subDir)
+    file.writeAll(path.join(subDir, "a.txt"), "hello-dir")
+    assertEq(cmdDispatch(["file", "sh-host", subDir, "--code", liveCode, "--name", "cli-dir", "--json"]), 0)
     assertEq(cmdDispatch(["file", "sh-host", path.join(base, "no_such_file_upcom.bin"), "--code", liveCode]), 1)
     assertEq(cmdDispatch(["clip", "sh-host", "one-shot-clip", "--code", liveCode, "--name", "cli-three", "--pass", ""]), 0)
+    assertEq(cmdDispatch(["clip", "sh-host", "one-shot-clip-json", "--code", liveCode, "--name", "cli-three", "--json"]), 0)
+    assertEq(cmdDispatch(["recv", "--code", liveCode, "--name", "cli-recv-to", "--timeout", "30"]), 1)
     assertEq(cmdDispatch(["peers", "--code", liveCode, "--pass", ""]), 0)
 
     # Error paths against unreachable host
