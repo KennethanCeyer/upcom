@@ -11,7 +11,7 @@ import bytes
 import atomic
 import crypto
 import aeadFrameMagic, aeadHeaderBytes, aeadTagBytes, aeadMaxFrameBody, aeadHexVal, aeadHexToBytes32, aeadBytesToHex, aeadConstEqPtr, aeadChacha20Block, aeadChacha20Xor, aeadPoly1305Tag, aeadSealRaw, aeadOpenRaw from core.aead_bin
-import sha256RawPure, sha256RawHex, sha256WarmAccel, sha256AccelAvailable, sha256RawHexAccel, evpChachaAccelAvailable, evpCtxNew, evpCipherChacha, evpCtxFree, evpCtxInitKey, evpCtxSealNonce, evpCtxOpenNonce, evpChacha20Poly1305Seal, evpChacha20Poly1305Open from core.sha256_raw
+import sha256RawPure, sha256RawHex, sha256WarmAccel, sha256AccelAvailable, sha256RawHexAccel, sha256StreamInit, sha256StreamUpdate, sha256StreamFinalHex, sha256BgCompute, evpChachaAccelAvailable, evpCtxNew, evpCipherChacha, evpCtxFree, evpCtxInitKey, evpCtxSealNonce, evpCtxOpenNonce, evpChacha20Poly1305Seal, evpChacha20Poly1305Open from core.sha256_raw
 import E2eeSession from core.crypto_e2ee
 import WireEnvelope, protoSanitizeChannel, protoMakeMsgOnChannel, protoMakeFileResume, protoMakeClip, protoMakePeers, protoMakePresence, protoBinKindCode, protoBinKindName, protoBinPayloadSize, protoEncodeBinEnvelope, protoDecodeBinEnvelope, protoEncodeBinFileChunk, protoBinPeekTarget, protoBinPeekFrom from core.protocol
 import rawPlatformKind, rawIoSupported, rawLastErrno, rawIsWouldBlock, rawIsIntr, rawWriteAll, rawRecvOnce, rawWriteStr, rawReadStr, rawUdpRecvFrom, rawTuneTcpBuffers, rawWaitWritable, rawPeerHost4, rawPeerPort4, rawFileOpenRead, rawFileOpenWrite, rawFileSize, rawFileRead, rawFileWriteAll, rawFileClose, RawByteBuf, RawTxBuf from transport.raw_io
@@ -159,6 +159,21 @@ test "rfc8439 chacha20-poly1305 aead vectors, in-place seal/open, tamper rejecti
     big32 = bytes.alloc(32768)
     for bi in range(32768) { big32.ptr().writeU8(bi, (bi * 19 + 5) & 255) }
     assertEq(sha256RawHexAccel(big32.ptr(), 32768), sha256RawHex(big32.ptr(), 32768))
+    # Streaming hardware SHA-256 and background compute helper parity
+    bgOut1 = c.alloc(32)
+    bgOut2 = c.alloc(32)
+    assertEq(sha256BgCompute(abcB.ptr(), 3, bgOut1.ptr(), false), 1)
+    assertEq(aeadBytesToHex(bgOut1.ptr(), 32), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    if sha256AccelAvailable() {
+        assertEq(sha256BgCompute(abcB.ptr(), 3, bgOut2.ptr(), true), 1)
+        assertEq(aeadBytesToHex(bgOut2.ptr(), 32), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        sCtx = c.alloc(256)
+        sOut = c.alloc(32)
+        assertTrue(sha256StreamInit(sCtx.ptr()))
+        assertTrue(sha256StreamUpdate(sCtx.ptr(), abcB.ptr(), 0))
+        assertTrue(sha256StreamUpdate(sCtx.ptr(), abcB.ptr(), 3))
+        assertEq(sha256StreamFinalHex(sCtx.ptr(), sOut.ptr()), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    }
 
     # Verify bit-exact RFC 8439 parity between OpenSSL EVP_chacha20_poly1305 and pure-up aeadSealRaw/aeadOpenRaw
     evpPt = bytes.alloc(8192)
