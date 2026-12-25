@@ -4,52 +4,55 @@ import c
 import os
 import time
 
+const RAW_POSIX_LIB = "libc.so.6|libSystem.B.dylib"
+const RAW_WS2_LIB = "ws2_32.dll"
+
 ## POSIX `send(2)` binding for Linux and macOS.
-@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "send")
+@c.extern(lib = RAW_POSIX_LIB, sym = "send")
 func rawPosixSend(fd: int32, buf: Ptr, buflen: int64, flags: int32) -> int64
 
 ## POSIX `recv(2)` binding for Linux and macOS.
-@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "recv")
+@c.extern(lib = RAW_POSIX_LIB, sym = "recv")
 func rawPosixRecv(fd: int32, buf: Ptr, buflen: int64, flags: int32) -> int64
 
 ## POSIX `recvfrom(2)` binding for Linux and macOS IPv4 UDP packets without static runtime TLS buffers.
-@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "recvfrom")
+@c.extern(lib = RAW_POSIX_LIB, sym = "recvfrom")
 func rawPosixRecvfrom(fd: int32, buf: Ptr, buflen: int64, flags: int32, addr: Ptr, addrlen: Ptr) -> int64
 
 ## POSIX `poll(2)` binding for instant microsecond-level `POLLOUT` readiness on non-blocking socket backpressure.
-@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "poll")
+@c.extern(lib = RAW_POSIX_LIB, sym = "poll")
 func rawPosixPoll(fds: Ptr, nfds: int64, timeoutMs: int32) -> int32
 
 ## POSIX `setsockopt(2)` binding for tuning TCP kernel send/receive buffers without extra process RSS.
-@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "setsockopt")
+@c.extern(lib = RAW_POSIX_LIB, sym = "setsockopt")
 func rawPosixSetsockopt(fd: int32, level: int32, optname: int32, optval: Ptr, optlen: int32) -> int32
 
 ## POSIX `getpeername(2)` binding for zero-NSS IPv4 peer address resolution on accepted sockets.
-@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "getpeername")
+@c.extern(lib = RAW_POSIX_LIB, sym = "getpeername")
 func rawPosixGetpeername(fd: int32, addr: Ptr, addrlen: Ptr) -> int32
 
 ## POSIX `open(2)` binding for read-only (`O_RDONLY`, 2-arg non-variadic) streaming file transfers on Linux and macOS arm64.
-@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "open")
+@c.extern(lib = RAW_POSIX_LIB, sym = "open")
 func rawPosixOpenRo(filePath: str, flags: int32) -> int32
 
 ## POSIX `creat(2)` binding (non-variadic 2-arg equivalent to `open(O_WRONLY|O_CREAT|O_TRUNC, mode)`) safe on macOS arm64 and Linux.
-@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "creat")
+@c.extern(lib = RAW_POSIX_LIB, sym = "creat")
 func rawPosixCreat(filePath: str, mode: int32) -> int32
 
 ## POSIX `read(2)` binding for streaming file chunk reads directly into a reusable buffer.
-@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "read")
+@c.extern(lib = RAW_POSIX_LIB, sym = "read")
 func rawPosixFileRead(fd: int32, buf: Ptr, count: int64) -> int64
 
 ## POSIX `write(2)` binding for streaming file chunk writes directly from a reusable buffer.
-@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "write")
+@c.extern(lib = RAW_POSIX_LIB, sym = "write")
 func rawPosixFileWrite(fd: int32, buf: Ptr, count: int64) -> int64
 
 ## POSIX `lseek(2)` binding for portable file size queries across Linux and macOS without ABI-specific `struct stat`.
-@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "lseek")
+@c.extern(lib = RAW_POSIX_LIB, sym = "lseek")
 func rawPosixLseek(fd: int32, offset: int64, whence: int32) -> int64
 
 ## POSIX `close(2)` binding for closing streaming file descriptors.
-@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "close")
+@c.extern(lib = RAW_POSIX_LIB, sym = "close")
 func rawPosixFileClose(fd: int32) -> int32
 
 ## Linux glibc `__errno_location` binding for non-blocking `EAGAIN`/`EINTR` detection.
@@ -61,19 +64,19 @@ func rawLinuxErrnoPtr() -> Ptr
 func rawBsdErrnoPtr() -> Ptr
 
 ## Windows Winsock `send` binding.
-@c.extern(lib = "ws2_32.dll", sym = "send")
+@c.extern(lib = RAW_WS2_LIB, sym = "send")
 func rawWinSend(fd: int64, buf: Ptr, buflen: int32, flags: int32) -> int32
 
 ## Windows Winsock `recv` binding.
-@c.extern(lib = "ws2_32.dll", sym = "recv")
+@c.extern(lib = RAW_WS2_LIB, sym = "recv")
 func rawWinRecv(fd: int64, buf: Ptr, buflen: int32, flags: int32) -> int32
 
 ## Windows Winsock `recvfrom` binding.
-@c.extern(lib = "ws2_32.dll", sym = "recvfrom")
+@c.extern(lib = RAW_WS2_LIB, sym = "recvfrom")
 func rawWinRecvfrom(fd: int64, buf: Ptr, buflen: int32, flags: int32, addr: Ptr, addrlen: Ptr) -> int32
 
 ## Windows Winsock `WSAGetLastError` binding.
-@c.extern(lib = "ws2_32.dll", sym = "WSAGetLastError")
+@c.extern(lib = RAW_WS2_LIB, sym = "WSAGetLastError")
 func rawWinLastError() -> int32
 
 ## Detects the host OS kind identifier (`1 = linux`, `2 = darwin/bsd`, `3 = windows`, `0 = unknown`).

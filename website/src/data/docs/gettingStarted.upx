@@ -85,7 +85,7 @@ export const GETTING_STARTED_CHAPTERS = [
         slug: "installation",
         group: "Getting Started",
         title: "Installation",
-        description: "Install the single 537 KB native upcom binary on Linux, macOS, or Windows, cross-compile from source with up v0.5.0, and enable shell completions.",
+        description: "Install the single 537 KB native upcom binary on Linux, macOS, or Windows, cross-compile from source with up v0.5.1, and enable shell completions.",
         related: ["quick-start", "upgrading", "cli-reference", "troubleshooting"],
         sections: [
             {
@@ -106,9 +106,9 @@ export const GETTING_STARTED_CHAPTERS = [
                             code: "wget -qO- https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.sh | sh"
                         },
                         {
-                            label: "Build from Source (up v0.5.0)",
+                            label: "Build from Source (up v0.5.1)",
                             lang: "bash",
-                            code: "# Standalone up v0.5.0 includes embedded LLVM 18 + LLD 18 (no C/Zig compiler needed)\ncurl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.0/install.sh | UP_VERSION=0.5.0 sh\ngit clone https://github.com/KennethanCeyer/uplift.git\ngit clone https://github.com/KennethanCeyer/upcom.git\ncd upcom\nup build -O2 -o ~/.local/bin/upcom src/main.up"
+                            code: "# Standalone up v0.5.1 includes embedded LLVM 18 + LLD 18 (no C/Zig compiler needed)\ncurl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.1/install.sh | UP_VERSION=0.5.1 sh\ngit clone https://github.com/KennethanCeyer/uplift.git\ngit clone https://github.com/KennethanCeyer/upcom.git\ncd upcom\nup build -O2 -o ~/.local/bin/upcom src/main.up"
                         },
                         {
                             label: "Windows Cross-Compile",

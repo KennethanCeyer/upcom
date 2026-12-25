@@ -1,6 +1,5 @@
 ##! Data transfer CLI subcommands (`send`, `recv`, `file`, `clip`) supporting stdin-to-stdout pipe streaming, safe directory streaming with adaptive compression, `--limit-rate`, chunk resume, and `--json` events.
 
-import c
 import os
 import io
 import file
@@ -21,28 +20,10 @@ import clipRead from platform.clipboard
 import uiOk, uiWarn, uiErr from cli.ui
 import cmdPrintJsonEvent from cli.cmd_help
 
-## Reads all available binary bytes from stdin until EOF (`io.readByte() < 0`) into a contiguous `Bytes` buffer.
+## Reads all available binary bytes from stdin until EOF using native `io.readAllBytes()`.
 ## @returns Raw stdin bytes.
 func cmdReadStdinBytes() -> Bytes {
-    cap = 4096
-    buf = c.alloc(cap)
-    n = 0
-    while true {
-        b = io.readByte()
-        if b < 0 { break }
-        if n >= cap {
-            newCap = cap * 2
-            nb = c.alloc(newCap)
-            nb.ptr().copyFrom(buf.ptr(), n)
-            buf = nb
-            cap = newCap
-        }
-        buf.ptr().writeU8(n, b & 255)
-        n += 1
-    }
-    out = bytes.alloc(n)
-    if n > 0 { out.ptr().copyFrom(buf.ptr(), n) }
-    return out
+    return io.readAllBytes()
 }
 
 ## Writes raw binary `Bytes` directly to stdout (using POSIX `write(1, ...)` for binary safety, falling back to `io.print`).

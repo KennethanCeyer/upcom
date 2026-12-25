@@ -47,14 +47,6 @@ Usage:
   upcom version""")
 }
 
-## Computes the Levenshtein edit distance between lowercase strings `a` and `b` for CLI typo suggestions.
-## @param a First string.
-## @param b Second string.
-## @returns Minimum single-character edits required to transform `a` into `b`.
-func cmdHelpEditDistance(a: str, b: str) -> int {
-    return strings.levenshtein(a, b)
-}
-
 ## Finds the closest matching command name from `candidates` for a mistyped `input` token.
 ## @param input Unknown user-supplied command token.
 ## @param candidates List of valid command names.
@@ -66,7 +58,7 @@ func cmdHelpDidYouMean(input: str, candidates: List<str>) -> str {
     bestDist = 999
     for i in range(len(candidates)) {
         cand = candidates[i]
-        d = cmdHelpEditDistance(q, cand)
+        d = strings.levenshtein(q, cand)
         if cand.startsWith(q) && len(q) >= 2 && d > 1 { d = 1 }
         if d < bestDist { bestDist = d; bestCand = cand }
     }

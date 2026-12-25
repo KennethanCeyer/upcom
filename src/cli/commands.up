@@ -1,10 +1,11 @@
 ##! Thin top-level CLI router dispatching `upcom` subcommands to modular `cmd_help`, `cmd_session`, `cmd_transfer`, and `cmd_ops` handlers.
 
+import strings
 import term
 import mcpServeStdio from agent.mcp
 import updCmdUpgrade, updMaybeNotify from core.updater
 import uiErr, uiInfo from cli.ui
-import cmdPrintHelp, cmdHelpEditDistance, cmdHelpDidYouMean, cmdHelpCompletionScript, cmdCompletion, cmdHelpPrepareArgs from cli.cmd_help
+import cmdPrintHelp, cmdHelpDidYouMean, cmdHelpCompletionScript, cmdCompletion, cmdHelpPrepareArgs from cli.cmd_help
 import cmdHostImpl, cmdJoinImpl, cmdPeersImpl, cmdInboxImpl, cmdCodeImpl from cli.cmd_session
 import cmdSendImpl, cmdRecvImpl, cmdFileImpl, cmdClipImpl from cli.cmd_transfer
 import cmdDoctorImpl, cmdDiscoverImpl, cmdRelayImpl, cmdPlugImpl, cmdTwoFactorImpl from cli.cmd_ops
@@ -14,7 +15,7 @@ import cmdDoctorImpl, cmdDiscoverImpl, cmdRelayImpl, cmdPlugImpl, cmdTwoFactorIm
 ## @param b Second string.
 ## @returns Minimum single-character edit distance.
 func cmdEditDistance(a: str, b: str) -> int {
-    return cmdHelpEditDistance(a, b)
+    return strings.levenshtein(a, b)
 }
 
 ## Finds the closest matching command name from `candidates` for a mistyped `input` token.

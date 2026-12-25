@@ -6,7 +6,6 @@ import path
 import net
 import time
 import atomic
-import process
 import GroupHub from session.hub
 import GroupClient from session.client
 import protoBuildPresenceJson from core.protocol
@@ -49,11 +48,7 @@ func bgRunIpcHub(stopAtom: int, readyAtom: int, peerCountAtom: int, localOnly: b
 }
 
 func ipcCleanDir(dir: str) -> nil {
-    if os.platform() == "windows" {
-        process.exec("rmdir /S /Q \"" + dir.replace("/", "\\") + "\" >NUL 2>&1")
-    } else {
-        process.exec("rm -rf '" + dir + "'")
-    }
+    _ = file.removeAll(dir)
 }
 
 func ipcTestBaseDir(tag: str) -> str {

@@ -67,22 +67,6 @@ Constructs an empty DirStreamResult.
 
 ## Functions
 
-### `dirPosixStat`
-
-```up
-func dirPosixStat(filePath: str, buf: Ptr) -> int32
-```
-
-POSIX `stat(2)` binding for reading permission bits and modification time.
-
-### `dirPosixUtimes`
-
-```up
-func dirPosixUtimes(filePath: str, times: Ptr) -> int32
-```
-
-POSIX `utimes(2)` binding for restoring file modification timestamps.
-
 ### `dirWinGetFileAttributes`
 
 ```up

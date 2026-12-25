@@ -8,16 +8,10 @@ import bytes
 import crypto
 import compress
 
-## POSIX `stat(2)` binding for reading permission bits and modification time.
-@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "stat")
-func dirPosixStat(filePath: str, buf: Ptr) -> int32
-
-## POSIX `utimes(2)` binding for restoring file modification timestamps.
-@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "utimes")
-func dirPosixUtimes(filePath: str, times: Ptr) -> int32
+const DIR_WIN_KERNEL32 = "kernel32.dll"
 
 ## Windows `GetFileAttributesA` binding for symlink / reparse point detection.
-@c.extern(lib = "kernel32.dll", sym = "GetFileAttributesA")
+@c.extern(lib = DIR_WIN_KERNEL32, sym = "GetFileAttributesA")
 func dirWinGetFileAttributes(filePath: str) -> int32
 
 ## Result of adaptive on-the-fly compression for one file entry.
@@ -117,18 +111,13 @@ func dirReadMeta(fullPath: str) -> List<int> {
     out = [0o644, 0]
     plat = os.platform().toLower()
     if plat == "windows" || plat == "win32" { return out }
-    stBuf = c.alloc(256)
-    rc = int(dirPosixStat(fullPath, stBuf.ptr()))
-    if rc != 0 { return out }
-    sp = stBuf.ptr()
-    if plat == "darwin" || plat == "macos" {
-        out[0] = (int(sp.readU16(4)) & 0o777)
-        out[1] = int(sp.readI64(48))
-    } else {
-        out[0] = (int(sp.readU32(24)) & 0o777)
-        out[1] = int(sp.readI64(88))
+    m = file.mode(fullPath)
+    if m >= 0 {
+        safeM = m & 0o777
+        if safeM > 0 { out[0] = safeM }
     }
-    if out[0] == 0 { out[0] = 0o644 }
+    mt = file.mtime(fullPath)
+    if mt > 0 { out[1] = mt }
     return out
 }
 
@@ -144,13 +133,7 @@ func dirApplyMeta(fullPath: str, mode: int, mtime: int) -> nil {
         _ = file.chmod(fullPath, safeMode)
     }
     if mtime > 0 {
-        tv = c.alloc(32)
-        tp = tv.ptr()
-        tp.writeI64(0, mtime)
-        tp.writeI64(8, 0)
-        tp.writeI64(16, mtime)
-        tp.writeI64(24, 0)
-        _ = dirPosixUtimes(fullPath, tp)
+        _ = file.setMtime(fullPath, mtime)
     }
 }
 

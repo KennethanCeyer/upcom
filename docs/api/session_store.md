@@ -105,20 +105,6 @@ Returns the path to the optional two-factor authentication config file (`~/.upco
 
 **Returns:** File path.
 
-### `storeJsonEscape`
-
-```up
-func storeJsonEscape(s: str) -> str
-```
-
-Escapes a UTF-8 string for JSON serialization using native `json.quote`.
-
-| Parameter | Description |
-| --- | --- |
-| `s` | Raw string value. |
-
-**Returns:** JSON-escaped string (without enclosing quotes).
-
 ### `storeSaveSession`
 
 ```up

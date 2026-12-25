@@ -12,7 +12,7 @@ Data transfer CLI subcommands (`send`, `recv`, `file`, `clip`) supporting stdin-
 func cmdReadStdinBytes() -> Bytes
 ```
 
-Reads all available binary bytes from stdin until EOF (`io.readByte() < 0`) into a contiguous `Bytes` buffer.
+Reads all available binary bytes from stdin until EOF using native `io.readAllBytes()`.
 
 **Returns:** Raw stdin bytes.
 

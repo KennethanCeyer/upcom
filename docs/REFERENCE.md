@@ -439,21 +439,6 @@ func cmdPrintHelp()
 
 Prints concise, usage-first help text for the `upcom` CLI.
 
-### `cmdHelpEditDistance`
-
-```up
-func cmdHelpEditDistance(a: str, b: str) -> int
-```
-
-Computes the Levenshtein edit distance between lowercase strings `a` and `b` for CLI typo suggestions.
-
-| Parameter | Description |
-| --- | --- |
-| `a` | First string. |
-| `b` | Second string. |
-
-**Returns:** Minimum single-character edits required to transform `a` into `b`.
-
 ### `cmdHelpDidYouMean`
 
 ```up
@@ -746,7 +731,7 @@ Data transfer CLI subcommands (`send`, `recv`, `file`, `clip`) supporting stdin-
 func cmdReadStdinBytes() -> Bytes
 ```
 
-Reads all available binary bytes from stdin until EOF (`io.readByte() < 0`) into a contiguous `Bytes` buffer.
+Reads all available binary bytes from stdin until EOF using native `io.readAllBytes()`.
 
 **Returns:** Raw stdin bytes.
 
@@ -4422,7 +4407,7 @@ Encodes a list of byte values (`0..255`) into a lowercase hexadecimal string.
 func totpBase32Encode(data: List<int>) -> str
 ```
 
-Encodes a list of raw bytes into an RFC 4648 Base32 string without padding.
+Encodes a list of raw bytes into an RFC 4648 Base32 string without padding using native `encoding.base32EncodeBytes`.
 
 | Parameter | Description |
 | --- | --- |
@@ -4436,7 +4421,7 @@ Encodes a list of raw bytes into an RFC 4648 Base32 string without padding.
 func totpBase32Decode(input: str) -> List<int>
 ```
 
-Decodes an RFC 4648 Base32 string (ignoring spaces, hyphens, case, and `=` padding) into raw bytes.
+Decodes an RFC 4648 Base32 string (ignoring spaces, hyphens, case, and `=` padding) into raw bytes using native `encoding.base32DecodeBytes`.
 
 | Parameter | Description |
 | --- | --- |
@@ -4468,27 +4453,13 @@ Formats a Base32 secret into readable 4-character groups for manual entry.
 
 **Returns:** Space-grouped Base32 string.
 
-### `totpSha1Bytes`
-
-```up
-func totpSha1Bytes(msg: List<int>) -> List<int>
-```
-
-Computes the RFC 3174 SHA-1 digest of raw byte list `msg` using native `crypto.sha1Bytes`.
-
-| Parameter | Description |
-| --- | --- |
-| `msg` | Input bytes (`0..255`). |
-
-**Returns:** 20-byte SHA-1 digest list.
-
 ### `totpHmacSha1`
 
 ```up
 func totpHmacSha1(keyBytes: List<int>, msgBytes: List<int>) -> List<int>
 ```
 
-Computes RFC 2104 HMAC-SHA1 over raw key bytes and message bytes.
+Computes RFC 2104 HMAC-SHA1 over raw key bytes and message bytes using native `crypto.sha1Bytes`.
 
 | Parameter | Description |
 | --- | --- |
@@ -6770,20 +6741,6 @@ Returns the path to the optional two-factor authentication config file (`~/.upco
 
 **Returns:** File path.
 
-### `storeJsonEscape`
-
-```up
-func storeJsonEscape(s: str) -> str
-```
-
-Escapes a UTF-8 string for JSON serialization using native `json.quote`.
-
-| Parameter | Description |
-| --- | --- |
-| `s` | Raw string value. |
-
-**Returns:** JSON-escaped string (without enclosing quotes).
-
 ### `storeSaveSession`
 
 ```up
@@ -6943,22 +6900,6 @@ func init()
 Constructs an empty DirStreamResult.
 
 ## Functions
-
-### `dirPosixStat`
-
-```up
-func dirPosixStat(filePath: str, buf: Ptr) -> int32
-```
-
-POSIX `stat(2)` binding for reading permission bits and modification time.
-
-### `dirPosixUtimes`
-
-```up
-func dirPosixUtimes(filePath: str, times: Ptr) -> int32
-```
-
-POSIX `utimes(2)` binding for restoring file modification timestamps.
 
 ### `dirWinGetFileAttributes`
 

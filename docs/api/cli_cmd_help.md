@@ -27,21 +27,6 @@ func cmdPrintHelp()
 
 Prints concise, usage-first help text for the `upcom` CLI.
 
-### `cmdHelpEditDistance`
-
-```up
-func cmdHelpEditDistance(a: str, b: str) -> int
-```
-
-Computes the Levenshtein edit distance between lowercase strings `a` and `b` for CLI typo suggestions.
-
-| Parameter | Description |
-| --- | --- |
-| `a` | First string. |
-| `b` | Second string. |
-
-**Returns:** Minimum single-character edits required to transform `a` into `b`.
-
 ### `cmdHelpDidYouMean`
 
 ```up

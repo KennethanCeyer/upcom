@@ -6,76 +6,79 @@ import bytes
 import crypto
 import aeadBytesToHex from core.aead_bin
 
+const SHA256_LIBCRYPTO = "libcrypto.so.3|libcrypto.so.1.1"
+const SHA256_LIBSYSTEM = "libSystem.B.dylib"
+
 ## Lazy OpenSSL `SHA256` binding used optionally on Linux client file verification for hardware SHA-NI (never loaded on host relay, MCP startup, or macOS).
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "SHA256")
+@c.extern(lib = SHA256_LIBCRYPTO, sym = "SHA256")
 func sha256CLibCrypto(data: Ptr, n: int64, out32: Ptr) -> Ptr
 
 ## Lazy OpenSSL `SHA256_Init` binding for L2-cache-hot streaming chunk SHA-256 on Linux clients.
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "SHA256_Init")
+@c.extern(lib = SHA256_LIBCRYPTO, sym = "SHA256_Init")
 func sha256CInit(ctx: Ptr) -> int32
 
 ## Lazy OpenSSL `SHA256_Update` binding for L2-cache-hot streaming chunk SHA-256 on Linux clients.
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "SHA256_Update")
+@c.extern(lib = SHA256_LIBCRYPTO, sym = "SHA256_Update")
 func sha256CUpdate(ctx: Ptr, data: Ptr, n: int64) -> int32
 
 ## Lazy OpenSSL `SHA256_Final` binding for L2-cache-hot streaming chunk SHA-256 on Linux clients.
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "SHA256_Final")
+@c.extern(lib = SHA256_LIBCRYPTO, sym = "SHA256_Final")
 func sha256CFinal(out32: Ptr, ctx: Ptr) -> int32
 
 ## macOS CommonCrypto `CC_SHA256` binding built into `libSystem.B.dylib` for Apple Silicon hardware SHA2-CE acceleration.
-@c.extern(lib = "libSystem.B.dylib", sym = "CC_SHA256")
+@c.extern(lib = SHA256_LIBSYSTEM, sym = "CC_SHA256")
 func ccSha256OneShot(data: Ptr, n: int32, out32: Ptr) -> Ptr
 
 ## macOS CommonCrypto `CC_SHA256_Init` binding for O(1)-RAM streaming SHA-256 on macOS clients.
-@c.extern(lib = "libSystem.B.dylib", sym = "CC_SHA256_Init")
+@c.extern(lib = SHA256_LIBSYSTEM, sym = "CC_SHA256_Init")
 func ccSha256Init(ctx: Ptr) -> int32
 
 ## macOS CommonCrypto `CC_SHA256_Update` binding for O(1)-RAM streaming SHA-256 on macOS clients.
-@c.extern(lib = "libSystem.B.dylib", sym = "CC_SHA256_Update")
+@c.extern(lib = SHA256_LIBSYSTEM, sym = "CC_SHA256_Update")
 func ccSha256Update(ctx: Ptr, data: Ptr, n: int32) -> int32
 
 ## macOS CommonCrypto `CC_SHA256_Final` binding for O(1)-RAM streaming SHA-256 on macOS clients.
-@c.extern(lib = "libSystem.B.dylib", sym = "CC_SHA256_Final")
+@c.extern(lib = SHA256_LIBSYSTEM, sym = "CC_SHA256_Final")
 func ccSha256Final(out32: Ptr, ctx: Ptr) -> int32
 
 ## Lazy OpenSSL `EVP_CIPHER_CTX_new` binding for Linux client AVX2/AVX-512 RFC 8439 ChaCha20-Poly1305 acceleration.
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "EVP_CIPHER_CTX_new")
+@c.extern(lib = SHA256_LIBCRYPTO, sym = "EVP_CIPHER_CTX_new")
 func evpCCtxNew() -> Ptr
 
 ## Lazy OpenSSL `EVP_CIPHER_CTX_free` binding.
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "EVP_CIPHER_CTX_free")
+@c.extern(lib = SHA256_LIBCRYPTO, sym = "EVP_CIPHER_CTX_free")
 func evpCCtxFree(ctx: Ptr) -> nil
 
 ## Lazy OpenSSL `EVP_chacha20_poly1305` cipher descriptor binding.
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "EVP_chacha20_poly1305")
+@c.extern(lib = SHA256_LIBCRYPTO, sym = "EVP_chacha20_poly1305")
 func evpCChacha20Poly1305() -> Ptr
 
 ## Lazy OpenSSL `EVP_EncryptInit_ex` binding.
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "EVP_EncryptInit_ex")
+@c.extern(lib = SHA256_LIBCRYPTO, sym = "EVP_EncryptInit_ex")
 func evpCEncInit(ctx: Ptr, cipher: Ptr, eng: Ptr, key: Ptr, iv: Ptr) -> int32
 
 ## Lazy OpenSSL `EVP_EncryptUpdate` binding.
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "EVP_EncryptUpdate")
+@c.extern(lib = SHA256_LIBCRYPTO, sym = "EVP_EncryptUpdate")
 func evpCEncUpdate(ctx: Ptr, out: Ptr, outl: Ptr, inp: Ptr, inl: int32) -> int32
 
 ## Lazy OpenSSL `EVP_EncryptFinal_ex` binding.
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "EVP_EncryptFinal_ex")
+@c.extern(lib = SHA256_LIBCRYPTO, sym = "EVP_EncryptFinal_ex")
 func evpCEncFinal(ctx: Ptr, out: Ptr, outl: Ptr) -> int32
 
 ## Lazy OpenSSL `EVP_DecryptInit_ex` binding.
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "EVP_DecryptInit_ex")
+@c.extern(lib = SHA256_LIBCRYPTO, sym = "EVP_DecryptInit_ex")
 func evpCDecInit(ctx: Ptr, cipher: Ptr, eng: Ptr, key: Ptr, iv: Ptr) -> int32
 
 ## Lazy OpenSSL `EVP_DecryptUpdate` binding.
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "EVP_DecryptUpdate")
+@c.extern(lib = SHA256_LIBCRYPTO, sym = "EVP_DecryptUpdate")
 func evpCDecUpdate(ctx: Ptr, out: Ptr, outl: Ptr, inp: Ptr, inl: int32) -> int32
 
 ## Lazy OpenSSL `EVP_DecryptFinal_ex` binding.
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "EVP_DecryptFinal_ex")
+@c.extern(lib = SHA256_LIBCRYPTO, sym = "EVP_DecryptFinal_ex")
 func evpCDecFinal(ctx: Ptr, out: Ptr, outl: Ptr) -> int32
 
 ## Lazy OpenSSL `EVP_CIPHER_CTX_ctrl` binding for AEAD tag get/set.
-@c.extern(lib = "libcrypto.so.3|libcrypto.so.1.1", sym = "EVP_CIPHER_CTX_ctrl")
+@c.extern(lib = SHA256_LIBCRYPTO, sym = "EVP_CIPHER_CTX_ctrl")
 func evpCCtxCtrl(ctx: Ptr, ty: int32, arg: int32, ptrArg: Ptr) -> int32
 
 ## Computes FIPS 180-4 SHA-256 over arbitrary raw binary bytes at `data` using native `crypto.sha256Bytes`.

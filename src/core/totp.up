@@ -2,13 +2,13 @@
 
 import bytes
 import crypto
+import encoding
 import file
 import json
 import os
 import path
 import time
 
-const TOTP_B32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 const TOTP_DEFAULT_PERIOD = 30
 const TOTP_DEFAULT_DIGITS = 6
 const TOTP_DEFAULT_WINDOW = 1
@@ -63,69 +63,40 @@ func totpBytesToHex(data: List<int>) -> str {
     return sb.str()
 }
 
-## Encodes a list of raw bytes into an RFC 4648 Base32 string without padding.
+## Encodes a list of raw bytes into an RFC 4648 Base32 string without padding using native `encoding.base32EncodeBytes`.
 ## @param data Raw bytes list (`0..255`).
 ## @returns Uppercase Base32 string.
 func totpBase32Encode(data: List<int>) -> str {
-    sb = StrBuf()
-    bits = 0
-    val = 0
-    for i in range(len(data)) {
-        val = (val << 8) | (data[i] & 255)
-        bits += 8
-        while bits >= 5 {
-            idx = (val >> (bits - 5)) & 31
-            sb.appendByte(byte(TOTP_B32_ALPHABET.byteAt(idx)))
-            bits -= 5
-        }
+    n = len(data)
+    buf = bytes.alloc(n)
+    for i in range(n) {
+        buf.set(i, data[i] & 255)
     }
-    if bits > 0 {
-        idx = (val << (5 - bits)) & 31
-        sb.appendByte(byte(TOTP_B32_ALPHABET.byteAt(idx)))
-    }
-    return sb.str()
+    return encoding.base32EncodeBytes(buf).replace("=", "")
 }
 
-## Decodes an RFC 4648 Base32 string (ignoring spaces, hyphens, case, and `=` padding) into raw bytes.
+## Decodes an RFC 4648 Base32 string (ignoring spaces, hyphens, case, and `=` padding) into raw bytes using native `encoding.base32DecodeBytes`.
 ## @param input Base32-encoded secret.
 ## @returns Decoded byte list (empty on invalid character or empty input).
 func totpBase32Decode(input: str) -> List<int> {
     out = List<int>()
-    upper = input.toUpper()
-    bits = 0
-    val = 0
-    seen = 0
-    for i in range(len(upper)) {
-        b = upper.byteAt(i)
-        if b == 32 || b == 45 || b == 61 || b == 9 || b == 10 || b == 13 { continue }
-        idx = -1
-        if b >= 65 && b <= 90 { idx = b - 65 }
-        else if b >= 50 && b <= 55 { idx = (b - 50) + 26 }
-        if idx < 0 {
-            out.clear()
-            return out
+    clean = input.toUpper().replace(" ", "").replace("-", "").replace("=", "").replace("\t", "").replace("\n", "").replace("\r", "")
+    if clean == "" { return out }
+    try {
+        dec = encoding.base32DecodeBytes(clean)
+        for i in range(dec.len()) {
+            out.push(dec.get(i))
         }
-        seen += 1
-        val = (val << 5) | idx
-        bits += 5
-        if bits >= 8 {
-            out.push((val >> (bits - 8)) & 255)
-            bits -= 8
-        }
+    } catch {
+        out.clear()
     }
-    if seen == 0 { out.clear() }
     return out
 }
 
 ## Generates a fresh 160-bit CSPRNG Base32 TOTP secret compatible with Google Authenticator and KeePassXC.
 ## @returns 32-character uppercase Base32 secret.
 func totpGenerateSecret() -> str {
-    raw = crypto.randomBytes(20)
-    vals = List<int>()
-    for i in range(raw.len()) {
-        vals.push(raw.get(i))
-    }
-    return totpBase32Encode(vals)
+    return encoding.base32EncodeBytes(crypto.randomBytes(20)).replace("=", "")
 }
 
 ## Formats a Base32 secret into readable 4-character groups for manual entry.
@@ -141,46 +112,33 @@ func totpFormatSecret(secret: str) -> str {
     return sb.str()
 }
 
-## Computes the RFC 3174 SHA-1 digest of raw byte list `msg` using native `crypto.sha1Bytes`.
-## @param msg Input bytes (`0..255`).
-## @returns 20-byte SHA-1 digest list.
-func totpSha1Bytes(msg: List<int>) -> List<int> {
-    n = len(msg)
-    buf = bytes.alloc(n)
-    for i in range(n) {
-        buf.set(i, msg[i] & 255)
-    }
-    dig = crypto.sha1Bytes(buf)
-    out = List<int>()
-    for i in range(dig.len()) {
-        out.push(dig.get(i))
-    }
-    return out
-}
-
-## Computes RFC 2104 HMAC-SHA1 over raw key bytes and message bytes.
+## Computes RFC 2104 HMAC-SHA1 over raw key bytes and message bytes using native `crypto.sha1Bytes`.
 ## @param keyBytes Secret key bytes.
 ## @param msgBytes Message bytes.
 ## @returns 20-byte HMAC-SHA1 tag.
 func totpHmacSha1(keyBytes: List<int>, msgBytes: List<int>) -> List<int> {
-    k = List<int>()
+    k = bytes.alloc(64)
     if len(keyBytes) > 64 {
-        hashed = totpSha1Bytes(keyBytes)
-        for i in range(len(hashed)) { k.push(hashed[i]) }
+        kb = bytes.alloc(len(keyBytes))
+        for i in range(len(keyBytes)) { kb.set(i, keyBytes[i] & 255) }
+        hashed = crypto.sha1Bytes(kb)
+        for i in range(hashed.len()) { k.set(i, hashed.get(i)) }
     } else {
-        for i in range(len(keyBytes)) { k.push(keyBytes[i] & 255) }
+        for i in range(len(keyBytes)) { k.set(i, keyBytes[i] & 255) }
     }
-    while len(k) < 64 { k.push(0) }
 
-    inner = List<int>()
-    for i in range(64) { inner.push((k[i] ^ 54) & 255) }
-    for i in range(len(msgBytes)) { inner.push(msgBytes[i] & 255) }
-    innerHash = totpSha1Bytes(inner)
+    inner = bytes.alloc(64 + len(msgBytes))
+    for i in range(64) { inner.set(i, (k.get(i) ^ 54) & 255) }
+    for i in range(len(msgBytes)) { inner.set(64 + i, msgBytes[i] & 255) }
+    innerHash = crypto.sha1Bytes(inner)
 
-    outer = List<int>()
-    for i in range(64) { outer.push((k[i] ^ 92) & 255) }
-    for i in range(len(innerHash)) { outer.push(innerHash[i]) }
-    return totpSha1Bytes(outer)
+    outer = bytes.alloc(64 + innerHash.len())
+    for i in range(64) { outer.set(i, (k.get(i) ^ 92) & 255) }
+    for i in range(innerHash.len()) { outer.set(64 + i, innerHash.get(i)) }
+    dig = crypto.sha1Bytes(outer)
+    out = List<int>()
+    for i in range(dig.len()) { out.push(dig.get(i)) }
+    return out
 }
 
 ## Computes an RFC 4226 HOTP code (SHA-1) for `secretBase32` and 64-bit `counter`.
