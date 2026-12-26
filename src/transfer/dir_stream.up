@@ -9,6 +9,7 @@ import crypto
 import compress
 
 const DIR_WIN_KERNEL32 = "kernel32.dll"
+const DIR_MAX_DECOMPRESS_BYTES = 268435456
 
 ## Windows `GetFileAttributesA` binding for symlink / reparse point detection.
 @c.extern(lib = DIR_WIN_KERNEL32, sym = "GetFileAttributesA")
@@ -186,7 +187,7 @@ func dirCompressAdaptive(fileName: str, raw: Bytes, codec: str) -> DirCompResult
 ## @returns Decompressed raw bytes (empty on unknown codec).
 func dirDecompressAdaptive(codecId: int, payload: Bytes) -> Bytes {
     if codecId == 0 { return payload }
-    if codecId == 1 { return compress.inflate(payload) }
+    if codecId == 1 { return compress.inflateBounded(payload, DIR_MAX_DECOMPRESS_BYTES) }
     if codecId == 2 { return compress.zstdDecompress(payload) }
     return bytes.alloc(0)
 }

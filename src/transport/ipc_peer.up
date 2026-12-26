@@ -21,29 +21,27 @@ class IpcEndpoint {
     }
 }
 
-## POSIX `socket(2)` binding for creating Unix Domain Sockets.
-@c.extern(lib = IPC_POSIX_LIB, sym = "socket")
-func ipcCSocket(domain: int32, ty: int32, proto: int32) -> int32
-
-## POSIX `bind(2)` binding for attaching a Unix Domain Socket to a filesystem path.
-@c.extern(lib = IPC_POSIX_LIB, sym = "bind")
-func ipcCBind(fd: int32, addr: Ptr, addrlen: int32) -> int32
-
-## POSIX `listen(2)` binding for accepting connections on a Unix Domain Socket.
-@c.extern(lib = IPC_POSIX_LIB, sym = "listen")
-func ipcCListen(fd: int32, backlog: int32) -> int32
-
-## POSIX `connect(2)` binding for connecting to a peer Unix Domain Socket.
-@c.extern(lib = IPC_POSIX_LIB, sym = "connect")
-func ipcCConnect(fd: int32, addr: Ptr, addrlen: int32) -> int32
-
-## POSIX `unlink(2)` binding for removing stale Unix Domain Socket paths before bind or on close.
-@c.extern(lib = IPC_POSIX_LIB, sym = "unlink")
-func ipcCUnlink(sockPath: str) -> int32
-
-## POSIX `setsockopt(2)` binding for tuning Unix Domain Socket buffer sizes.
-@c.extern(lib = IPC_POSIX_LIB, sym = "setsockopt")
-func ipcCSetsockopt(fd: int32, level: int32, optname: int32, optval: Ptr, optlen: int32) -> int32
+## POSIX Unix Domain Socket syscall bindings.
+@c.extern(lib = IPC_POSIX_LIB) {
+    ## POSIX `socket(2)` binding for creating Unix Domain Sockets.
+    @c.extern(sym = "socket")
+    func ipcCSocket(domain: int32, ty: int32, proto: int32) -> int32
+    ## POSIX `bind(2)` binding for attaching a Unix Domain Socket to a filesystem path.
+    @c.extern(sym = "bind")
+    func ipcCBind(fd: int32, addr: Ptr, addrlen: int32) -> int32
+    ## POSIX `listen(2)` binding for accepting connections on a Unix Domain Socket.
+    @c.extern(sym = "listen")
+    func ipcCListen(fd: int32, backlog: int32) -> int32
+    ## POSIX `connect(2)` binding for connecting to a peer Unix Domain Socket.
+    @c.extern(sym = "connect")
+    func ipcCConnect(fd: int32, addr: Ptr, addrlen: int32) -> int32
+    ## POSIX `unlink(2)` binding for removing stale Unix Domain Socket paths before bind or on close.
+    @c.extern(sym = "unlink")
+    func ipcCUnlink(sockPath: str) -> int32
+    ## POSIX `setsockopt(2)` binding for tuning Unix Domain Socket buffer sizes.
+    @c.extern(sym = "setsockopt")
+    func ipcCSetsockopt(fd: int32, level: int32, optname: int32, optval: Ptr, optlen: int32) -> int32
+}
 
 ## Raises Unix Domain Socket send/receive buffers (best-effort) and enables `SO_NOSIGPIPE` on Darwin/BSD so local-only IPC never triggers fatal `SIGPIPE` or small 8 KB buffer deadlocks.
 ## @param fd Unix Domain Socket descriptor.

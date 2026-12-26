@@ -385,37 +385,6 @@ XORs two equal-length 64-character hex strings byte-by-byte (used for PAKE passw
 
 **Returns:** 64-char lowercase hex XOR result, or empty string on invalid input.
 
-### `pakeHmacSha256Raw`
-
-```up
-func pakeHmacSha256Raw(keyPtr: Ptr, keyLen: int, msgPtr: Ptr, msgLen: int) -> str
-```
-
-Computes binary-safe RFC 2104 HMAC-SHA256 over arbitrary raw byte pointers using native `crypto.hmacSha256HexBytes`.
-
-| Parameter | Description |
-| --- | --- |
-| `keyPtr` | Pointer to key bytes. |
-| `keyLen` | Byte length of key. |
-| `msgPtr` | Pointer to message bytes. |
-| `msgLen` | Byte length of message. |
-
-**Returns:** 64-character lowercase hex HMAC-SHA256 digest.
-
-### `pakeHexToMem`
-
-```up
-func pakeHexToMem(hexStr: str) -> CMem
-```
-
-Decodes a hex string into a freshly allocated `CMem` buffer (`len(hexStr) / 2` bytes).
-
-| Parameter | Description |
-| --- | --- |
-| `hexStr` | Even-length hex string. |
-
-**Returns:** CMem buffer containing decoded bytes.
-
 ### `hkdfExtractHex`
 
 ```up
@@ -484,7 +453,7 @@ Performs RFC 5869 HKDF-Expand using HMAC-SHA256 to derive `outBytes` bytes of ou
 func hkdfSha256(salt: str, ikm: str, info: str, outBytes: int) -> str
 ```
 
-Performs full RFC 5869 HKDF-SHA256 (Extract + Expand) over raw string inputs.
+Performs full RFC 5869 HKDF-SHA256 (Extract + Expand) over raw string inputs using native `crypto.hkdfSha256`.
 
 | Parameter | Description |
 | --- | --- |

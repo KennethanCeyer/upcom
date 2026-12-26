@@ -2902,37 +2902,6 @@ XORs two equal-length 64-character hex strings byte-by-byte (used for PAKE passw
 
 **Returns:** 64-char lowercase hex XOR result, or empty string on invalid input.
 
-### `pakeHmacSha256Raw`
-
-```up
-func pakeHmacSha256Raw(keyPtr: Ptr, keyLen: int, msgPtr: Ptr, msgLen: int) -> str
-```
-
-Computes binary-safe RFC 2104 HMAC-SHA256 over arbitrary raw byte pointers using native `crypto.hmacSha256HexBytes`.
-
-| Parameter | Description |
-| --- | --- |
-| `keyPtr` | Pointer to key bytes. |
-| `keyLen` | Byte length of key. |
-| `msgPtr` | Pointer to message bytes. |
-| `msgLen` | Byte length of message. |
-
-**Returns:** 64-character lowercase hex HMAC-SHA256 digest.
-
-### `pakeHexToMem`
-
-```up
-func pakeHexToMem(hexStr: str) -> CMem
-```
-
-Decodes a hex string into a freshly allocated `CMem` buffer (`len(hexStr) / 2` bytes).
-
-| Parameter | Description |
-| --- | --- |
-| `hexStr` | Even-length hex string. |
-
-**Returns:** CMem buffer containing decoded bytes.
-
 ### `hkdfExtractHex`
 
 ```up
@@ -3001,7 +2970,7 @@ Performs RFC 5869 HKDF-Expand using HMAC-SHA256 to derive `outBytes` bytes of ou
 func hkdfSha256(salt: str, ikm: str, info: str, outBytes: int) -> str
 ```
 
-Performs full RFC 5869 HKDF-SHA256 (Extract + Expand) over raw string inputs.
+Performs full RFC 5869 HKDF-SHA256 (Extract + Expand) over raw string inputs using native `crypto.hkdfSha256`.
 
 | Parameter | Description |
 | --- | --- |
@@ -3652,7 +3621,7 @@ Native Bytes-first FIPS 180-4 SHA-256 and optional platform hardware SHA-256 / C
 func sha256CLibCrypto(data: Ptr, n: int64, out32: Ptr) -> Ptr
 ```
 
-Lazy OpenSSL `SHA256` binding used optionally on Linux client file verification for hardware SHA-NI (never loaded on host relay, MCP startup, or macOS).
+Lazy OpenSSL `SHA256` binding for hardware SHA-NI.
 
 ### `sha256CInit`
 
@@ -3660,7 +3629,7 @@ Lazy OpenSSL `SHA256` binding used optionally on Linux client file verification 
 func sha256CInit(ctx: Ptr) -> int32
 ```
 
-Lazy OpenSSL `SHA256_Init` binding for L2-cache-hot streaming chunk SHA-256 on Linux clients.
+Lazy OpenSSL `SHA256_Init` binding for streaming chunk SHA-256.
 
 ### `sha256CUpdate`
 
@@ -3668,7 +3637,7 @@ Lazy OpenSSL `SHA256_Init` binding for L2-cache-hot streaming chunk SHA-256 on L
 func sha256CUpdate(ctx: Ptr, data: Ptr, n: int64) -> int32
 ```
 
-Lazy OpenSSL `SHA256_Update` binding for L2-cache-hot streaming chunk SHA-256 on Linux clients.
+Lazy OpenSSL `SHA256_Update` binding for streaming chunk SHA-256.
 
 ### `sha256CFinal`
 
@@ -3676,39 +3645,7 @@ Lazy OpenSSL `SHA256_Update` binding for L2-cache-hot streaming chunk SHA-256 on
 func sha256CFinal(out32: Ptr, ctx: Ptr) -> int32
 ```
 
-Lazy OpenSSL `SHA256_Final` binding for L2-cache-hot streaming chunk SHA-256 on Linux clients.
-
-### `ccSha256OneShot`
-
-```up
-func ccSha256OneShot(data: Ptr, n: int32, out32: Ptr) -> Ptr
-```
-
-macOS CommonCrypto `CC_SHA256` binding built into `libSystem.B.dylib` for Apple Silicon hardware SHA2-CE acceleration.
-
-### `ccSha256Init`
-
-```up
-func ccSha256Init(ctx: Ptr) -> int32
-```
-
-macOS CommonCrypto `CC_SHA256_Init` binding for O(1)-RAM streaming SHA-256 on macOS clients.
-
-### `ccSha256Update`
-
-```up
-func ccSha256Update(ctx: Ptr, data: Ptr, n: int32) -> int32
-```
-
-macOS CommonCrypto `CC_SHA256_Update` binding for O(1)-RAM streaming SHA-256 on macOS clients.
-
-### `ccSha256Final`
-
-```up
-func ccSha256Final(out32: Ptr, ctx: Ptr) -> int32
-```
-
-macOS CommonCrypto `CC_SHA256_Final` binding for O(1)-RAM streaming SHA-256 on macOS clients.
+Lazy OpenSSL `SHA256_Final` binding for streaming chunk SHA-256.
 
 ### `evpCCtxNew`
 
@@ -3716,7 +3653,7 @@ macOS CommonCrypto `CC_SHA256_Final` binding for O(1)-RAM streaming SHA-256 on m
 func evpCCtxNew() -> Ptr
 ```
 
-Lazy OpenSSL `EVP_CIPHER_CTX_new` binding for Linux client AVX2/AVX-512 RFC 8439 ChaCha20-Poly1305 acceleration.
+Lazy OpenSSL `EVP_CIPHER_CTX_new` binding.
 
 ### `evpCCtxFree`
 
@@ -3789,6 +3726,38 @@ func evpCCtxCtrl(ctx: Ptr, ty: int32, arg: int32, ptrArg: Ptr) -> int32
 ```
 
 Lazy OpenSSL `EVP_CIPHER_CTX_ctrl` binding for AEAD tag get/set.
+
+### `ccSha256OneShot`
+
+```up
+func ccSha256OneShot(data: Ptr, n: int32, out32: Ptr) -> Ptr
+```
+
+macOS CommonCrypto one-shot `CC_SHA256` binding.
+
+### `ccSha256Init`
+
+```up
+func ccSha256Init(ctx: Ptr) -> int32
+```
+
+macOS CommonCrypto `CC_SHA256_Init` binding.
+
+### `ccSha256Update`
+
+```up
+func ccSha256Update(ctx: Ptr, data: Ptr, n: int32) -> int32
+```
+
+macOS CommonCrypto `CC_SHA256_Update` binding.
+
+### `ccSha256Final`
+
+```up
+func ccSha256Final(out32: Ptr, ctx: Ptr) -> int32
+```
+
+macOS CommonCrypto `CC_SHA256_Final` binding.
 
 ### `sha256RawPure`
 
@@ -4459,7 +4428,7 @@ Formats a Base32 secret into readable 4-character groups for manual entry.
 func totpHmacSha1(keyBytes: List<int>, msgBytes: List<int>) -> List<int>
 ```
 
-Computes RFC 2104 HMAC-SHA1 over raw key bytes and message bytes using native `crypto.sha1Bytes`.
+Computes RFC 2104 HMAC-SHA1 over raw key bytes and message bytes using native `crypto.hmacSha1Bytes`.
 
 | Parameter | Description |
 | --- | --- |
@@ -4507,7 +4476,7 @@ Computes the current RFC 6238 TOTP code at millisecond timestamp `nowMs`.
 func totpUrlEncode(raw: str) -> str
 ```
 
-Percent-encodes unsafe characters for `otpauth://` URI labels and query parameters.
+Percent-encodes unsafe characters for `otpauth://` URI labels and query parameters using native `encoding.urlEncode`.
 
 | Parameter | Description |
 | --- | --- |
@@ -4709,14 +4678,6 @@ func init()
 Creates an empty update-check cache state.
 
 ## Functions
-
-### `updShellQuote`
-
-```up
-func updShellQuote(s: str) -> str
-```
-
-Safely quotes a shell argument for the current operating system.
 
 ### `updIsDigits`
 

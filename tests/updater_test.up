@@ -5,7 +5,7 @@ import time
 import bytes
 import compress
 import process
-import UpdReleaseInfo, UpdCacheState, updShellQuote, updIsDigits, updNormalizeVersion, updIsValidSemver, updParseSemverParts, updCompareSemver, updNormalizeOs, updNormalizeArch, updDetectOs, updDetectArch, updAssetName, updBinName, updHomeDir, updCacheFilePath, updInstallDir, updRepoSlug, updReleasesApiUrl, updTtlSecs, updIsTruthy, updIsCliTag, updParseReleasesJson, updParseSha256Sums, updExtractHex64, updComputeFileSha256, updLoadCache, updSaveCache, updShouldSkipAutoCheck, updFormatNotice, updFetchText, updCopyFile, updDownloadFile, updRefreshCacheSync, updMaybeNotify, updRemoveTree, updExtractArchive, updLocateExtractedBin, updAtomicInstallBin, updPrintHelp, updFormatJsonReport, updCmdUpgrade from core.updater
+import UpdReleaseInfo, UpdCacheState, updIsDigits, updNormalizeVersion, updIsValidSemver, updParseSemverParts, updCompareSemver, updNormalizeOs, updNormalizeArch, updDetectOs, updDetectArch, updAssetName, updBinName, updHomeDir, updCacheFilePath, updInstallDir, updRepoSlug, updReleasesApiUrl, updTtlSecs, updIsTruthy, updIsCliTag, updParseReleasesJson, updParseSha256Sums, updExtractHex64, updComputeFileSha256, updLoadCache, updSaveCache, updShouldSkipAutoCheck, updFormatNotice, updFetchText, updCopyFile, updDownloadFile, updRefreshCacheSync, updMaybeNotify, updRemoveTree, updExtractArchive, updLocateExtractedBin, updAtomicInstallBin, updPrintHelp, updFormatJsonReport, updCmdUpgrade from core.updater
 import cmdDispatch from cli.commands
 
 func upcomTestTmpDir(tag: str) -> str {
@@ -162,11 +162,9 @@ test "upcom updater: end-to-end upgrade flow, sha256 verification, layouts, and 
     fakeBin = path.join(pkgDir, binName)
     _ = file.writeAll(fakeBin, "#!/bin/sh\necho 'upcom 0.5.0'\n")
     archivePath = path.join(tmp, archiveName)
-    tarCmd = "tar -czf " + updShellQuote(archivePath) + " -C " + updShellQuote(pkgDir) + " " + updShellQuote(binName)
-    if os.platform() == "windows" {
-        tarCmd = "C:\\Windows\\System32\\tar.exe -czf \"" + archivePath.replace("/", "\\") + "\" -C \"" + pkgDir.replace("/", "\\") + "\" \"" + binName + "\""
-    }
-    assertEq(process.exec(tarCmd), 0)
+    tarBin = "tar"
+    if os.platform() == "windows" { tarBin = "C:\\Windows\\System32\\tar.exe" }
+    assert(process.run([tarBin, "-czf", archivePath, "-C", pkgDir, binName]).ok())
 
     digest = updComputeFileSha256(archivePath)
     assertEq(len(digest), 64)
@@ -222,11 +220,7 @@ test "upcom updater: end-to-end upgrade flow, sha256 verification, layouts, and 
     _ = file.mkdirAll(emptyDir)
     _ = file.writeAll(path.join(emptyDir, "README.txt"), "hi")
     emptyTar = path.join(tmp, "upcom-v0.5.3-" + osName + "-" + archName + ".tar.gz")
-    tarEmpty = "tar -czf " + updShellQuote(emptyTar) + " -C " + updShellQuote(emptyDir) + " README.txt"
-    if os.platform() == "windows" {
-        tarEmpty = "C:\\Windows\\System32\\tar.exe -czf \"" + emptyTar.replace("/", "\\") + "\" -C \"" + emptyDir.replace("/", "\\") + "\" README.txt"
-    }
-    assertEq(process.exec(tarEmpty), 0)
+    assert(process.run([tarBin, "-czf", emptyTar, "-C", emptyDir, "README.txt"]).ok())
     _ = os.setEnv("UPCOM_UPDATE_MOCK_JSON", "[{\"tag_name\":\"v0.5.3\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"upcom-v0.5.3-" + osName + "-" + archName + ".tar.gz\",\"browser_download_url\":\"" + emptyTar + "\"}]}]")
     assertEq(cmdDispatch(["upgrade", "--pre"]), 1)
 

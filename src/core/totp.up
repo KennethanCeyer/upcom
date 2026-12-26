@@ -112,30 +112,16 @@ func totpFormatSecret(secret: str) -> str {
     return sb.str()
 }
 
-## Computes RFC 2104 HMAC-SHA1 over raw key bytes and message bytes using native `crypto.sha1Bytes`.
+## Computes RFC 2104 HMAC-SHA1 over raw key bytes and message bytes using native `crypto.hmacSha1Bytes`.
 ## @param keyBytes Secret key bytes.
 ## @param msgBytes Message bytes.
 ## @returns 20-byte HMAC-SHA1 tag.
 func totpHmacSha1(keyBytes: List<int>, msgBytes: List<int>) -> List<int> {
-    k = bytes.alloc(64)
-    if len(keyBytes) > 64 {
-        kb = bytes.alloc(len(keyBytes))
-        for i in range(len(keyBytes)) { kb.set(i, keyBytes[i] & 255) }
-        hashed = crypto.sha1Bytes(kb)
-        for i in range(hashed.len()) { k.set(i, hashed.get(i)) }
-    } else {
-        for i in range(len(keyBytes)) { k.set(i, keyBytes[i] & 255) }
-    }
-
-    inner = bytes.alloc(64 + len(msgBytes))
-    for i in range(64) { inner.set(i, (k.get(i) ^ 54) & 255) }
-    for i in range(len(msgBytes)) { inner.set(64 + i, msgBytes[i] & 255) }
-    innerHash = crypto.sha1Bytes(inner)
-
-    outer = bytes.alloc(64 + innerHash.len())
-    for i in range(64) { outer.set(i, (k.get(i) ^ 92) & 255) }
-    for i in range(innerHash.len()) { outer.set(64 + i, innerHash.get(i)) }
-    dig = crypto.sha1Bytes(outer)
+    kb = bytes.alloc(len(keyBytes))
+    for i in range(len(keyBytes)) { kb.set(i, keyBytes[i] & 255) }
+    mb = bytes.alloc(len(msgBytes))
+    for i in range(len(msgBytes)) { mb.set(i, msgBytes[i] & 255) }
+    dig = crypto.hmacSha1Bytes(kb, mb)
     out = List<int>()
     for i in range(dig.len()) { out.push(dig.get(i)) }
     return out
@@ -176,24 +162,11 @@ func totpGenerateCodeAt(secretBase32: str, nowMs: int, digits: int, periodSec: i
     return totpComputeHotp(secretBase32, step, digits)
 }
 
-## Percent-encodes unsafe characters for `otpauth://` URI labels and query parameters.
+## Percent-encodes unsafe characters for `otpauth://` URI labels and query parameters using native `encoding.urlEncode`.
 ## @param raw Raw label or parameter value.
 ## @returns Percent-encoded string.
 func totpUrlEncode(raw: str) -> str {
-    hex = "0123456789ABCDEF"
-    sb = StrBuf()
-    for i in range(len(raw)) {
-        b = raw.byteAt(i)
-        isSafe = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 45 || b == 95 || b == 46 || b == 126
-        if isSafe {
-            sb.appendByte(byte(b))
-        } else {
-            sb.append("%")
-            sb.appendByte(byte(hex.byteAt((b >> 4) & 15)))
-            sb.appendByte(byte(hex.byteAt(b & 15)))
-        }
-    }
-    return sb.str()
+    return encoding.urlEncode(raw)
 }
 
 ## Builds a standard `otpauth://totp/...` provisioning URI compatible with Google Authenticator and KeePassXC.

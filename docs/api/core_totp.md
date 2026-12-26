@@ -378,7 +378,7 @@ Formats a Base32 secret into readable 4-character groups for manual entry.
 func totpHmacSha1(keyBytes: List<int>, msgBytes: List<int>) -> List<int>
 ```
 
-Computes RFC 2104 HMAC-SHA1 over raw key bytes and message bytes using native `crypto.sha1Bytes`.
+Computes RFC 2104 HMAC-SHA1 over raw key bytes and message bytes using native `crypto.hmacSha1Bytes`.
 
 | Parameter | Description |
 | --- | --- |
@@ -426,7 +426,7 @@ Computes the current RFC 6238 TOTP code at millisecond timestamp `nowMs`.
 func totpUrlEncode(raw: str) -> str
 ```
 
-Percent-encodes unsafe characters for `otpauth://` URI labels and query parameters.
+Percent-encodes unsafe characters for `otpauth://` URI labels and query parameters using native `encoding.urlEncode`.
 
 | Parameter | Description |
 | --- | --- |

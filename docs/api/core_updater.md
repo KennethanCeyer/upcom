@@ -63,14 +63,6 @@ Creates an empty update-check cache state.
 
 ## Functions
 
-### `updShellQuote`
-
-```up
-func updShellQuote(s: str) -> str
-```
-
-Safely quotes a shell argument for the current operating system.
-
 ### `updIsDigits`
 
 ```up

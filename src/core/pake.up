@@ -250,37 +250,6 @@ func pakeXorHex32(aHex: str, bHex: str) -> str {
     return aeadBytesToHex(op, 32)
 }
 
-## Computes binary-safe RFC 2104 HMAC-SHA256 over arbitrary raw byte pointers using native `crypto.hmacSha256HexBytes`.
-## @param keyPtr Pointer to key bytes.
-## @param keyLen Byte length of key.
-## @param msgPtr Pointer to message bytes.
-## @param msgLen Byte length of message.
-## @returns 64-character lowercase hex HMAC-SHA256 digest.
-func pakeHmacSha256Raw(keyPtr: Ptr, keyLen: int, msgPtr: Ptr, msgLen: int) -> str {
-    kb = bytes.alloc(keyLen)
-    if keyLen > 0 { kb.ptr().copyFrom(keyPtr, keyLen) }
-    mb = bytes.alloc(msgLen)
-    if msgLen > 0 { mb.ptr().copyFrom(msgPtr, msgLen) }
-    return crypto.hmacSha256HexBytes(kb, mb)
-}
-
-## Decodes a hex string into a freshly allocated `CMem` buffer (`len(hexStr) / 2` bytes).
-## @param hexStr Even-length hex string.
-## @returns CMem buffer containing decoded bytes.
-func pakeHexToMem(hexStr: str) -> CMem {
-    n = len(hexStr) / 2
-    mem = c.alloc(n + 1)
-    mp = mem.ptr()
-    for i in range(n) {
-        hi = aeadHexVal(hexStr.byteAt(i * 2))
-        lo = aeadHexVal(hexStr.byteAt(i * 2 + 1))
-        if hi < 0 { hi = 0 }
-        if lo < 0 { lo = 0 }
-        mp.writeU8(i, ((hi << 4) | lo) & 255)
-    }
-    return mem
-}
-
 ## Performs binary-safe RFC 5869 HKDF-Extract over hex-encoded salt and IKM (`PRK = HMAC-SHA256(salt, IKM)`).
 ## @param saltHex Hex-encoded salt (empty defaults to 32 zero bytes per RFC 5869).
 ## @param ikmHex Hex-encoded input keying material.
@@ -288,9 +257,7 @@ func pakeHexToMem(hexStr: str) -> CMem {
 func hkdfExtractHex(saltHex: str, ikmHex: str) -> str {
     sh = saltHex
     if sh == "" { sh = "0000000000000000000000000000000000000000000000000000000000000000" }
-    sMem = pakeHexToMem(sh)
-    iMem = pakeHexToMem(ikmHex)
-    return pakeHmacSha256Raw(sMem.ptr(), len(sh) / 2, iMem.ptr(), len(ikmHex) / 2)
+    return crypto.hmacSha256HexBytes(bytes.fromHex(sh), bytes.fromHex(ikmHex))
 }
 
 ## Performs binary-safe RFC 5869 HKDF-Expand over hex-encoded PRK and info string.
@@ -300,23 +267,18 @@ func hkdfExtractHex(saltHex: str, ikmHex: str) -> str {
 ## @returns Lowercase hex string of `outBytes * 2` characters.
 func hkdfExpandHex(prkHex: str, infoHex: str, outBytes: int) -> str {
     if outBytes <= 0 || outBytes > 1024 || len(prkHex) != 64 { return "" }
-    prkMem = pakeHexToMem(prkHex)
-    infoLen = len(infoHex) / 2
-    infoMem = pakeHexToMem(infoHex)
+    prk = bytes.fromHex(prkHex)
+    info = bytes.fromHex(infoHex)
     blocks = (outBytes + 31) / 32
     sb = StrBuf()
-    prevMem = c.alloc(32)
-    prevLen = 0
+    prev = bytes.alloc(0)
     for counter in range(1, blocks + 1) {
-        msg = c.alloc(prevLen + infoLen + 1)
-        mp = msg.ptr()
-        if prevLen > 0 { mp.copyFrom(prevMem.ptr(), prevLen) }
-        if infoLen > 0 { mp.offset(prevLen).copyFrom(infoMem.ptr(), infoLen) }
-        mp.writeU8(prevLen + infoLen, counter & 255)
-        tHex = pakeHmacSha256Raw(prkMem.ptr(), 32, mp, prevLen + infoLen + 1)
+        cByte = bytes.alloc(1)
+        cByte.set(0, counter & 255)
+        msg = bytes.concat(bytes.concat(prev, info), cByte)
+        tHex = crypto.hmacSha256HexBytes(prk, msg)
         sb.append(tHex)
-        _ = aeadHexToBytes32(tHex, prevMem.ptr())
-        prevLen = 32
+        prev = bytes.fromHex(tHex)
     }
     return sb.str().readN(0, outBytes * 2).toStr()
 }
@@ -326,7 +288,9 @@ func hkdfExpandHex(prkHex: str, infoHex: str, outBytes: int) -> str {
 ## @param ikm Input keying material string.
 ## @returns 64-char hex pseudorandom key (PRK).
 func hkdfExtract(salt: str, ikm: str) -> str {
-    return hkdfExtractHex(crypto.hexEnc(salt), crypto.hexEnc(ikm))
+    sb = bytes.fromStr(salt)
+    if sb.len() == 0 { sb = bytes.alloc(32) }
+    return crypto.hmacSha256HexBytes(sb, bytes.fromStr(ikm))
 }
 
 ## Performs RFC 5869 HKDF-Expand using HMAC-SHA256 to derive `outBytes` bytes of output keying material.
@@ -338,15 +302,15 @@ func hkdfExpand(prkHex: str, info: str, outBytes: int) -> str {
     return hkdfExpandHex(prkHex, crypto.hexEnc(info), outBytes)
 }
 
-## Performs full RFC 5869 HKDF-SHA256 (Extract + Expand) over raw string inputs.
+## Performs full RFC 5869 HKDF-SHA256 (Extract + Expand) over raw string inputs using native `crypto.hkdfSha256`.
 ## @param salt Optional salt string.
 ## @param ikm Input keying material string.
 ## @param info Domain separation info string.
 ## @param outBytes Number of output bytes (`1..1024`).
 ## @returns Lowercase hex output key material.
 func hkdfSha256(salt: str, ikm: str, info: str, outBytes: int) -> str {
-    prk = hkdfExtract(salt, ikm)
-    return hkdfExpand(prk, info, outBytes)
+    if outBytes <= 0 || outBytes > 1024 { return "" }
+    return crypto.hkdfSha256(bytes.fromStr(ikm), bytes.fromStr(salt), bytes.fromStr(info), outBytes).toHex()
 }
 
 ## Returns the 64-word mnemonic vocabulary used for human-verifiable Short Authentication Strings (SAS).

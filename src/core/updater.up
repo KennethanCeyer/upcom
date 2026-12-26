@@ -14,6 +14,7 @@ import term
 const UPCOM_CURRENT_VERSION = "0.1.0"
 const UPCOM_DEFAULT_REPO = "KennethanCeyer/upcom"
 const UPCOM_DEFAULT_TTL_SECS = 86400
+const UPCOM_MAX_ARCHIVE_BYTES = 268435456
 
 ## Parsed release metadata resolved from GitHub Releases JSON.
 class UpdReleaseInfo {
@@ -55,14 +56,6 @@ class UpdCacheState {
         this.tag = ""
         this.releaseUrl = ""
     }
-}
-
-## Safely quotes a shell argument for the current operating system.
-func updShellQuote(s: str) -> str {
-    if os.platform() == "windows" {
-        return "\"" + s.replace("\"", "\\\"") + "\""
-    }
-    return "'" + s.replace("'", "'\\''") + "'"
 }
 
 ## Returns true when every byte in `s` is an ASCII decimal digit.
@@ -583,7 +576,9 @@ func updSpawnBackgroundCheck() -> nil {
     if os.platform() == "windows" { return }
     argv = os.args()
     if len(argv) == 0 || !file.exists(argv[0]) { return }
-    _ = process.exec("UPCOM_NO_UPDATE_CHECK=1 " + updShellQuote(argv[0]) + " upgrade --check >/dev/null 2>&1 &")
+    envMap = Map<str, str>()
+    envMap["UPCOM_NO_UPDATE_CHECK"] = "1"
+    _ = process.spawnDetached([argv[0], "upgrade", "--check"], "", envMap)
 }
 
 ## Checks the cached latest release and prints a non-intrusive stderr notice if an update exists.
@@ -650,7 +645,7 @@ func updExtractArchive(archivePath: str, destDir: str) -> bool {
     entries = List<str>()
     try {
         if !isZip {
-            data = compress.gzipDecompress(raw)
+            data = compress.gzipDecompressBounded(raw, UPCOM_MAX_ARCHIVE_BYTES)
             if data.len() == 0 { return false }
             entries = compress.tarList(data)
         } else {
