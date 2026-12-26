@@ -384,13 +384,21 @@ func updRemoveTree(dirPath: str)
 
 Recursively removes a temporary directory tree.
 
+### `updSafeArchiveEntry`
+
+```up
+func updSafeArchiveEntry(rawEntry: str) -> str
+```
+
+Validates and normalizes an archive member path, rejecting absolute paths and `..` traversal.
+
 ### `updExtractArchive`
 
 ```up
 func updExtractArchive(archivePath: str, destDir: str) -> bool
 ```
 
-Extracts a `.tar.gz` or `.zip` release archive into `destDir`.
+Extracts a `.tar.gz` or `.zip` release archive into `destDir` using native `compress`.
 
 ### `updLocateExtractedBin`
 

@@ -72,6 +72,30 @@ func clipReadCommand(backend: str) -> str {
     return ""
 }
 
+## Returns the direct argv to write clipboard UTF-8 stdin for `backend`, or empty list for OSC 52.
+## @param backend Backend identifier from `clipDetectBackend`.
+## @returns Process argv list, or empty list for OSC 52 fallback.
+func clipWriteArgv(backend: str) -> List<str> {
+    if backend == "pbcopy" { return ["pbcopy"] }
+    if backend == "clip.exe" { return ["clip.exe"] }
+    if backend == "wl-copy" { return ["wl-copy"] }
+    if backend == "xclip" { return ["xclip", "-selection", "clipboard"] }
+    if backend == "xsel" { return ["xsel", "--clipboard", "--input"] }
+    return List<str>()
+}
+
+## Returns the direct argv to read clipboard UTF-8 stdout for `backend`, or empty list if unsupported.
+## @param backend Backend identifier from `clipDetectBackend`.
+## @returns Process argv list, or empty list.
+func clipReadArgv(backend: str) -> List<str> {
+    if backend == "pbcopy" { return ["pbpaste"] }
+    if backend == "clip.exe" { return ["powershell.exe", "-NoProfile", "-Command", "Get-Clipboard"] }
+    if backend == "wl-copy" { return ["wl-paste", "-n"] }
+    if backend == "xclip" { return ["xclip", "-selection", "clipboard", "-o"] }
+    if backend == "xsel" { return ["xsel", "--clipboard", "--output"] }
+    return List<str>()
+}
+
 ## Encodes text as an OSC 52 terminal escape sequence for SSH/remote terminal clipboard sync.
 ## @param text UTF-8 text to place in the terminal clipboard.
 ## @returns OSC 52 escape sequence string.
@@ -89,14 +113,9 @@ func clipWrite(text: str) -> bool {
         file.mkdirAll(path.dir(mockFile))
         return file.writeAll(mockFile, text) >= 0
     }
-    backend = clipDetectBackend()
-    tmpP = path.join(file.tempDir(), "upcom_clip_" + str(os.pid()) + ".tmp")
-    file.writeAll(tmpP, text)
-    cmd = clipWriteCommand(backend, tmpP)
-    rc = 0
-    if cmd != "" { rc = process.exec(cmd) }
-    file.remove(tmpP)
-    return rc == 0
+    argv = clipWriteArgv(clipDetectBackend())
+    if len(argv) == 0 { return true }
+    return process.run(argv, "", text).ok()
 }
 
 ## Reads current UTF-8 text from the local system clipboard (or `UPCOM_CLIP_FILE` in tests).
@@ -107,7 +126,9 @@ func clipRead() -> str {
         if !file.exists(mockFile) { return "" }
         return file.readAll(mockFile)
     }
-    cmd = clipReadCommand(clipDetectBackend())
-    if cmd == "" { return "" }
-    return process.capture(cmd).trimEnd()
+    argv = clipReadArgv(clipDetectBackend())
+    if len(argv) == 0 { return "" }
+    res = process.run(argv)
+    if !res.ok() { return "" }
+    return res.stdout().trimEnd()
 }

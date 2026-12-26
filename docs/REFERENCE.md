@@ -5031,13 +5031,21 @@ func updRemoveTree(dirPath: str)
 
 Recursively removes a temporary directory tree.
 
+### `updSafeArchiveEntry`
+
+```up
+func updSafeArchiveEntry(rawEntry: str) -> str
+```
+
+Validates and normalizes an archive member path, rejecting absolute paths and `..` traversal.
+
 ### `updExtractArchive`
 
 ```up
 func updExtractArchive(archivePath: str, destDir: str) -> bool
 ```
 
-Extracts a `.tar.gz` or `.zip` release archive into `destDir`.
+Extracts a `.tar.gz` or `.zip` release archive into `destDir` using native `compress`.
 
 ### `updLocateExtractedBin`
 
@@ -5161,6 +5169,34 @@ Returns the OS shell command to read the system clipboard for `backend`, or `""`
 | `backend` | Backend identifier from `clipDetectBackend`. |
 
 **Returns:** Shell command string, or `""`.
+
+### `clipWriteArgv`
+
+```up
+func clipWriteArgv(backend: str) -> List<str>
+```
+
+Returns the direct argv to write clipboard UTF-8 stdin for `backend`, or empty list for OSC 52.
+
+| Parameter | Description |
+| --- | --- |
+| `backend` | Backend identifier from `clipDetectBackend`. |
+
+**Returns:** Process argv list, or empty list for OSC 52 fallback.
+
+### `clipReadArgv`
+
+```up
+func clipReadArgv(backend: str) -> List<str>
+```
+
+Returns the direct argv to read clipboard UTF-8 stdout for `backend`, or empty list if unsupported.
+
+| Parameter | Description |
+| --- | --- |
+| `backend` | Backend identifier from `clipDetectBackend`. |
+
+**Returns:** Process argv list, or empty list.
 
 ### `clipOsc52Sequence`
 

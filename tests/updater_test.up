@@ -2,6 +2,8 @@ import os
 import file
 import path
 import time
+import bytes
+import compress
 import process
 import UpdReleaseInfo, UpdCacheState, updShellQuote, updIsDigits, updNormalizeVersion, updIsValidSemver, updParseSemverParts, updCompareSemver, updNormalizeOs, updNormalizeArch, updDetectOs, updDetectArch, updAssetName, updBinName, updHomeDir, updCacheFilePath, updInstallDir, updRepoSlug, updReleasesApiUrl, updTtlSecs, updIsTruthy, updIsCliTag, updParseReleasesJson, updParseSha256Sums, updExtractHex64, updComputeFileSha256, updLoadCache, updSaveCache, updShouldSkipAutoCheck, updFormatNotice, updFetchText, updCopyFile, updDownloadFile, updRefreshCacheSync, updMaybeNotify, updRemoveTree, updExtractArchive, updLocateExtractedBin, updAtomicInstallBin, updPrintHelp, updFormatJsonReport, updCmdUpgrade from core.updater
 import cmdDispatch from cli.commands
@@ -312,10 +314,18 @@ test "upcom updater: certutil parser, windows atomic swap, zip error, and arch f
     assert(updAtomicInstallBin(wSrc, wDir, "windows").endsWith("upcom.exe"))
     assert(updAtomicInstallBin(wSrc, wDir, "windows").endsWith("upcom.exe"))
 
-    # Bad zip archive extraction error path
+    # Bad zip archive extraction error path + valid native zip & traversal defense
     badZip = path.join(tmp, "bad.zip")
     _ = file.writeAll(badZip, "not-a-zip")
     assert(!updExtractArchive(badZip, path.join(tmp, "zout")))
+    goodZip = path.join(tmp, "good.zip")
+    _ = file.writeBytes(goodZip, compress.zipPack(["bin/upcom"], [bytes.fromStr("zip-bin")], 6))
+    assert(updExtractArchive(goodZip, path.join(tmp, "zgood")))
+    assertEq(file.readAll(path.join(path.join(path.join(tmp, "zgood"), "bin"), "upcom")), "zip-bin")
+    evilZip = path.join(tmp, "evil.zip")
+    _ = file.writeBytes(evilZip, compress.zipPack(["../escape.txt"], [bytes.fromStr("bad")], 6))
+    assert(!updExtractArchive(evilZip, path.join(tmp, "zevil")))
+    assert(!updExtractArchive(path.join(tmp, "missing.zip"), path.join(tmp, "zmiss")))
 
     # Corrupt JSON cache + non-object JSON cache
     badC1 = path.join(tmp, "c1.json")

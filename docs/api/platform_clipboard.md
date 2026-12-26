@@ -63,6 +63,34 @@ Returns the OS shell command to read the system clipboard for `backend`, or `""`
 
 **Returns:** Shell command string, or `""`.
 
+### `clipWriteArgv`
+
+```up
+func clipWriteArgv(backend: str) -> List<str>
+```
+
+Returns the direct argv to write clipboard UTF-8 stdin for `backend`, or empty list for OSC 52.
+
+| Parameter | Description |
+| --- | --- |
+| `backend` | Backend identifier from `clipDetectBackend`. |
+
+**Returns:** Process argv list, or empty list for OSC 52 fallback.
+
+### `clipReadArgv`
+
+```up
+func clipReadArgv(backend: str) -> List<str>
+```
+
+Returns the direct argv to read clipboard UTF-8 stdout for `backend`, or empty list if unsupported.
+
+| Parameter | Description |
+| --- | --- |
+| `backend` | Backend identifier from `clipDetectBackend`. |
+
+**Returns:** Process argv list, or empty list.
+
 ### `clipOsc52Sequence`
 
 ```up

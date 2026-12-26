@@ -7,6 +7,7 @@ import path
 import time
 import json
 import crypto
+import compress
 import process
 import term
 
@@ -627,20 +628,58 @@ func updRemoveTree(dirPath: str) -> nil {
     _ = file.removeAll(dirPath)
 }
 
-## Extracts a `.tar.gz` or `.zip` release archive into `destDir`.
+## Validates and normalizes an archive member path, rejecting absolute paths and `..` traversal.
+func updSafeArchiveEntry(rawEntry: str) -> str {
+    e = rawEntry.replace("\\", "/").trim()
+    while e.startsWith("./") { e = e.readN(2, len(e) - 2).toStr() }
+    if e == "" || e.startsWith("/") || (len(e) >= 2 && e.byteAt(1) == 58) { return "" }
+    segs = e.split("/")
+    for i in range(len(segs)) {
+        if segs[i] == ".." { return "" }
+    }
+    return e
+}
+
+## Extracts a `.tar.gz` or `.zip` release archive into `destDir` using native `compress`.
 func updExtractArchive(archivePath: str, destDir: str) -> bool {
     _ = file.mkdirAll(destDir)
-    if archivePath.toLower().endsWith(".zip") {
-        if os.platform() == "windows" {
-            cmd = "Expand-Archive -Force -LiteralPath '" + archivePath.replace("/", "\\").replace("'", "''") + "' -DestinationPath '" + destDir.replace("/", "\\").replace("'", "''") + "'"
-            return process.run(["powershell", "-NoProfile", "-Command", cmd]).ok()
+    raw = file.readBytes(archivePath)
+    if raw.len() == 0 { return false }
+    isZip = archivePath.toLower().endsWith(".zip")
+    data = raw
+    entries = List<str>()
+    try {
+        if !isZip {
+            data = compress.gzipDecompress(raw)
+            if data.len() == 0 { return false }
+            entries = compress.tarList(data)
+        } else {
+            entries = compress.zipList(data)
         }
-        return process.run(["unzip", "-oq", archivePath, "-d", destDir]).ok()
+    } catch _ {
+        return false
     }
-    if os.platform() == "windows" {
-        return process.run(["C:\\Windows\\System32\\tar.exe", "-xzf", path.base(archivePath), "-C", destDir.replace("/", "\\")], path.dir(archivePath).replace("/", "\\")).ok()
+    if len(entries) == 0 { return false }
+    extracted = 0
+    for i in range(len(entries)) {
+        name = entries[i]
+        if name == "" || name.endsWith("/") { continue }
+        clean = updSafeArchiveEntry(name)
+        if clean == "" { return false }
+        outPath = path.join(destDir, clean)
+        parent = path.dir(outPath)
+        if parent != "" && parent != "." { _ = file.mkdirAll(parent) }
+        content = data
+        try {
+            if isZip { content = compress.zipExtract(data, name) }
+            else { content = compress.tarExtract(data, name) }
+        } catch _ {
+            return false
+        }
+        if file.writeBytes(outPath, content) < 0 { return false }
+        extracted += 1
     }
-    return process.run(["tar", "-xzf", archivePath, "-C", destDir]).ok()
+    return extracted > 0
 }
 
 ## Searches an extracted archive directory for the `upcom` executable.
