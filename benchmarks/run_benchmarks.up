@@ -1255,7 +1255,7 @@ func main() {
         file.writeAll(initReqPath, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n")
 
         rowUpcom = benchUpcom(repoDir, benchDir, work, initReqPath)
-        hasRust = process.capture("command -v rustc 2>/dev/null").trim() != ""
+        hasRust = os.lookPath("rustc") != ""
         rowRust = ""
         if hasRust {
             rowRust = benchRust(work, initReqPath)
@@ -1264,7 +1264,7 @@ func main() {
         rowNode = benchNode(work, initReqPath)
         rowPy = benchPython(work, initReqPath)
 
-        _ = process.exec("rm -rf '" + work + "'")
+        _ = file.removeAll(work)
 
         sb = StrBuf()
         sb.append("[\n")

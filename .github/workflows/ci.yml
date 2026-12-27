@@ -13,7 +13,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  UP_VERSION: "0.5.7"
+  UP_VERSION: "0.5.8"
+  UPTRANS_VERSION: "0.3.8"
 
 jobs:
   test-and-lint:
@@ -41,7 +42,7 @@ jobs:
           repository: KennethanCeyer/uplift
           path: uplift
 
-      - name: Install standalone up v0.5.7 (Unix)
+      - name: Install standalone up v0.5.8 (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
@@ -51,7 +52,7 @@ jobs:
           "$HOME/.local/bin/up" version --verbose
           "$HOME/.local/bin/up" env
 
-      - name: Install standalone up v0.5.7 (Windows)
+      - name: Install standalone up v0.5.8 (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         env:
@@ -152,3 +153,31 @@ jobs:
             }
             throw "upcom test suite failed on Windows"
           }
+
+  website-check:
+    name: Website SSR Build & Verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Install website deps & uptrans
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v${UPTRANS_VERSION}/uptrans-linux-x86_64" \
+            -o "$HOME/.local/bin/uptrans"
+          chmod +x "$HOME/.local/bin/uptrans"
+          echo "UPTRANS_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"
+          echo "UPX_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"
+          cd website && npm install --no-audit --no-fund
+
+      - name: Build and verify static site
+        working-directory: website
+        run: |
+          npm run build
+          npm test
+          test -f dist/index.html

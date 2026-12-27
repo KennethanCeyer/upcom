@@ -306,18 +306,7 @@ func codeParseIpv6(ip: str) -> List<int> {
 
 ## Formats a 16-bit integer (0..65535) as minimal lowercase hex without leading zeros.
 func codeHex16Min(v: int) -> str {
-    hex = "0123456789abcdef"
-    if v == 0 { return "0" }
-    sb = StrBuf()
-    started = false
-    for shift in [12, 8, 4, 0] {
-        nib = (v >> shift) & 15
-        if nib != 0 || started {
-            started = true
-            sb.appendByte(byte(hex.byteAt(nib)))
-        }
-    }
-    return sb.str()
+    return format("{:x}", v & 65535)
 }
 
 ## Formats 16 raw IPv6 bytes into canonical RFC 5952 compressed lowercase IPv6 text (or IPv4-mapped `::ffff:a.b.c.d`).
