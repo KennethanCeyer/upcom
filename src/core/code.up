@@ -1,5 +1,6 @@
 ##! Zero-server join code codec encoding IPv4 (v1) or IPv6 (v2) endpoint, port, flags, 80-bit CSPRNG room secret, and CRC-8 checksum in Crockford Base32.
 
+import bytes
 import crypto
 
 ## Decoded peer endpoint and room secret parsed from a join code.
@@ -105,36 +106,23 @@ func codeHexNibble(b: int) -> int {
     return -1
 }
 
-## Encodes raw bytes (0..255) into lowercase hexadecimal string.
+## Encodes raw bytes (0..255) into lowercase hexadecimal string using native `bytes.fromList(...).toHex()`.
 ## @param data Byte list.
 ## @returns Lowercase hex string of length `2 * len(data)`.
 func codeBytesToHex(data: List<int>) -> str {
-    hex = "0123456789abcdef"
-    sb = StrBuf()
-    for i in range(len(data)) {
-        v = data[i] & 255
-        sb.appendByte(byte(hex.byteAt((v >> 4) & 15)))
-        sb.appendByte(byte(hex.byteAt(v & 15)))
-    }
-    return sb.str()
+    return bytes.fromList(data).toHex()
 }
 
-## Decodes a hexadecimal string into a byte list, returning empty list on invalid input.
+## Decodes a hexadecimal string into a byte list using native `bytes.fromHex`, returning empty list on invalid input.
 ## @param hex Hex string of even length.
 ## @returns Decoded bytes 0..255.
 func codeHexToBytes(hex: str) -> List<int> {
-    out = List<int>()
     n = len(hex)
-    if n == 0 || (n % 2) != 0 { return out }
-    i = 0
-    while i < n {
-        hi = codeHexNibble(hex.byteAt(i))
-        lo = codeHexNibble(hex.byteAt(i + 1))
-        if hi < 0 || lo < 0 { return List<int>() }
-        out.push((hi << 4) | lo)
-        i += 2
+    if n == 0 || (n % 2) != 0 { return List<int>() }
+    for i in range(n) {
+        if codeHexNibble(hex.byteAt(i)) < 0 { return List<int>() }
     }
-    return out
+    return bytes.fromHex(hex).toList()
 }
 
 ## Encodes a byte list to Crockford Base32 formatted in 4-character hyphenated groups.

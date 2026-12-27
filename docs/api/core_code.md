@@ -116,7 +116,7 @@ Converts a lowercase/uppercase hex digit byte to 0..15, or -1 if invalid.
 func codeBytesToHex(data: List<int>) -> str
 ```
 
-Encodes raw bytes (0..255) into lowercase hexadecimal string.
+Encodes raw bytes (0..255) into lowercase hexadecimal string using native `bytes.fromList(...).toHex()`.
 
 | Parameter | Description |
 | --- | --- |
@@ -130,7 +130,7 @@ Encodes raw bytes (0..255) into lowercase hexadecimal string.
 func codeHexToBytes(hex: str) -> List<int>
 ```
 
-Decodes a hexadecimal string into a byte list, returning empty list on invalid input.
+Decodes a hexadecimal string into a byte list using native `bytes.fromHex`, returning empty list on invalid input.
 
 | Parameter | Description |
 | --- | --- |

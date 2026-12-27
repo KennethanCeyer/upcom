@@ -1,6 +1,5 @@
 ##! Wire protocol envelopes, v2 compact binary frame codec, v1 line-delimited encrypted frame codec, multiplexed channels, and deterministic peer handle disambiguation.
 
-import c
 import json
 import E2eeSession from core.crypto_e2ee
 

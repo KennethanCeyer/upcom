@@ -85,7 +85,7 @@ export func uploadFileWithProgress(url, headers, bodyStr, onProgress) {
     const promise = new Promise((resolve, reject) => {
         xhr.open("POST", url, true)
         const keys = Object.keys(headers || {})
-        for (let i = 0; i < keys.length; i = i + 1) {
+        for (let i = 0; i < keys.length; i += 1) {
             xhr.setRequestHeader(keys[i], headers[keys[i]])
         }
         if xhr.upload {
@@ -118,8 +118,8 @@ export func fuzzyScore(cand, query) {
     const sub = c.indexOf(q)
     if sub > 0 { return 180 - sub }
     let qi = 0
-    for (let i = 0; i < c.length && qi < q.length; i = i + 1) {
-        if c[i] === q[qi] { qi = qi + 1 }
+    for (let i = 0; i < c.length && qi < q.length; i += 1) {
+        if c[i] === q[qi] { qi += 1 }
     }
     return qi === q.length ? 80 - c.length : 0
 }
@@ -134,7 +134,7 @@ export func computeSuggestions(val, cursorPos, peers, selfPeer) {
 
     if tok.startsWith("@") {
         const q = tok.slice(1)
-        for (let i = 0; i < peers.length; i = i + 1) {
+        for (let i = 0; i < peers.length; i += 1) {
             const p = peers[i]
             if !p || (p === selfPeer && q.length === 0) { continue }
             const sc = fuzzyScore(p, q)
@@ -165,7 +165,7 @@ export func computeSuggestions(val, cursorPos, peers, selfPeer) {
             { insert: "/all", hint: "broadcast to group", space: true },
             { insert: "/file", hint: "upload binary file", space: false }
         ]
-        for (let i = 0; i < cmds.length; i = i + 1) {
+        for (let i = 0; i < cmds.length; i += 1) {
             const c = cmds[i]
             const sc = fuzzyScore(c.insert.slice(1), q)
             if sc > 0 {
@@ -186,7 +186,7 @@ export func computeSuggestions(val, cursorPos, peers, selfPeer) {
 
 export func bytesToHex(bytes) {
     let hex = ""
-    for (let i = 0; i < bytes.length; i = i + 1) {
+    for (let i = 0; i < bytes.length; i += 1) {
         hex = hex + bytes[i].toString(16).padStart(2, "0")
     }
     return hex

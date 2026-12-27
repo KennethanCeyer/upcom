@@ -117,12 +117,7 @@ func main() -> int {
 </html>"""
     file.writeAll("web_ui/dist/index.html", html)
 
-    cssMod = buildBase64BundleModule(
-        "##! Auto-generated build-time CSS bundle from `web_ui/dist/app.css` (`up run scripts/build_web_ui.up`). Do not edit by hand.",
-        "webBundleCssPart",
-        "webBundleCss",
-        cssSrc
-    )
+    cssMod = "##! Auto-generated build-time CSS bundle from `web_ui/src/styles.css` (`up run scripts/build_web_ui.up`). Do not edit by hand.\n\n## Returns the compile-time embedded CSS bundle from `web_ui/src/styles.css`.\n## @returns UTF-8 stylesheet string.\nfunc webBundleCss() -> str {\n    return @embed(\"../../web_ui/src/styles.css\")\n}\n"
     jsMod = buildBase64BundleModule(
         "##! Auto-generated build-time JS bundle from `web_ui/dist/app.js` (`up run scripts/build_web_ui.up`). Do not edit by hand.",
         "webBundleJsPart",

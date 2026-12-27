@@ -298,7 +298,7 @@ Converts a lowercase or uppercase hex character byte into its 4-bit nibble (`0..
 func totpHexToBytes(hexStr: str) -> List<int>
 ```
 
-Decodes a hex string into a list of raw byte values (`0..255`).
+Decodes a hex string into a list of raw byte values (`0..255`) using native `bytes.fromHex`.
 
 | Parameter | Description |
 | --- | --- |
@@ -312,7 +312,7 @@ Decodes a hex string into a list of raw byte values (`0..255`).
 func totpBytesToHex(data: List<int>) -> str
 ```
 
-Encodes a list of byte values (`0..255`) into a lowercase hexadecimal string.
+Encodes a list of byte values (`0..255`) into a lowercase hexadecimal string using native `bytes.fromList(...).toHex()`.
 
 | Parameter | Description |
 | --- | --- |
@@ -326,7 +326,7 @@ Encodes a list of byte values (`0..255`) into a lowercase hexadecimal string.
 func totpBase32Encode(data: List<int>) -> str
 ```
 
-Encodes a list of raw bytes into an RFC 4648 Base32 string without padding using native `encoding.base32EncodeBytes`.
+Encodes a list of raw bytes into an RFC 4648 Base32 string without padding using native `bytes.fromList` + `encoding.base32EncodeBytes`.
 
 | Parameter | Description |
 | --- | --- |
@@ -378,7 +378,7 @@ Formats a Base32 secret into readable 4-character groups for manual entry.
 func totpHmacSha1(keyBytes: List<int>, msgBytes: List<int>) -> List<int>
 ```
 
-Computes RFC 2104 HMAC-SHA1 over raw key bytes and message bytes using native `crypto.hmacSha1Bytes`.
+Computes RFC 2104 HMAC-SHA1 over raw key bytes and message bytes using native `bytes.fromList` + `crypto.hmacSha1Bytes`.
 
 | Parameter | Description |
 | --- | --- |

@@ -182,14 +182,6 @@ Handles one JSON-RPC 2.0 request line and returns the JSON-RPC response string (
 
 **Returns:** JSON-RPC 2.0 response line, or empty string for notifications.
 
-### `upcomMcpPosixPoll`
-
-```up
-func upcomMcpPosixPoll(fds: Ptr, nfds: int32, timeoutMs: int32) -> int32
-```
-
-POSIX `poll(2)` binding used to check stdin readiness without blocking active peer I/O.
-
 ### `upcomMcpStdinReady`
 
 ```up
@@ -202,7 +194,7 @@ Checks whether standard input has readable data or EOF within `timeoutMs` millis
 | --- | --- |
 | `timeoutMs` | Poll timeout in milliseconds. |
 
-**Returns:** True when stdin is ready to read (or on platforms without POSIX `poll`).
+**Returns:** True when stdin is ready to read (or on platforms without non-blocking stdin poll).
 
 ### `upcomMcpPumpWhileWaitingStdin`
 
@@ -1916,7 +1908,7 @@ Converts a lowercase/uppercase hex digit byte to 0..15, or -1 if invalid.
 func codeBytesToHex(data: List<int>) -> str
 ```
 
-Encodes raw bytes (0..255) into lowercase hexadecimal string.
+Encodes raw bytes (0..255) into lowercase hexadecimal string using native `bytes.fromList(...).toHex()`.
 
 | Parameter | Description |
 | --- | --- |
@@ -1930,7 +1922,7 @@ Encodes raw bytes (0..255) into lowercase hexadecimal string.
 func codeHexToBytes(hex: str) -> List<int>
 ```
 
-Decodes a hexadecimal string into a byte list, returning empty list on invalid input.
+Decodes a hexadecimal string into a byte list using native `bytes.fromHex`, returning empty list on invalid input.
 
 | Parameter | Description |
 | --- | --- |
@@ -4348,7 +4340,7 @@ Converts a lowercase or uppercase hex character byte into its 4-bit nibble (`0..
 func totpHexToBytes(hexStr: str) -> List<int>
 ```
 
-Decodes a hex string into a list of raw byte values (`0..255`).
+Decodes a hex string into a list of raw byte values (`0..255`) using native `bytes.fromHex`.
 
 | Parameter | Description |
 | --- | --- |
@@ -4362,7 +4354,7 @@ Decodes a hex string into a list of raw byte values (`0..255`).
 func totpBytesToHex(data: List<int>) -> str
 ```
 
-Encodes a list of byte values (`0..255`) into a lowercase hexadecimal string.
+Encodes a list of byte values (`0..255`) into a lowercase hexadecimal string using native `bytes.fromList(...).toHex()`.
 
 | Parameter | Description |
 | --- | --- |
@@ -4376,7 +4368,7 @@ Encodes a list of byte values (`0..255`) into a lowercase hexadecimal string.
 func totpBase32Encode(data: List<int>) -> str
 ```
 
-Encodes a list of raw bytes into an RFC 4648 Base32 string without padding using native `encoding.base32EncodeBytes`.
+Encodes a list of raw bytes into an RFC 4648 Base32 string without padding using native `bytes.fromList` + `encoding.base32EncodeBytes`.
 
 | Parameter | Description |
 | --- | --- |
@@ -4428,7 +4420,7 @@ Formats a Base32 secret into readable 4-character groups for manual entry.
 func totpHmacSha1(keyBytes: List<int>, msgBytes: List<int>) -> List<int>
 ```
 
-Computes RFC 2104 HMAC-SHA1 over raw key bytes and message bytes using native `crypto.hmacSha1Bytes`.
+Computes RFC 2104 HMAC-SHA1 over raw key bytes and message bytes using native `bytes.fromList` + `crypto.hmacSha1Bytes`.
 
 | Parameter | Description |
 | --- | --- |
@@ -4942,7 +4934,7 @@ Formats the compact stderr notice shown when a newer upcom release is available.
 func updFetchText(url: str) -> str
 ```
 
-Fetches UTF-8 text from an HTTP(S) URL, local file path, or test mock override.
+Fetches UTF-8 text from an HTTP(S) URL, local file path, or test mock override using native `http.downloadFile`.
 
 ### `updCopyFile`
 
@@ -4958,7 +4950,7 @@ Copies a binary-safe local file from `srcPath` to `destPath`.
 func updDownloadFile(url: str, destPath: str) -> bool
 ```
 
-Downloads an artifact from `url` (or copies a `file://` local artifact) to `destPath`.
+Downloads an artifact from `url` (or copies a `file://` local artifact) to `destPath` using native `http.downloadFile`.
 
 ### `updRefreshCacheSync`
 
@@ -6898,14 +6890,6 @@ Constructs an empty DirStreamResult.
 
 ## Functions
 
-### `dirWinGetFileAttributes`
-
-```up
-func dirWinGetFileAttributes(filePath: str) -> int32
-```
-
-Windows `GetFileAttributesA` binding for symlink / reparse point detection.
-
 ### `dirValidateRelPath`
 
 ```up
@@ -6926,7 +6910,7 @@ Validates that `relPath` is a strictly contained, portable relative path with ze
 func dirIsSymlink(fullPath: str) -> bool
 ```
 
-Checks whether `fullPath` is a symbolic link or Windows reparse point using native `file.isSymlink` / `GetFileAttributesA`.
+Checks whether `fullPath` is a symbolic link or Windows reparse point using native `file.isSymlink`.
 
 | Parameter | Description |
 | --- | --- |
@@ -7942,14 +7926,6 @@ func ipcCConnect(fd: int32, addr: Ptr, addrlen: int32) -> int32
 ```
 
 POSIX `connect(2)` binding for connecting to a peer Unix Domain Socket.
-
-### `ipcCUnlink`
-
-```up
-func ipcCUnlink(sockPath: str) -> int32
-```
-
-POSIX `unlink(2)` binding for removing stale Unix Domain Socket paths before bind or on close.
 
 ### `ipcCSetsockopt`
 
@@ -10176,29 +10152,9 @@ Replaces the active peer roster displayed to connected web clients.
 
 Source: `src/web/ui_bundle_css.up`
 
-Auto-generated build-time CSS bundle from `web_ui/dist/app.css` (`up run scripts/build_web_ui.up`). Do not edit by hand.
+Auto-generated build-time CSS bundle from `web_ui/src/styles.css` (`up run scripts/build_web_ui.up`). Do not edit by hand.
 
 ## Functions
-
-### `webBundleCssPart1`
-
-```up
-func webBundleCssPart1() -> str
-```
-
-Returns base64 bundle chunk 1 of 2.
-
-**Returns:** Encoded chunk string.
-
-### `webBundleCssPart2`
-
-```up
-func webBundleCssPart2() -> str
-```
-
-Returns base64 bundle chunk 2 of 2.
-
-**Returns:** Encoded chunk string.
 
 ### `webBundleCss`
 
@@ -10206,9 +10162,9 @@ Returns base64 bundle chunk 2 of 2.
 func webBundleCss() -> str
 ```
 
-Decodes and returns the complete build-time bundled asset string.
+Returns the compile-time embedded CSS bundle from `web_ui/src/styles.css`.
 
-**Returns:** Decoded UTF-8 asset string.
+**Returns:** UTF-8 stylesheet string.
 
 ---
 

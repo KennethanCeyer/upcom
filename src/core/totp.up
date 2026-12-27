@@ -28,69 +28,43 @@ func totpHexNibble(b: int) -> int {
     return -1
 }
 
-## Decodes a hex string into a list of raw byte values (`0..255`).
+## Decodes a hex string into a list of raw byte values (`0..255`) using native `bytes.fromHex`.
 ## @param hexStr Even-length hexadecimal string.
 ## @returns Byte list (empty if invalid).
 func totpHexToBytes(hexStr: str) -> List<int> {
-    out = List<int>()
     n = len(hexStr)
-    if n % 2 != 0 { return out }
-    i = 0
-    while i < n {
-        hi = totpHexNibble(hexStr.byteAt(i))
-        lo = totpHexNibble(hexStr.byteAt(i + 1))
-        if hi < 0 || lo < 0 {
-            out.clear()
-            return out
-        }
-        out.push((hi << 4) | lo)
-        i += 2
+    if n == 0 || n % 2 != 0 { return List<int>() }
+    for i in range(n) {
+        if totpHexNibble(hexStr.byteAt(i)) < 0 { return List<int>() }
     }
-    return out
+    return bytes.fromHex(hexStr).toList()
 }
 
-## Encodes a list of byte values (`0..255`) into a lowercase hexadecimal string.
+## Encodes a list of byte values (`0..255`) into a lowercase hexadecimal string using native `bytes.fromList(...).toHex()`.
 ## @param data Raw bytes list.
 ## @returns Lowercase hex string.
 func totpBytesToHex(data: List<int>) -> str {
-    digits = "0123456789abcdef"
-    sb = StrBuf()
-    for i in range(len(data)) {
-        b = data[i] & 255
-        sb.appendByte(byte(digits.byteAt((b >> 4) & 15)))
-        sb.appendByte(byte(digits.byteAt(b & 15)))
-    }
-    return sb.str()
+    return bytes.fromList(data).toHex()
 }
 
-## Encodes a list of raw bytes into an RFC 4648 Base32 string without padding using native `encoding.base32EncodeBytes`.
+## Encodes a list of raw bytes into an RFC 4648 Base32 string without padding using native `bytes.fromList` + `encoding.base32EncodeBytes`.
 ## @param data Raw bytes list (`0..255`).
 ## @returns Uppercase Base32 string.
 func totpBase32Encode(data: List<int>) -> str {
-    n = len(data)
-    buf = bytes.alloc(n)
-    for i in range(n) {
-        buf.set(i, data[i] & 255)
-    }
-    return encoding.base32EncodeBytes(buf).replace("=", "")
+    return encoding.base32EncodeBytes(bytes.fromList(data)).replace("=", "")
 }
 
 ## Decodes an RFC 4648 Base32 string (ignoring spaces, hyphens, case, and `=` padding) into raw bytes using native `encoding.base32DecodeBytes`.
 ## @param input Base32-encoded secret.
 ## @returns Decoded byte list (empty on invalid character or empty input).
 func totpBase32Decode(input: str) -> List<int> {
-    out = List<int>()
     clean = input.toUpper().replace(" ", "").replace("-", "").replace("=", "").replace("\t", "").replace("\n", "").replace("\r", "")
-    if clean == "" { return out }
+    if clean == "" { return List<int>() }
     try {
-        dec = encoding.base32DecodeBytes(clean)
-        for i in range(dec.len()) {
-            out.push(dec.get(i))
-        }
+        return encoding.base32DecodeBytes(clean).toList()
     } catch {
-        out.clear()
+        return List<int>()
     }
-    return out
 }
 
 ## Generates a fresh 160-bit CSPRNG Base32 TOTP secret compatible with Google Authenticator and KeePassXC.
@@ -112,19 +86,12 @@ func totpFormatSecret(secret: str) -> str {
     return sb.str()
 }
 
-## Computes RFC 2104 HMAC-SHA1 over raw key bytes and message bytes using native `crypto.hmacSha1Bytes`.
+## Computes RFC 2104 HMAC-SHA1 over raw key bytes and message bytes using native `bytes.fromList` + `crypto.hmacSha1Bytes`.
 ## @param keyBytes Secret key bytes.
 ## @param msgBytes Message bytes.
 ## @returns 20-byte HMAC-SHA1 tag.
 func totpHmacSha1(keyBytes: List<int>, msgBytes: List<int>) -> List<int> {
-    kb = bytes.alloc(len(keyBytes))
-    for i in range(len(keyBytes)) { kb.set(i, keyBytes[i] & 255) }
-    mb = bytes.alloc(len(msgBytes))
-    for i in range(len(msgBytes)) { mb.set(i, msgBytes[i] & 255) }
-    dig = crypto.hmacSha1Bytes(kb, mb)
-    out = List<int>()
-    for i in range(dig.len()) { out.push(dig.get(i)) }
-    return out
+    return crypto.hmacSha1Bytes(bytes.fromList(keyBytes), bytes.fromList(msgBytes)).toList()
 }
 
 ## Computes an RFC 4226 HOTP code (SHA-1) for `secretBase32` and 64-bit `counter`.

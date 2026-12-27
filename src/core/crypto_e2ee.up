@@ -2,6 +2,7 @@
 
 import c
 import crypto
+import strings
 import AeadScratch, aeadHexToBytes32, aeadChacha20Block, aeadPoly1305Tag, aeadConstEqPtr, aeadSealRaw, aeadOpenRaw, aeadFrameMagic, aeadHeaderBytes, aeadTagBytes from core.aead_bin
 import evpCtxNew, evpCtxFree, evpCipherChacha, evpCtxInitKey, evpCtxSealNonce, evpCtxOpenNonce from core.sha256_raw
 
@@ -168,11 +169,7 @@ class E2eeSession {
     ## @param tid Transfer identifier.
     ## @returns 32-bit unsigned integer hash.
     func tidNonceSalt(tid: str) -> int {
-        h = 2166136261
-        for i in range(len(tid)) {
-            h = ((h ^ (tid.byteAt(i) & 255)) * 16777619) & 4294967295
-        }
-        return h
+        return strings.fnv1a32(tid)
     }
 
     ## Encrypts a raw file chunk end-to-end with `roomDataKey` (RFC 8439 ChaCha20-Poly1305) bound to `(tid, chunkIdx)` and header AAD.

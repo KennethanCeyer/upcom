@@ -67,14 +67,6 @@ Constructs an empty DirStreamResult.
 
 ## Functions
 
-### `dirWinGetFileAttributes`
-
-```up
-func dirWinGetFileAttributes(filePath: str) -> int32
-```
-
-Windows `GetFileAttributesA` binding for symlink / reparse point detection.
-
 ### `dirValidateRelPath`
 
 ```up
@@ -95,7 +87,7 @@ Validates that `relPath` is a strictly contained, portable relative path with ze
 func dirIsSymlink(fullPath: str) -> bool
 ```
 
-Checks whether `fullPath` is a symbolic link or Windows reparse point using native `file.isSymlink` / `GetFileAttributesA`.
+Checks whether `fullPath` is a symbolic link or Windows reparse point using native `file.isSymlink`.
 
 | Parameter | Description |
 | --- | --- |

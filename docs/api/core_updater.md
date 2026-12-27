@@ -326,7 +326,7 @@ Formats the compact stderr notice shown when a newer upcom release is available.
 func updFetchText(url: str) -> str
 ```
 
-Fetches UTF-8 text from an HTTP(S) URL, local file path, or test mock override.
+Fetches UTF-8 text from an HTTP(S) URL, local file path, or test mock override using native `http.downloadFile`.
 
 ### `updCopyFile`
 
@@ -342,7 +342,7 @@ Copies a binary-safe local file from `srcPath` to `destPath`.
 func updDownloadFile(url: str, destPath: str) -> bool
 ```
 
-Downloads an artifact from `url` (or copies a `file://` local artifact) to `destPath`.
+Downloads an artifact from `url` (or copies a `file://` local artifact) to `destPath` using native `http.downloadFile`.
 
 ### `updRefreshCacheSync`
 

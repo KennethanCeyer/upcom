@@ -35,9 +35,6 @@ class IpcEndpoint {
     ## POSIX `connect(2)` binding for connecting to a peer Unix Domain Socket.
     @c.extern(sym = "connect")
     func ipcCConnect(fd: int32, addr: Ptr, addrlen: int32) -> int32
-    ## POSIX `unlink(2)` binding for removing stale Unix Domain Socket paths before bind or on close.
-    @c.extern(sym = "unlink")
-    func ipcCUnlink(sockPath: str) -> int32
     ## POSIX `setsockopt(2)` binding for tuning Unix Domain Socket buffer sizes.
     @c.extern(sym = "setsockopt")
     func ipcCSetsockopt(fd: int32, level: int32, optname: int32, optval: Ptr, optlen: int32) -> int32
@@ -146,7 +143,7 @@ func ipcMakeSockaddrUn(sockPath: str) -> CMem {
 func ipcListen(sockPath: str, backlog: int) -> int {
     if !ipcSupported() { return -1 }
     if sockPath == "" || len(sockPath) > 100 { return -1 }
-    ipcCUnlink(sockPath)
+    _ = file.remove(sockPath)
     fd = ipcCSocket(1, 1, 0)
     if fd < 0 { return -1 }
     addr = ipcMakeSockaddrUn(sockPath)
@@ -161,7 +158,7 @@ func ipcListen(sockPath: str, backlog: int) -> int {
     if bl <= 0 { bl = 64 }
     if ipcCListen(fd, bl) != 0 {
         net.closeFd(fd)
-        ipcCUnlink(sockPath)
+        _ = file.remove(sockPath)
         return -1
     }
     ipcTuneBuffers(fd)
@@ -192,5 +189,5 @@ func ipcConnect(sockPath: str) -> int {
 ## @param sockPath Socket file path to unlink.
 func ipcUnlink(sockPath: str) -> nil {
     if !ipcSupported() || sockPath == "" { return }
-    ipcCUnlink(sockPath)
+    _ = file.remove(sockPath)
 }

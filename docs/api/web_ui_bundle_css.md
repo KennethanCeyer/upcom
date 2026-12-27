@@ -2,29 +2,9 @@
 
 Source: `src/web/ui_bundle_css.up`
 
-Auto-generated build-time CSS bundle from `web_ui/dist/app.css` (`up run scripts/build_web_ui.up`). Do not edit by hand.
+Auto-generated build-time CSS bundle from `web_ui/src/styles.css` (`up run scripts/build_web_ui.up`). Do not edit by hand.
 
 ## Functions
-
-### `webBundleCssPart1`
-
-```up
-func webBundleCssPart1() -> str
-```
-
-Returns base64 bundle chunk 1 of 2.
-
-**Returns:** Encoded chunk string.
-
-### `webBundleCssPart2`
-
-```up
-func webBundleCssPart2() -> str
-```
-
-Returns base64 bundle chunk 2 of 2.
-
-**Returns:** Encoded chunk string.
 
 ### `webBundleCss`
 
@@ -32,7 +12,7 @@ Returns base64 bundle chunk 2 of 2.
 func webBundleCss() -> str
 ```
 
-Decodes and returns the complete build-time bundled asset string.
+Returns the compile-time embedded CSS bundle from `web_ui/src/styles.css`.
 
-**Returns:** Decoded UTF-8 asset string.
+**Returns:** UTF-8 stylesheet string.
 

@@ -178,14 +178,6 @@ Handles one JSON-RPC 2.0 request line and returns the JSON-RPC response string (
 
 **Returns:** JSON-RPC 2.0 response line, or empty string for notifications.
 
-### `upcomMcpPosixPoll`
-
-```up
-func upcomMcpPosixPoll(fds: Ptr, nfds: int32, timeoutMs: int32) -> int32
-```
-
-POSIX `poll(2)` binding used to check stdin readiness without blocking active peer I/O.
-
 ### `upcomMcpStdinReady`
 
 ```up
@@ -198,7 +190,7 @@ Checks whether standard input has readable data or EOF within `timeoutMs` millis
 | --- | --- |
 | `timeoutMs` | Poll timeout in milliseconds. |
 
-**Returns:** True when stdin is ready to read (or on platforms without POSIX `poll`).
+**Returns:** True when stdin is ready to read (or on platforms without non-blocking stdin poll).
 
 ### `upcomMcpPumpWhileWaitingStdin`
 

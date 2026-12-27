@@ -63,14 +63,6 @@ func ipcCConnect(fd: int32, addr: Ptr, addrlen: int32) -> int32
 
 POSIX `connect(2)` binding for connecting to a peer Unix Domain Socket.
 
-### `ipcCUnlink`
-
-```up
-func ipcCUnlink(sockPath: str) -> int32
-```
-
-POSIX `unlink(2)` binding for removing stale Unix Domain Socket paths before bind or on close.
-
 ### `ipcCSetsockopt`
 
 ```up

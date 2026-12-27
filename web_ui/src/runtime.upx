@@ -33,7 +33,7 @@ func _scheduleRender() {
 export func useState(initial) {
     const path = _curPath
     const idx = _hookIdx
-    _hookIdx = _hookIdx + 1
+    _hookIdx += 1
     if !_hookStore[path] { _hookStore[path] = [] }
     const slots = _hookStore[path]
     if slots.length <= idx {
@@ -53,7 +53,7 @@ export func useState(initial) {
 export func useRef(initial) {
     const path = _curPath
     const idx = _hookIdx
-    _hookIdx = _hookIdx + 1
+    _hookIdx += 1
     if !_hookStore[path] { _hookStore[path] = [] }
     const slots = _hookStore[path]
     if slots.length <= idx {
@@ -65,7 +65,7 @@ export func useRef(initial) {
 export func useEffect(fn, deps) {
     const path = _curPath
     const idx = _hookIdx
-    _hookIdx = _hookIdx + 1
+    _hookIdx += 1
     if !_hookStore[path] { _hookStore[path] = [] }
     const slots = _hookStore[path]
     const prev = slots[idx]
@@ -73,7 +73,7 @@ export func useEffect(fn, deps) {
     if prev && deps !== undefined && prev.deps !== undefined {
         if deps.length === prev.deps.length {
             changed = false
-            for (let i = 0; i < deps.length; i = i + 1) {
+            for (let i = 0; i < deps.length; i += 1) {
                 if deps[i] !== prev.deps[i] { changed = true; break }
             }
         }
@@ -89,9 +89,9 @@ func _normalizeChildren(raw) {
     const out = []
     if raw === null || raw === undefined || raw === false || raw === true { return out }
     if Array.isArray(raw) {
-        for (let i = 0; i < raw.length; i = i + 1) {
+        for (let i = 0; i < raw.length; i += 1) {
             const sub = _normalizeChildren(raw[i])
-            for (let j = 0; j < sub.length; j = j + 1) { out.push(sub[j]) }
+            for (let j = 0; j < sub.length; j += 1) { out.push(sub[j]) }
         }
         return out
     }
@@ -109,7 +109,7 @@ func _expand(vnode, path) {
     if vnode.type === Fragment {
         const kids = _normalizeChildren(vnode.props ? vnode.props.children : null)
         const expanded = []
-        for (let i = 0; i < kids.length; i = i + 1) {
+        for (let i = 0; i < kids.length; i += 1) {
             const e = _expand(kids[i], path + "/f" + i)
             if e !== null { expanded.push(e) }
         }
@@ -128,12 +128,12 @@ func _expand(vnode, path) {
     const props = vnode.props || {}
     const kids = _normalizeChildren(props.children)
     const expanded = []
-    for (let i = 0; i < kids.length; i = i + 1) {
+    for (let i = 0; i < kids.length; i += 1) {
         const k = kids[i] && kids[i].props && kids[i].props.key !== undefined ? String(kids[i].props.key) : String(i)
         const e = _expand(kids[i], path + "/" + k)
         if e === null { continue }
         if e.kind === "frag" {
-            for (let j = 0; j < e.children.length; j = j + 1) { expanded.push(e.children[j]) }
+            for (let j = 0; j < e.children.length; j += 1) { expanded.push(e.children[j]) }
         } else {
             expanded.push(e)
         }
@@ -167,7 +167,7 @@ func _setProp(el, key, val, prevVal) {
     }
     if key === "style" && val && typeof val === "object" {
         const sk = Object.keys(val)
-        for (let i = 0; i < sk.length; i = i + 1) {
+        for (let i = 0; i < sk.length; i += 1) {
             el.style[sk[i]] = val[sk[i]]
         }
         return
@@ -202,10 +202,10 @@ func _createDom(node) {
     }
     const el = document.createElement(node.tag)
     const keys = Object.keys(node.props)
-    for (let i = 0; i < keys.length; i = i + 1) {
+    for (let i = 0; i < keys.length; i += 1) {
         _setProp(el, keys[i], node.props[keys[i]], undefined)
     }
-    for (let i = 0; i < node.children.length; i = i + 1) {
+    for (let i = 0; i < node.children.length; i += 1) {
         el.appendChild(_createDom(node.children[i]))
     }
     el.__upxNode = node
@@ -228,19 +228,19 @@ func _patch(parent, dom, prev, next) {
         return dom
     }
     const pKeys = Object.keys(prev.props)
-    for (let i = 0; i < pKeys.length; i = i + 1) {
+    for (let i = 0; i < pKeys.length; i += 1) {
         const k = pKeys[i]
         if !(k in next.props) {
             _setProp(dom, k, undefined, prev.props[k])
         }
     }
     const nKeys = Object.keys(next.props)
-    for (let i = 0; i < nKeys.length; i = i + 1) {
+    for (let i = 0; i < nKeys.length; i += 1) {
         const k = nKeys[i]
         _setProp(dom, k, next.props[k], prev.props[k])
     }
     const maxLen = Math.max(prev.children.length, next.children.length)
-    for (let i = 0; i < maxLen; i = i + 1) {
+    for (let i = 0; i < maxLen; i += 1) {
         const pChild = i < prev.children.length ? prev.children[i] : null
         const nChild = i < next.children.length ? next.children[i] : null
         const cDom = dom.childNodes[i] || null
@@ -262,7 +262,7 @@ func _flushRender() {
     const nextKids = expanded === null ? [] : (expanded.kind === "frag" ? expanded.children : [expanded])
     const prevKids = _prevTree ? _prevTree.children : []
     const maxLen = Math.max(prevKids.length, nextKids.length)
-    for (let i = 0; i < maxLen; i = i + 1) {
+    for (let i = 0; i < maxLen; i += 1) {
         const pChild = i < prevKids.length ? prevKids[i] : null
         const nChild = i < nextKids.length ? nextKids[i] : null
         const cDom = _rootContainer.childNodes[i] || null
@@ -274,7 +274,7 @@ func _flushRender() {
     _prevTree = { kind: "frag", children: nextKids }
     const effects = _pendingEffects
     _pendingEffects = []
-    for (let i = 0; i < effects.length; i = i + 1) {
+    for (let i = 0; i < effects.length; i += 1) {
         const ef = effects[i]
         if typeof ef.rec.cleanup === "function" {
             try { ef.rec.cleanup() } catch (e) {}

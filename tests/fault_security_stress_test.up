@@ -1,6 +1,5 @@
 ##! Strict fault-injection (40% TCP cut & resume), adversarial directory/symlink security, adaptive compression, room ACL, CLI pipe/JSON, 52MB+ O(1)-RAM streaming, and 10-peer concurrency stress tests.
 
-import c
 import os
 import net
 import file
@@ -415,8 +414,10 @@ test "directory streaming: adaptive deflate/zstd compression, metadata preservat
     # Create a real symlink inside srcDir pointing outside (POSIX)
     plat = os.platform().toLower()
     if plat != "windows" && plat != "win32" {
-        _ = process.exec("ln -sf /etc/hosts '" + path.join(srcDir, "evil_link") + "'")
-        assert(dirIsSymlink(path.join(srcDir, "evil_link")))
+        evilLink = path.join(srcDir, "evil_link")
+        _ = file.remove(evilLink)
+        assert(file.symlink("/etc/hosts", evilLink))
+        assert(dirIsSymlink(evilLink))
     }
 
     packed = dirPackBundle(srcDir, "deflate")
@@ -463,7 +464,9 @@ test "directory streaming: adaptive deflate/zstd compression, metadata preservat
         escapeTarget = path.join(tmpDir, "outside")
         file.mkdirAll(symDst)
         file.mkdirAll(escapeTarget)
-        _ = process.exec("ln -sf '" + escapeTarget + "' '" + path.join(symDst, "sub") + "'")
+        subLink = path.join(symDst, "sub")
+        _ = file.remove(subLink)
+        assert(file.symlink(escapeTarget, subLink))
         symBundle = makeMaliciousUpdrBundle("sub/escaped.txt", "pwned")
         sr = dirUnpackBundleSafe(symBundle, symDst)
         assert(!sr.ok)

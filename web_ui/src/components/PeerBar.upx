@@ -2,7 +2,7 @@
 
 export func PeerBar({ peers, target, onSelect }) {
     const items = ["all"]
-    for (let i = 0; i < peers.length; i = i + 1) {
+    for (let i = 0; i < peers.length; i += 1) {
         items.push(peers[i])
     }
     return (

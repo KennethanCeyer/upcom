@@ -160,11 +160,10 @@ test "upcom updater: end-to-end upgrade flow, sha256 verification, layouts, and 
     archiveName = updAssetName("v0.5.0", osName, archName)
 
     fakeBin = path.join(pkgDir, binName)
-    _ = file.writeAll(fakeBin, "#!/bin/sh\necho 'upcom 0.5.0'\n")
+    fakeBinBody = "#!/bin/sh\necho 'upcom 0.5.0'\n"
+    _ = file.writeAll(fakeBin, fakeBinBody)
     archivePath = path.join(tmp, archiveName)
-    tarBin = "tar"
-    if os.platform() == "windows" { tarBin = "C:\\Windows\\System32\\tar.exe" }
-    assert(process.run([tarBin, "-czf", archivePath, "-C", pkgDir, binName]).ok())
+    assert(file.writeBytes(archivePath, compress.gzipCompress(compress.tarPack([binName], [bytes.fromStr(fakeBinBody)]))) >= 0)
 
     digest = updComputeFileSha256(archivePath)
     assertEq(len(digest), 64)
@@ -220,7 +219,7 @@ test "upcom updater: end-to-end upgrade flow, sha256 verification, layouts, and 
     _ = file.mkdirAll(emptyDir)
     _ = file.writeAll(path.join(emptyDir, "README.txt"), "hi")
     emptyTar = path.join(tmp, "upcom-v0.5.3-" + osName + "-" + archName + ".tar.gz")
-    assert(process.run([tarBin, "-czf", emptyTar, "-C", emptyDir, "README.txt"]).ok())
+    assert(file.writeBytes(emptyTar, compress.gzipCompress(compress.tarPack(["README.txt"], [bytes.fromStr("hi")]))) >= 0)
     _ = os.setEnv("UPCOM_UPDATE_MOCK_JSON", "[{\"tag_name\":\"v0.5.3\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"upcom-v0.5.3-" + osName + "-" + archName + ".tar.gz\",\"browser_download_url\":\"" + emptyTar + "\"}]}]")
     assertEq(cmdDispatch(["upgrade", "--pre"]), 1)
 
