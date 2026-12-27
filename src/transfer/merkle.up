@@ -168,8 +168,8 @@ func merkleFileRoot(localPath: str, chunkBytes: int) -> str {
 class TransferWindow {
     chunkTotal: int
     windowSize: int
-    acked: Map<int, int>
-    inFlight: Map<int, int>
+    acked: Set<int>
+    inFlight: Set<int>
     retryQueue: List<int>
     nextIdx: int
     retransmits: int
@@ -182,8 +182,8 @@ class TransferWindow {
         if this.chunkTotal < 0 { this.chunkTotal = 0 }
         this.windowSize = windowSize
         if this.windowSize <= 0 { this.windowSize = 8 }
-        this.acked = Map<int, int>()
-        this.inFlight = Map<int, int>()
+        this.acked = Set<int>()
+        this.inFlight = Set<int>()
         this.retryQueue = List<int>()
         this.nextIdx = 0
         this.retransmits = 0
@@ -195,7 +195,7 @@ class TransferWindow {
         for i in range(len(completedIndices)) {
             idx = completedIndices[i]
             if idx >= 0 && idx < this.chunkTotal {
-                this.acked[idx] = 1
+                this.acked.add(idx)
                 if this.inFlight.has(idx) { this.inFlight.delete(idx) }
             }
         }
@@ -209,7 +209,7 @@ class TransferWindow {
             rIdx = this.retryQueue[0]
             this.retryQueue.remove(0)
             if !this.acked.has(rIdx) && !this.inFlight.has(rIdx) {
-                this.inFlight[rIdx] = 1
+                this.inFlight.add(rIdx)
                 this.retransmits += 1
                 batch.push(rIdx)
             }
@@ -218,7 +218,7 @@ class TransferWindow {
             cIdx = this.nextIdx
             this.nextIdx += 1
             if this.acked.has(cIdx) || this.inFlight.has(cIdx) { continue }
-            this.inFlight[cIdx] = 1
+            this.inFlight.add(cIdx)
             batch.push(cIdx)
         }
         return batch
@@ -231,7 +231,7 @@ class TransferWindow {
         if idx < 0 || idx >= this.chunkTotal { return false }
         if this.inFlight.has(idx) { this.inFlight.delete(idx) }
         if this.acked.has(idx) { return false }
-        this.acked[idx] = 1
+        this.acked.add(idx)
         return true
     }
 

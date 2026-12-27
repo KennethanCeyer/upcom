@@ -47,7 +47,7 @@ class WireEnvelope {
 ## Bounded FIFO deduplication cache tracking recent message identifiers to drop duplicates across session reconnects.
 class ProtoDeduper {
     maxEntries: int
-    seen: Map<str, int>
+    seen: Set<str>
     order: List<str>
 
     ## Initializes a bounded message deduplicator.
@@ -55,7 +55,7 @@ class ProtoDeduper {
     func init(maxEntries: int) {
         this.maxEntries = maxEntries
         if this.maxEntries <= 0 { this.maxEntries = 256 }
-        this.seen = Map<str, int>()
+        this.seen = Set<str>()
         this.order = List<str>()
     }
 
@@ -66,7 +66,7 @@ class ProtoDeduper {
     func accept(key: str) -> bool {
         if key == "" { return true }
         if this.seen.has(key) { return false }
-        this.seen[key] = 1
+        this.seen.add(key)
         this.order.push(key)
         if len(this.order) > this.maxEntries {
             oldest = this.order[0]
@@ -78,7 +78,7 @@ class ProtoDeduper {
 
     ## Clears all recorded message identifiers.
     func clear() -> nil {
-        this.seen = Map<str, int>()
+        this.seen = Set<str>()
         this.order.clear()
     }
 }
@@ -155,9 +155,9 @@ func protoDefaultPeerName(hostname: str, ip: str) -> str {
 ## @returns Guaranteed unique peer handle.
 func protoUniquePeerName(requested: str, existing: List<str>) -> str {
     base = protoSanitizePeerName(requested)
-    taken = Map<str, int>()
+    taken = Set<str>()
     for i in range(len(existing)) {
-        taken[existing[i]] = 1
+        taken.add(existing[i])
     }
     if !taken.has(base) { return base }
     suffix = 2

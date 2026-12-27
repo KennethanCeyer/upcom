@@ -12,7 +12,7 @@ class WebBridgeState {
     webPeers: List<str>
     messages: List<str>
     outboundQueue: List<str>
-    bannedPeers: Map<str, int>
+    bannedPeers: Set<str>
     paused: bool
     twoFactorRequired: bool
     totpFilePath: str
@@ -32,7 +32,7 @@ class WebBridgeState {
         this.webPeers = List<str>()
         this.messages = List<str>()
         this.outboundQueue = List<str>()
-        this.bannedPeers = Map<str, int>()
+        this.bannedPeers = Set<str>()
         this.paused = false
         this.twoFactorRequired = false
         this.totpFilePath = ""

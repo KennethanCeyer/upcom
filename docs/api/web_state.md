@@ -26,7 +26,7 @@ Shared in-memory bridge state connecting the uplift HTTP API with the active gro
 | `webPeers` | `webPeers: List<str>` |
 | `messages` | `messages: List<str>` |
 | `outboundQueue` | `outboundQueue: List<str>` |
-| `bannedPeers` | `bannedPeers: Map<str,int>` |
+| `bannedPeers` | `bannedPeers: Set<str>` |
 | `paused` | `paused: bool` |
 | `twoFactorRequired` | `twoFactorRequired: bool` |
 | `totpFilePath` | `totpFilePath: str` |

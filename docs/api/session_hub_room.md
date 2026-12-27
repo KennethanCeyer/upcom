@@ -58,9 +58,9 @@ Multi-recipient room access control policy managing pause state, allowlists, den
 | `paused` | `paused: bool` |
 | `accessMode` | `accessMode: str` |
 | `maxPeers` | `maxPeers: int` |
-| `allowedPeers` | `allowedPeers: Map<str,int>` |
-| `bannedPeers` | `bannedPeers: Map<str,int>` |
-| `bannedIps` | `bannedIps: Map<str,int>` |
+| `allowedPeers` | `allowedPeers: Set<str>` |
+| `bannedPeers` | `bannedPeers: Set<str>` |
+| `bannedIps` | `bannedIps: Set<str>` |
 
 #### `init`
 

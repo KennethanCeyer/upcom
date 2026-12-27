@@ -21,7 +21,7 @@ const SCENARIOS = [
 ]
 
 func resolvePreset(presetId) {
-    for (let i = 0; i < IP_PRESETS.length; i = i + 1) {
+    for (let i = 0; i < IP_PRESETS.length; i += 1) {
         if IP_PRESETS[i].id === presetId {
             return IP_PRESETS[i]
         }

@@ -20,8 +20,8 @@ Sliding-window chunk transfer scheduler supporting parallel batches, resume skip
 | --- | --- |
 | `chunkTotal` | `chunkTotal: int` |
 | `windowSize` | `windowSize: int` |
-| `acked` | `acked: Map<int,int>` |
-| `inFlight` | `inFlight: Map<int,int>` |
+| `acked` | `acked: Set<int>` |
+| `inFlight` | `inFlight: Set<int>` |
 | `retryQueue` | `retryQueue: List<int>` |
 | `nextIdx` | `nextIdx: int` |
 | `retransmits` | `retransmits: int` |

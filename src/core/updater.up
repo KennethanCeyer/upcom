@@ -737,11 +737,7 @@ func updBuildFromSource(targetTag: str, installDir: str, osName: str) -> str {
     srcDir = path.join(tmpDir, "upcom")
     cloneOk = false
     if file.exists(repoUrl) && file.isDir(repoUrl) {
-        if osName == "windows" {
-            cloneOk = process.run(["xcopy", "/E", "/I", "/Q", "/Y", repoUrl.replace("/", "\\"), srcDir.replace("/", "\\")]).ok()
-        } else {
-            cloneOk = process.run(["cp", "-R", repoUrl, srcDir]).ok()
-        }
+        cloneOk = file.copyDir(repoUrl, srcDir)
     } else {
         cloneOk = process.run(["git", "clone", "-q", "--depth", "1", "--branch", ref, repoUrl, srcDir]).ok()
     }

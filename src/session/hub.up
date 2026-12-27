@@ -68,8 +68,8 @@ class GroupHub {
     running: bool
     autoClip: bool
     paused: bool
-    bannedPeers: Map<str, int>
-    bannedIps: Map<str, int>
+    bannedPeers: Set<str>
+    bannedIps: Set<str>
     lastHeartbeatMs: int
     stepCount: int
     txFrames: int
@@ -615,7 +615,7 @@ class GroupHub {
         raw = target.trim().stripPrefix("@")
         if raw == "" || raw == this.hostName { return false }
         clean = protoSanitizePeerName(raw)
-        if !(raw.contains(".") && len(raw.split(".")) == 4) { this.webState.bannedPeers[clean] = 1 }
+        if !(raw.contains(".") && len(raw.split(".")) == 4) { this.webState.bannedPeers.add(clean) }
         dropped = hubBanTargetInList(this.loopId, this.policy, this.peers, raw, clean)
         if this.webState.removeWebPeer(clean) { dropped = true }
         if dropped { this.broadcastPeers() }

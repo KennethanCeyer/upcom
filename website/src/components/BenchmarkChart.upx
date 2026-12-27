@@ -6,7 +6,7 @@ export func BenchmarkChart({ compact }) {
     const [showEnv, setShowEnv] = useState(false)
 
     let suite = BENCH_SUITES[0]
-    for (let i = 0; i < BENCH_SUITES.length; i = i + 1) {
+    for (let i = 0; i < BENCH_SUITES.length; i += 1) {
         if BENCH_SUITES[i].id === activeId {
             suite = BENCH_SUITES[i]
             break
@@ -16,12 +16,12 @@ export func BenchmarkChart({ compact }) {
     const sorted = suite.rows.slice().sort((a, b) => a.value - b.value)
 
     let maxVal = 1
-    for (let i = 0; i < sorted.length; i = i + 1) {
+    for (let i = 0; i < sorted.length; i += 1) {
         if sorted[i].value > maxVal { maxVal = sorted[i].value }
     }
 
     let upcomVal = 0
-    for (let i = 0; i < sorted.length; i = i + 1) {
+    for (let i = 0; i < sorted.length; i += 1) {
         if sorted[i].highlight {
             upcomVal = sorted[i].value
             break

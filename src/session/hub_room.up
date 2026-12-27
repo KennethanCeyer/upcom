@@ -50,18 +50,18 @@ class HubRoomPolicy {
     paused: bool
     accessMode: str
     maxPeers: int
-    allowedPeers: Map<str, int>
-    bannedPeers: Map<str, int>
-    bannedIps: Map<str, int>
+    allowedPeers: Set<str>
+    bannedPeers: Set<str>
+    bannedIps: Set<str>
 
     ## Constructs an open room access policy with no peer cap (`maxPeers = 0` means unlimited).
     func init() {
         this.paused = false
         this.accessMode = "open"
         this.maxPeers = 0
-        this.allowedPeers = Map<str, int>()
-        this.bannedPeers = Map<str, int>()
-        this.bannedIps = Map<str, int>()
+        this.allowedPeers = Set<str>()
+        this.bannedPeers = Set<str>()
+        this.bannedIps = Set<str>()
     }
 
     ## Sets the room access control mode (`"open"` or `"allowlist"`).
@@ -80,7 +80,7 @@ class HubRoomPolicy {
     func allowPeer(peerName: str) -> nil {
         clean = protoSanitizePeerName(peerName.trim().stripPrefix("@"))
         if clean != "" {
-            this.allowedPeers[clean] = 1
+            this.allowedPeers.add(clean)
         }
     }
 
@@ -123,9 +123,9 @@ class HubRoomPolicy {
     ## @returns List of denied targets.
     func deniedList() -> List<str> {
         out = List<str>()
-        ks = this.bannedPeers.keys()
+        ks = this.bannedPeers.toList()
         for i in range(len(ks)) { out.push(ks[i]) }
-        iks = this.bannedIps.keys()
+        iks = this.bannedIps.toList()
         for i in range(len(iks)) { out.push(iks[i]) }
         return out
     }
@@ -140,7 +140,7 @@ class HubRoomPolicy {
         o.setInt("maxPeers", this.maxPeers)
         o.setInt("activePeers", activePeers)
         allowArr = json.array()
-        aks = this.allowedPeers.keys()
+        aks = this.allowedPeers.toList()
         for i in range(len(aks)) { allowArr.pushStr(aks[i]) }
         o.set("allowed", allowArr)
         denyArr = json.array()
@@ -255,9 +255,9 @@ func hubKickPeerInList(loopId: int, peers: List<HubPeer>, clean: str) -> bool {
 ## @returns True if any active peer socket was dropped.
 func hubBanTargetInList(loopId: int, policy: HubRoomPolicy, peers: List<HubPeer>, raw: str, clean: str) -> bool {
     if raw.contains(".") && len(raw.split(".")) == 4 {
-        policy.bannedIps[raw] = 1
+        policy.bannedIps.add(raw)
     } else {
-        policy.bannedPeers[clean] = 1
+        policy.bannedPeers.add(clean)
     }
     dropped = false
     i = 0
@@ -265,7 +265,7 @@ func hubBanTargetInList(loopId: int, policy: HubRoomPolicy, peers: List<HubPeer>
         p = peers[i]
         if p.name == clean || p.remoteHost == raw {
             if p.remoteHost != "" && p.remoteHost != "127.0.0.1" && p.remoteHost != "::1" {
-                policy.bannedIps[p.remoteHost] = 1
+                policy.bannedIps.add(p.remoteHost)
             }
             if loopId != 0 { asyncio.loopDel(loopId, p.fd) }
             net.closeFd(p.fd)

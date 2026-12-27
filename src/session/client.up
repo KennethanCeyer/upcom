@@ -516,10 +516,10 @@ class GroupClient {
     func applyEnvelope(env: WireEnvelope) -> nil {
         if env.kind == "peers" {
             this.peers = List<str>()
-            alive = Map<str, int>()
+            alive = Set<str>()
             for i in range(len(env.peers)) {
                 this.peers.push(env.peers[i])
-                alive[env.peers[i]] = 1
+                alive.add(env.peers[i])
             }
             sks = this.peerStatus.keys()
             for i in range(len(sks)) {

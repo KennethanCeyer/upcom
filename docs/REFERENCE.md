@@ -3103,7 +3103,7 @@ Bounded FIFO deduplication cache tracking recent message identifiers to drop dup
 | Field | Declaration |
 | --- | --- |
 | `maxEntries` | `maxEntries: int` |
-| `seen` | `seen: Map<str,int>` |
+| `seen` | `seen: Set<str>` |
 | `order` | `order: List<str>` |
 
 #### `init`
@@ -5705,8 +5705,8 @@ Multi-peer encrypted group host driven by a single non-blocking `asyncio` event 
 | `running` | `running: bool` |
 | `autoClip` | `autoClip: bool` |
 | `paused` | `paused: bool` |
-| `bannedPeers` | `bannedPeers: Map<str,int>` |
-| `bannedIps` | `bannedIps: Map<str,int>` |
+| `bannedPeers` | `bannedPeers: Set<str>` |
+| `bannedIps` | `bannedIps: Set<str>` |
 | `lastHeartbeatMs` | `lastHeartbeatMs: int` |
 | `stepCount` | `stepCount: int` |
 | `txFrames` | `txFrames: int` |
@@ -6332,9 +6332,9 @@ Multi-recipient room access control policy managing pause state, allowlists, den
 | `paused` | `paused: bool` |
 | `accessMode` | `accessMode: str` |
 | `maxPeers` | `maxPeers: int` |
-| `allowedPeers` | `allowedPeers: Map<str,int>` |
-| `bannedPeers` | `bannedPeers: Map<str,int>` |
-| `bannedIps` | `bannedIps: Map<str,int>` |
+| `allowedPeers` | `allowedPeers: Set<str>` |
+| `bannedPeers` | `bannedPeers: Set<str>` |
+| `bannedIps` | `bannedIps: Set<str>` |
 
 #### `init`
 
@@ -7502,8 +7502,8 @@ Sliding-window chunk transfer scheduler supporting parallel batches, resume skip
 | --- | --- |
 | `chunkTotal` | `chunkTotal: int` |
 | `windowSize` | `windowSize: int` |
-| `acked` | `acked: Map<int,int>` |
-| `inFlight` | `inFlight: Map<int,int>` |
+| `acked` | `acked: Set<int>` |
+| `inFlight` | `inFlight: Set<int>` |
 | `retryQueue` | `retryQueue: List<int>` |
 | `nextIdx` | `nextIdx: int` |
 | `retransmits` | `retransmits: int` |
@@ -10112,7 +10112,7 @@ Shared in-memory bridge state connecting the uplift HTTP API with the active gro
 | `webPeers` | `webPeers: List<str>` |
 | `messages` | `messages: List<str>` |
 | `outboundQueue` | `outboundQueue: List<str>` |
-| `bannedPeers` | `bannedPeers: Map<str,int>` |
+| `bannedPeers` | `bannedPeers: Set<str>` |
 | `paused` | `paused: bool` |
 | `twoFactorRequired` | `twoFactorRequired: bool` |
 | `totpFilePath` | `totpFilePath: str` |

@@ -16,7 +16,7 @@ func chapterToMarkdown(chapter) {
     if !chapter { return "" }
     const out = ["# " + chapter.title, "", chapter.description]
     const secs = chapter.sections || []
-    for (let i = 0; i < secs.length; i = i + 1) {
+    for (let i = 0; i < secs.length; i += 1) {
         const s = secs[i]
         out.push("", "## " + s.heading)
         if s.callout {
@@ -24,19 +24,19 @@ func chapterToMarkdown(chapter) {
         }
         if s.body { out.push("", s.body) }
         if s.paragraphs {
-            for (let p = 0; p < s.paragraphs.length; p = p + 1) {
+            for (let p = 0; p < s.paragraphs.length; p += 1) {
                 out.push("", s.paragraphs[p])
             }
         }
         if s.steps {
             out.push("")
-            for (let k = 0; k < s.steps.length; k = k + 1) {
+            for (let k = 0; k < s.steps.length; k += 1) {
                 out.push(String(k + 1) + ". **" + s.steps[k].title + "** — " + s.steps[k].text)
             }
         }
         if s.bullets {
             out.push("")
-            for (let b = 0; b < s.bullets.length; b = b + 1) {
+            for (let b = 0; b < s.bullets.length; b += 1) {
                 out.push("- " + s.bullets[b])
             }
         }
@@ -47,7 +47,7 @@ func chapterToMarkdown(chapter) {
             }
         }
         if s.codeGroup && s.codeGroup.tabs {
-            for (let t = 0; t < s.codeGroup.tabs.length; t = t + 1) {
+            for (let t = 0; t < s.codeGroup.tabs.length; t += 1) {
                 const tab = s.codeGroup.tabs[t]
                 out.push("", "```" + (tab.lang || "bash"), "# " + tab.label, tab.code, "```")
                 if tab.output {
@@ -58,7 +58,7 @@ func chapterToMarkdown(chapter) {
         if s.table && s.table.headers && s.table.rows {
             out.push("", "| " + s.table.headers.join(" | ") + " |")
             out.push("| " + s.table.headers.map(() => "---").join(" | ") + " |")
-            for (let r = 0; r < s.table.rows.length; r = r + 1) {
+            for (let r = 0; r < s.table.rows.length; r += 1) {
                 out.push("| " + s.table.rows[r].join(" | ") + " |")
             }
         }
@@ -133,7 +133,7 @@ export func DocsPage({ slug, navigate, theme }) {
         }
         const onScroll = () => {
             let current = sections[0].id
-            for (let i = 0; i < sections.length; i = i + 1) {
+            for (let i = 0; i < sections.length; i += 1) {
                 const el = document.getElementById(sections[i].id)
                 if el && el.getBoundingClientRect && el.getBoundingClientRect().top <= 140 {
                     current = sections[i].id
@@ -172,7 +172,7 @@ export func DocsPage({ slug, navigate, theme }) {
         if ch.title.toLowerCase().indexOf(q) >= 0 { return true }
         if ch.description.toLowerCase().indexOf(q) >= 0 { return true }
         if ch.group.toLowerCase().indexOf(q) >= 0 { return true }
-        for (let i = 0; i < ch.sections.length; i = i + 1) {
+        for (let i = 0; i < ch.sections.length; i += 1) {
             const s = ch.sections[i]
             if s.heading && s.heading.toLowerCase().indexOf(q) >= 0 { return true }
             if s.body && s.body.toLowerCase().indexOf(q) >= 0 { return true }
@@ -181,7 +181,7 @@ export func DocsPage({ slug, navigate, theme }) {
     })
 
     let curIdx = 0
-    for (let i = 0; i < DOC_CHAPTERS.length; i = i + 1) {
+    for (let i = 0; i < DOC_CHAPTERS.length; i += 1) {
         if DOC_CHAPTERS[i].slug === chapter.slug {
             curIdx = i
             break

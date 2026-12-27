@@ -6,31 +6,6 @@ import path
 import crypto
 import process
 
-## Strips ES module `import ...;` lines and leading `export ` keywords from a uptrans-emitted module so it can run inside one zero-dependency IIFE.
-## @param jsSrc Emitted ES2022 module text.
-## @returns Cleaned function/const declarations ready for IIFE bundling.
-func stripModuleSyntax(jsSrc: str) -> str {
-    lines = jsSrc.split("\n")
-    sb = StrBuf()
-    for i in range(len(lines)) {
-        ln = lines[i]
-        tr = ln.trim()
-        if tr.startsWith("import ") && tr.endsWith(";") {
-            continue
-        }
-        if tr.startsWith("//# sourceMappingURL=") {
-            continue
-        }
-        if ln.startsWith("export ") {
-            sb.append(ln.readN(7, len(ln) - 7).toStr())
-        } else {
-            sb.append(ln)
-        }
-        sb.append("\n")
-    }
-    return sb.str()
-}
-
 ## Emits a chunked base64 string builder module with every helper function strictly under 100 lines.
 ## @param headerComment Top-of-file doc comment.
 ## @param fnPrefix Prefix for part helper functions.
@@ -48,10 +23,8 @@ func buildBase64BundleModule(headerComment: str, fnPrefix: str, mainFnName: str,
     sb = StrBuf()
     sb.append(headerComment + "\n\nimport crypto\n\n")
     for p in range(numParts) {
-        sb.append("## Returns base64 bundle chunk " + str(p + 1) + " of " + str(numParts) + ".\n")
-        sb.append("## @returns Encoded chunk string.\n")
-        sb.append("func " + fnPrefix + str(p + 1) + "() -> str {\n")
-        sb.append("    sb = StrBuf()\n")
+        pNum = str(p + 1)
+        sb.append("## Returns base64 bundle chunk " + pNum + " of " + str(numParts) + ".\n## @returns Encoded chunk string.\nfunc " + fnPrefix + pNum + "() -> str {\n    sb = StrBuf()\n")
         startC = p * linesPerFn
         endC = startC + linesPerFn
         if endC > totalChunks { endC = totalChunks }
@@ -62,13 +35,9 @@ func buildBase64BundleModule(headerComment: str, fnPrefix: str, mainFnName: str,
             part = b64.readN(off, ln).toStr()
             sb.append("    sb.append(\"" + part + "\")\n")
         }
-        sb.append("    return sb.str()\n")
-        sb.append("}\n\n")
+        sb.append("    return sb.str()\n}\n\n")
     }
-    sb.append("## Decodes and returns the complete build-time bundled asset string.\n")
-    sb.append("## @returns Decoded UTF-8 asset string.\n")
-    sb.append("func " + mainFnName + "() -> str {\n")
-    sb.append("    sb = StrBuf()\n")
+    sb.append("## Decodes and returns the complete build-time bundled asset string.\n## @returns Decoded UTF-8 asset string.\nfunc " + mainFnName + "() -> str {\n    sb = StrBuf()\n")
     for p in range(numParts) {
         sb.append("    sb.append(" + fnPrefix + str(p + 1) + "())\n")
     }
@@ -84,7 +53,7 @@ func main() -> int {
     _ = file.removeAll(tmpOut)
     uptransBin = os.env("UPTRANS_BIN").trim()
     if uptransBin == "" { uptransBin = "uptrans" }
-    runRes = process.run([uptransBin, "emit-js", "web_ui/src", "-o", tmpOut, "--no-sourcemap"])
+    runRes = process.run([uptransBin, "emit-js", "web_ui/src", "-o", tmpOut, "--format", "script", "--no-sourcemap"])
     if !runRes.ok() || !file.exists(path.join(tmpOut, "main.js")) {
         print("build_web_ui: uptrans emit-js failed:\n" + runRes.stdout() + runRes.stderr())
         return 1
@@ -110,7 +79,8 @@ func main() -> int {
             print("build_web_ui: missing transpiled module " + mp)
             return 1
         }
-        jsBuf.append(stripModuleSyntax(file.readAll(mp)))
+        jsBuf.append(file.readAll(mp))
+        jsBuf.append("\n")
         if i == 0 {
             jsBuf.append("const _jsx = jsx, _jsxs = jsxs, _Fragment = Fragment;\n")
         }

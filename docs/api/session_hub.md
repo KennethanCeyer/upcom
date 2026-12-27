@@ -56,8 +56,8 @@ Multi-peer encrypted group host driven by a single non-blocking `asyncio` event 
 | `running` | `running: bool` |
 | `autoClip` | `autoClip: bool` |
 | `paused` | `paused: bool` |
-| `bannedPeers` | `bannedPeers: Map<str,int>` |
-| `bannedIps` | `bannedIps: Map<str,int>` |
+| `bannedPeers` | `bannedPeers: Set<str>` |
+| `bannedIps` | `bannedIps: Set<str>` |
 | `lastHeartbeatMs` | `lastHeartbeatMs: int` |
 | `stepCount` | `stepCount: int` |
 | `txFrames` | `txFrames: int` |

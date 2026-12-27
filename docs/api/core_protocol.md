@@ -56,7 +56,7 @@ Bounded FIFO deduplication cache tracking recent message identifiers to drop dup
 | Field | Declaration |
 | --- | --- |
 | `maxEntries` | `maxEntries: int` |
-| `seen` | `seen: Map<str,int>` |
+| `seen` | `seen: Set<str>` |
 | `order` | `order: List<str>` |
 
 #### `init`

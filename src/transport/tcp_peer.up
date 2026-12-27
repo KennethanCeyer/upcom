@@ -619,9 +619,9 @@ func peerAcceptAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List<st
 
     limiter.recordSuccess(remoteIp)
     assigned = protoSanitizePeerName(reqName)
-    taken = Map<str, int>()
+    taken = Set<str>()
     for i in range(len(existingPeers)) {
-        taken[existingPeers[i]] = 1
+        taken.add(existingPeers[i])
     }
     if taken.has(assigned) {
         suf = 2
@@ -711,9 +711,9 @@ func peerAcceptIpcAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List
 
     limiter.recordSuccess(remoteIp)
     assigned = protoSanitizePeerName(reqName)
-    taken = Map<str, int>()
+    taken = Set<str>()
     for i in range(len(existingPeers)) {
-        taken[existingPeers[i]] = 1
+        taken.add(existingPeers[i])
     }
     if taken.has(assigned) {
         suf = 2
