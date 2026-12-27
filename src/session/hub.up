@@ -759,7 +759,7 @@ class GroupHub {
                 if webServeRawRequest(wfd, raw, wRouter, this.webState) { break }
                 more = rawReadStr(wfd, 65536)
                 if more == "" { break }
-                raw = raw + more
+                raw += more
             }
         }
         net.closeFd(wfd)

@@ -25,7 +25,7 @@ func sendRawHttp(port: int, raw: str) -> str {
     while true {
         chunk = net.readFd(fd, 16384)
         if chunk == "" { break }
-        out = out + chunk
+        out += chunk
     }
     net.closeFd(fd)
     return out

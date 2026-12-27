@@ -157,7 +157,7 @@ class RelayServer {
             p = this.peers[i]
             chunk = rawReadStr(p.fd, 65536)
             if chunk != "" {
-                p.rxBuf = p.rxBuf + chunk
+                p.rxBuf += chunk
                 while true {
                     nl = p.rxBuf.indexOf("\n")
                     if nl < 0 { break }
@@ -251,7 +251,7 @@ class RelayClient {
         while time.nowMs() < deadline {
             ch = rawReadStr(fd, 4096)
             if ch != "" {
-                this.rxBuf = this.rxBuf + ch
+                this.rxBuf += ch
                 nl = this.rxBuf.indexOf("\n")
                 if nl >= 0 {
                     ln = this.rxBuf.readN(0, nl).toStr().trim()
@@ -314,7 +314,7 @@ class RelayClient {
             }
             ch = rawReadStr(this.fd, 65536)
             if ch != "" {
-                this.rxBuf = this.rxBuf + ch
+                this.rxBuf += ch
             } else {
                 time.sleepMs(5)
             }
