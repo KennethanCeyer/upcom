@@ -72,7 +72,7 @@ func ipcSupported() -> bool {
     if os.env("UPCOM_DISABLE_IPC") == "1" { return false }
     plat = os.platform().toLower()
     if plat.contains("win") { return false }
-    return c.has_sym("libc.so.6|libSystem.B.dylib", "socket") && c.has_sym("libc.so.6|libSystem.B.dylib", "bind") && c.has_sym("libc.so.6|libSystem.B.dylib", "connect")
+    return c.hasSym("libc.so.6|libSystem.B.dylib", "socket") && c.hasSym("libc.so.6|libSystem.B.dylib", "bind") && c.hasSym("libc.so.6|libSystem.B.dylib", "connect")
 }
 
 ## Resolves a short, writable directory for Unix Domain Socket files (keeping total sun_path < 100 bytes).

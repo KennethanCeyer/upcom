@@ -101,7 +101,7 @@ func sha256IsDarwin() -> bool {
 ## Pre-resolves optional hardware SHA-256 (Linux `libcrypto` or macOS CommonCrypto) and Linux OpenSSL EVP ChaCha20-Poly1305 on client connections (never runs on host).
 func sha256WarmAccel() -> nil {
     b = c.alloc(32); b.zero(); out = c.alloc(32)
-    if sha256IsDarwin() && c.has_sym("libSystem.B.dylib", "CC_SHA256") {
+    if sha256IsDarwin() && c.hasSym("libSystem.B.dylib", "CC_SHA256") {
         _ = ccSha256OneShot(b.ptr(), 0, out.ptr())
         sctx = c.alloc(256)
         _ = ccSha256Init(sctx.ptr())
@@ -109,15 +109,15 @@ func sha256WarmAccel() -> nil {
         _ = ccSha256Final(out.ptr(), sctx.ptr())
         return
     }
-    if !os.platform().toLower().contains("linux") || !c.has_sym("libcrypto.so.3|libcrypto.so.1.1", "SHA256") { return }
+    if !os.platform().toLower().contains("linux") || !c.hasSym("libcrypto.so.3|libcrypto.so.1.1", "SHA256") { return }
     _ = sha256CLibCrypto(b.ptr(), 0, out.ptr())
-    if c.has_sym("libcrypto.so.3|libcrypto.so.1.1", "SHA256_Init") {
+    if c.hasSym("libcrypto.so.3|libcrypto.so.1.1", "SHA256_Init") {
         sctx = c.alloc(256)
         _ = sha256CInit(sctx.ptr())
         _ = sha256CUpdate(sctx.ptr(), b.ptr(), 0)
         _ = sha256CFinal(out.ptr(), sctx.ptr())
     }
-    if !c.has_sym("libcrypto.so.3|libcrypto.so.1.1", "EVP_chacha20_poly1305") { return }
+    if !c.hasSym("libcrypto.so.3|libcrypto.so.1.1", "EVP_chacha20_poly1305") { return }
     ctx = evpCCtxNew()
     if ctx.isNull() { return }
     ciph = evpCChacha20Poly1305(); outl = c.alloc(4)
@@ -162,8 +162,8 @@ func sha256StreamFinalHex(ctx: Ptr, out32: Ptr) -> str {
 
 ## Returns true when hardware-accelerated client SHA-256 (Linux OpenSSL `SHA256` or macOS `CC_SHA256`) is available.
 func sha256AccelAvailable() -> bool {
-    if sha256IsDarwin() { return c.has_sym("libSystem.B.dylib", "CC_SHA256") }
-    return os.platform().toLower().contains("linux") && c.has_sym("libcrypto.so.3|libcrypto.so.1.1", "SHA256")
+    if sha256IsDarwin() { return c.hasSym("libSystem.B.dylib", "CC_SHA256") }
+    return os.platform().toLower().contains("linux") && c.hasSym("libcrypto.so.3|libcrypto.so.1.1", "SHA256")
 }
 
 ## Computes SHA-256 (hardware OpenSSL/CommonCrypto when `useAccel` is true, else pure-up FIPS 180-4) over `n` raw bytes at `data` into `out32` for concurrent `up`/`down` overlap.
@@ -215,7 +215,7 @@ func sha256RawHexAccel(data: Ptr, dataLen: int) -> str {
 
 ## Returns true when hardware-accelerated Linux OpenSSL `EVP_chacha20_poly1305` is available on the client OS.
 func evpChachaAccelAvailable() -> bool {
-    return os.platform().toLower().contains("linux") && c.has_sym("libcrypto.so.3|libcrypto.so.1.1", "EVP_chacha20_poly1305")
+    return os.platform().toLower().contains("linux") && c.hasSym("libcrypto.so.3|libcrypto.so.1.1", "EVP_chacha20_poly1305")
 }
 
 ## Allocates a reusable OpenSSL `EVP_CIPHER_CTX` handle when hardware acceleration is available (caller must release via `evpCtxFree`).

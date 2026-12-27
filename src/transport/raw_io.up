@@ -83,9 +83,9 @@ func rawPlatformKind() -> int {
 ## Returns true when raw binary socket I/O (`send`/`recv`) is available on this platform.
 func rawIoSupported() -> bool {
     pk = rawPlatformKind()
-    if pk == 1 { return c.has_sym("libc.so.6", "send") && c.has_sym("libc.so.6", "recv") }
-    if pk == 2 { return c.has_sym("libSystem.B.dylib", "send") && c.has_sym("libSystem.B.dylib", "recv") }
-    if pk == 3 { return c.has_sym("ws2_32.dll", "send") && c.has_sym("ws2_32.dll", "recv") }
+    if pk == 1 { return c.hasSym("libc.so.6", "send") && c.hasSym("libc.so.6", "recv") }
+    if pk == 2 { return c.hasSym("libSystem.B.dylib", "send") && c.hasSym("libSystem.B.dylib", "recv") }
+    if pk == 3 { return c.hasSym("ws2_32.dll", "send") && c.hasSym("ws2_32.dll", "recv") }
     return false
 }
 

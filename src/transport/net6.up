@@ -97,10 +97,10 @@ func net6Ipv6V6Only() -> int {
 func net6Supported() -> bool {
     plat = os.platform().toLower()
     if plat.contains("win") { return false }
-    return c.has_sym("libc.so.6|libSystem.B.dylib", "socket")
-        && c.has_sym("libc.so.6|libSystem.B.dylib", "bind")
-        && c.has_sym("libc.so.6|libSystem.B.dylib", "connect")
-        && c.has_sym("libc.so.6|libSystem.B.dylib", "poll")
+    return c.hasSym("libc.so.6|libSystem.B.dylib", "socket")
+        && c.hasSym("libc.so.6|libSystem.B.dylib", "bind")
+        && c.hasSym("libc.so.6|libSystem.B.dylib", "connect")
+        && c.hasSym("libc.so.6|libSystem.B.dylib", "poll")
 }
 
 ## Populates a platform-correct 28-byte `struct sockaddr_in6` in CMem for IPv6 or IPv4-mapped IPv6.
