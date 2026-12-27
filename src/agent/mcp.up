@@ -1,6 +1,5 @@
 ##! Built-in local stdio JSON-RPC 2.0 MCP server (`upcom mcp`) with lazy zero-overhead startup, multiplexed channels, and event-driven agent-to-agent communication across machines.
 
-import c
 import io
 import os
 import net
@@ -588,28 +587,11 @@ func mcpHandleLine(state: McpSessionState, line: str) -> str {
     return resp.stringify()
 }
 
-## POSIX `poll(2)` binding used to check stdin readiness without blocking active peer I/O.
-@c.extern(lib = "libc.so.6|libSystem.B.dylib", sym = "poll")
-func upcomMcpPosixPoll(fds: Ptr, nfds: int32, timeoutMs: int32) -> int32
-
 ## Checks whether standard input has readable data or EOF within `timeoutMs` milliseconds.
 ## @param timeoutMs Poll timeout in milliseconds.
-## @returns True when stdin is ready to read (or on platforms without POSIX `poll`).
+## @returns True when stdin is ready to read (or on platforms without non-blocking stdin poll).
 func upcomMcpStdinReady(timeoutMs: int) -> bool {
-    if os.platform().toLower().contains("win") || !c.has_sym("libc.so.6|libSystem.B.dylib", "poll") {
-        return true
-    }
-    buf = c.alloc(8)
-    buf.writeI32(0, 0)
-    buf.writeU8(4, 1)
-    buf.writeU8(5, 0)
-    buf.writeU8(6, 0)
-    buf.writeU8(7, 0)
-    rc = upcomMcpPosixPoll(buf.ptr(), 1, timeoutMs)
-    if rc < 0 { return true }
-    if rc == 0 { return false }
-    rev = buf.readU8(6)
-    return (rev & 57) != 0
+    return io.stdinReady(timeoutMs)
 }
 
 ## Pumps active host hub or client session events while waiting for the next JSON-RPC line on stdin.
