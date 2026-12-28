@@ -42,10 +42,10 @@ curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upcom/main/install.s
 upcom upgrade
 ```
 
-Build manually from source with standalone [`up v0.5.10`](https://uplang.dev) (no external C/Zig compiler required; pinned in `upkg.toml` via `[toolchain] up = "0.5.10"`):
+Build manually from source with standalone [`up v0.5.11`](https://uplang.dev) (no external C/Zig compiler required; pinned in `upkg.toml` via `[toolchain] up = "0.5.11"`):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.10/install.sh | UP_VERSION=0.5.10 sh
+curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.11/install.sh | UP_VERSION=0.5.11 sh
 git clone https://github.com/KennethanCeyer/uplift.git
 git clone https://github.com/KennethanCeyer/upcom.git
 cd upcom

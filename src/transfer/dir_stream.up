@@ -185,7 +185,8 @@ func dirDecompressAdaptive(codecId: int, payload: Bytes) -> Bytes {
 ## @param relPrefix Current relative subdirectory prefix (`""` at root).
 ## @param outPaths Output list populated with validated relative paths.
 ## @param blockedRef Single-element counter list `[blockedCount]` incremented when symlinks/unsafe entries are skipped.
-func dirCollectFiles(rootDir: str, relPrefix: str, outPaths: List<str>, blockedRef: List<int>) -> nil {
+func dirCollectFiles(rootDir: str, relPrefix: str, outPaths: List<str>) -> int {
+    blocked = 0
     curDir = rootDir
     if relPrefix != "" { curDir = path.join(rootDir, relPrefix) }
     entries = file.listDir(curDir)
@@ -196,15 +197,16 @@ func dirCollectFiles(rootDir: str, relPrefix: str, outPaths: List<str>, blockedR
         if relPrefix != "" { rel = relPrefix + "/" + name }
         full = path.join(rootDir, rel)
         if dirIsSymlink(full) || !dirValidateRelPath(rel) {
-            blockedRef[0] = blockedRef[0] + 1
+            blocked += 1
             continue
         }
         if file.isDir(full) {
-            dirCollectFiles(rootDir, rel, outPaths, blockedRef)
+            blocked += dirCollectFiles(rootDir, rel, outPaths)
         } else {
             outPaths.push(rel)
         }
     }
+    return blocked
 }
 
 ## Packs a local directory tree into a self-verifying `UPDR` v1 binary stream bundle with adaptive compression, safe permissions/timestamps, and per-file SHA-256.
@@ -218,9 +220,7 @@ func dirPackBundle(rootDir: str, codec: str) -> DirStreamResult {
         return res
     }
     relPaths = List<str>()
-    blockedRef = [0]
-    dirCollectFiles(rootDir, "", relPaths, blockedRef)
-    res.blockedPaths = blockedRef[0]
+    res.blockedPaths = dirCollectFiles(rootDir, "", relPaths)
 
     # Measure total bundle size and retain prepared entries
     entryModes = List<int>()
