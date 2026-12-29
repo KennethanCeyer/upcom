@@ -372,21 +372,6 @@ Formats a Base32 secret into readable 4-character groups for manual entry.
 
 **Returns:** Space-grouped Base32 string.
 
-### `totpHmacSha1`
-
-```up
-func totpHmacSha1(keyBytes: List<int>, msgBytes: List<int>) -> List<int>
-```
-
-Computes RFC 2104 HMAC-SHA1 over raw key bytes and message bytes using native `bytes.fromList` + `crypto.hmacSha1Bytes`.
-
-| Parameter | Description |
-| --- | --- |
-| `keyBytes` | Secret key bytes. |
-| `msgBytes` | Message bytes. |
-
-**Returns:** 20-byte HMAC-SHA1 tag.
-
 ### `totpComputeHotp`
 
 ```up

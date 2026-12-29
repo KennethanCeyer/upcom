@@ -186,11 +186,11 @@ test "rfc8439 chacha20-poly1305 aead vectors, in-place seal/open, tamper rejecti
     evpNonce.writeI64(4, 7)
     assertFalse(evpChacha20Poly1305Seal(k32.ptr(), evpNonce.ptr(), aad.ptr(), 14, evpPt.ptr(), 32, evpCt.ptr(), evpTag.ptr()))
     assertEq(evpChacha20Poly1305Open(k32.ptr(), evpNonce.ptr(), aad.ptr(), 14, evpCt.ptr(), 32, evpTag.ptr(), evpDec.ptr()), -1)
-    evpCtxFree(c.null())
-    assertFalse(evpCtxInitKey(c.null(), c.null(), k32.ptr(), true))
-    assertFalse(evpCtxInitKey(c.null(), c.null(), k32.ptr(), false))
-    assertFalse(evpCtxSealNonce(c.null(), scratch.ptr(), evpNonce.ptr(), aad.ptr(), 14, evpPt.ptr(), 32, evpCt.ptr(), evpTag.ptr()))
-    assertEq(evpCtxOpenNonce(c.null(), scratch.ptr(), evpNonce.ptr(), aad.ptr(), 14, evpCt.ptr(), 32, evpTag.ptr(), evpDec.ptr()), -1)
+    evpCtxFree(Ptr.null())
+    assertFalse(evpCtxInitKey(Ptr.null(), Ptr.null(), k32.ptr(), true))
+    assertFalse(evpCtxInitKey(Ptr.null(), Ptr.null(), k32.ptr(), false))
+    assertFalse(evpCtxSealNonce(Ptr.null(), scratch.ptr(), evpNonce.ptr(), aad.ptr(), 14, evpPt.ptr(), 32, evpCt.ptr(), evpTag.ptr()))
+    assertEq(evpCtxOpenNonce(Ptr.null(), scratch.ptr(), evpNonce.ptr(), aad.ptr(), 14, evpCt.ptr(), 32, evpTag.ptr(), evpDec.ptr()), -1)
     tmpC = evpCtxNew()
     _ = evpCipherChacha()
     evpCtxFree(tmpC)
@@ -392,7 +392,7 @@ test "raw_io buffers and protocol v2 binary envelope codec with multiplexed chan
 }
 
 test "resumable chunked binary file transfer save/load partial state and streaming commit verification" {
-    tmpDir = "/tmp/upcom_resume_test_" + str(os.pid())
+    tmpDir = path.join(file.tempDir(), "upcom_resume_test_" + str(os.pid()))
     file.mkdirAll(tmpDir)
     srcPath = path.join(tmpDir, "payload.bin")
     raw = bytes.alloc(1024)
@@ -554,7 +554,7 @@ test "resumable chunked binary file transfer save/load partial state and streami
 test "live tcp v2 binary aead p2p relay, multiplexed channels, streaming 140KiB file transfer, and doctor --json" {
     prevIpc = os.env("UPCOM_DISABLE_IPC")
     prevHome = os.env("UPCOM_HOME")
-    tmpBase = "/tmp/upcom_v2_live_" + str(os.pid())
+    tmpBase = path.join(file.tempDir(), "upcom_v2_live_" + str(os.pid()))
     file.mkdirAll(tmpBase)
     os.setEnv("UPCOM_DISABLE_IPC", "1")
     os.setEnv("UPCOM_HOME", tmpBase)

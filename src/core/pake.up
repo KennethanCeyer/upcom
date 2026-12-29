@@ -1,6 +1,5 @@
 ##! Password-Authenticated Ephemeral Key Exchange (PAKE / SPAKE2-X25519) with RFC 7748 Curve25519, RFC 5869 HKDF-SHA256, Perfect Forward Secrecy (PFS), Short Authentication Strings (SAS words/emoji/numeric), and brute-force lockout guard.
 
-import c
 import bytes
 import crypto
 import aeadHexToBytes32, aeadBytesToHex, aeadHexVal from core.aead_bin
@@ -155,9 +154,9 @@ func x25519Inv(inp: List<int>) -> List<int> {
 ## @param uHex 64-character hex 32-byte u-coordinate (or basepoint `"0900...00"`).
 ## @returns 64-character lowercase hex 32-byte shared u-coordinate, or empty string on invalid hex.
 func x25519ScalarMult(scalarHex: str, uHex: str) -> str {
-    zMem = c.alloc(32)
-    uMem = c.alloc(32)
-    outMem = c.alloc(32)
+    zMem = bytes.alloc(32)
+    uMem = bytes.alloc(32)
+    outMem = bytes.alloc(32)
     if !aeadHexToBytes32(scalarHex, zMem.ptr()) || !aeadHexToBytes32(uHex, uMem.ptr()) {
         return ""
     }
@@ -237,9 +236,9 @@ func x25519IsZeroHex(hex32: str) -> bool {
 ## @param bHex Second 64-char hex string.
 ## @returns 64-char lowercase hex XOR result, or empty string on invalid input.
 func pakeXorHex32(aHex: str, bHex: str) -> str {
-    am = c.alloc(32)
-    bm = c.alloc(32)
-    om = c.alloc(32)
+    am = bytes.alloc(32)
+    bm = bytes.alloc(32)
+    om = bytes.alloc(32)
     if !aeadHexToBytes32(aHex, am.ptr()) || !aeadHexToBytes32(bHex, bm.ptr()) { return "" }
     ap = am.ptr()
     bp = bm.ptr()
@@ -255,9 +254,8 @@ func pakeXorHex32(aHex: str, bHex: str) -> str {
 ## @param ikmHex Hex-encoded input keying material.
 ## @returns 64-char hex pseudorandom key (PRK).
 func hkdfExtractHex(saltHex: str, ikmHex: str) -> str {
-    sh = saltHex
-    if sh == "" { sh = "0000000000000000000000000000000000000000000000000000000000000000" }
-    return crypto.hmacSha256HexBytes(bytes.fromHex(sh), bytes.fromHex(ikmHex))
+    salt = saltHex == "" ? bytes.alloc(0) : bytes.fromHex(saltHex)
+    return crypto.hkdfExtractSha256(salt, bytes.fromHex(ikmHex)).toHex()
 }
 
 ## Performs binary-safe RFC 5869 HKDF-Expand over hex-encoded PRK and info string.
@@ -267,20 +265,7 @@ func hkdfExtractHex(saltHex: str, ikmHex: str) -> str {
 ## @returns Lowercase hex string of `outBytes * 2` characters.
 func hkdfExpandHex(prkHex: str, infoHex: str, outBytes: int) -> str {
     if outBytes <= 0 || outBytes > 1024 || len(prkHex) != 64 { return "" }
-    prk = bytes.fromHex(prkHex)
-    info = bytes.fromHex(infoHex)
-    blocks = (outBytes + 31) / 32
-    sb = StrBuf()
-    prev = bytes.alloc(0)
-    for counter in range(1, blocks + 1) {
-        cByte = bytes.alloc(1)
-        cByte.set(0, counter & 255)
-        msg = bytes.concat(bytes.concat(prev, info), cByte)
-        tHex = crypto.hmacSha256HexBytes(prk, msg)
-        sb.append(tHex)
-        prev = bytes.fromHex(tHex)
-    }
-    return sb.str().readN(0, outBytes * 2).toStr()
+    return crypto.hkdfExpandSha256(bytes.fromHex(prkHex), bytes.fromHex(infoHex), outBytes).toHex()
 }
 
 ## Performs RFC 5869 HKDF-Extract using HMAC-SHA256 (`PRK = HMAC-SHA256(salt, IKM)`).
@@ -288,9 +273,7 @@ func hkdfExpandHex(prkHex: str, infoHex: str, outBytes: int) -> str {
 ## @param ikm Input keying material string.
 ## @returns 64-char hex pseudorandom key (PRK).
 func hkdfExtract(salt: str, ikm: str) -> str {
-    sb = bytes.fromStr(salt)
-    if sb.len() == 0 { sb = bytes.alloc(32) }
-    return crypto.hmacSha256HexBytes(sb, bytes.fromStr(ikm))
+    return crypto.hkdfExtractSha256(bytes.fromStr(salt), bytes.fromStr(ikm)).toHex()
 }
 
 ## Performs RFC 5869 HKDF-Expand using HMAC-SHA256 to derive `outBytes` bytes of output keying material.
@@ -375,11 +358,7 @@ func pakeSasCode(sasHex: str) -> str {
     num = ((b0 << 16) | (b1 << 8) | b2) % 1000000
     hi = num / 1000
     lo = num % 1000
-    hs = str(hi)
-    while len(hs) < 3 { hs = "0" + hs }
-    ls = str(lo)
-    while len(ls) < 3 { ls = "0" + ls }
-    return hs + "-" + ls
+    return str(hi).padLeft(3, "0") + "-" + str(lo).padLeft(3, "0")
 }
 
 ## Ephemeral SPAKE2-X25519 PAKE handshake session providing Perfect Forward Secrecy (PFS), mutual key confirmation, and SAS fingerprints.

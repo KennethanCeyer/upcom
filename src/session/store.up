@@ -162,10 +162,7 @@ func storeResolvePassphrase(explicitCode: str, explicitPass: str) -> str {
 ## @param env Received envelope to record.
 func storeAppendInbox(env: WireEnvelope) -> nil {
     fp = storeInboxFile()
-    line = protoEnvelopeToJson(env) + "\n"
-    fh = file.open(fp, "a")
-    _ = fh.write(line)
-    fh.close()
+    _ = file.append(fp, protoEnvelopeToJson(env) + "\n")
 }
 
 ## Reads all buffered WireEnvelopes from `~/.upcom/inbox.jsonl`.

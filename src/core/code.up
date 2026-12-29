@@ -1,6 +1,7 @@
 ##! Zero-server join code codec encoding IPv4 (v1) or IPv6 (v2) endpoint, port, flags, 80-bit CSPRNG room secret, and CRC-8 checksum in Crockford Base32.
 
 import bytes
+import compress
 import crypto
 
 ## Decoded peer endpoint and room secret parsed from a join code.
@@ -37,18 +38,8 @@ class JoinCode {
 ## @param data Byte values to checksum.
 ## @returns 8-bit checksum in range 0..255.
 func codeCrc8(data: List<int>) -> int {
-    crc = 0
-    for i in range(len(data)) {
-        crc = crc ^ (data[i] & 255)
-        for b in range(8) {
-            if (crc & 128) != 0 {
-                crc = ((crc << 1) ^ 7) & 255
-            } else {
-                crc = (crc << 1) & 255
-            }
-        }
-    }
-    return crc & 255
+    raw = bytes.fromList(data)
+    return compress.crc8Slice(raw, 0, raw.len(), 7, 0)
 }
 
 ## Parses a dotted IPv4 address into four integer octets, or empty list if invalid.

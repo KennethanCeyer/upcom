@@ -1,6 +1,6 @@
 ##! Authenticated E2EE TCP peer channel built on up's first-class `tcp`/`net` modules, RFC 8439 ChaCha20-Poly1305 v2 binary framing, zero-copy raw socket I/O, and silent-drop anti-scanning.
 
-import c
+import bytes
 import net
 import crypto
 import time
@@ -372,7 +372,7 @@ func peerReadHandshakeLine(fd: int, maxBytes: int) -> str {
 ## @param ch PeerChannel whose receive buffer preserves bytes arriving after the first newline.
 ## @returns First line without trailing newline, or empty string on timeout/oversize/EOF.
 func peerReadHandshakeInto(fd: int, maxBytes: int, ch: PeerChannel) -> str {
-    buf = c.alloc(maxBytes + 64)
+    buf = bytes.alloc(maxBytes + 64)
     bp = buf.ptr()
     total = 0
     while total < maxBytes {
@@ -503,7 +503,7 @@ func peerDialCode(codeStr: str, peerName: str, passphrase: str, timeoutMs: int) 
     }
     net.setTimeout(fd, toMs, toMs)
     net.setNoDelay(fd, true)
-    _ = net.set_quickack(fd)
+    _ = net.setQuickAck(fd)
     net.setKeepAlive(fd, true)
     rawTuneTcpBuffers(fd)
 
@@ -586,7 +586,7 @@ func peerAcceptAuth(fd: int, roomKey: str, hostPeer: str, existingPeers: List<st
     net.setNonBlocking(fd, false)
     net.setTimeout(fd, toMs, toMs)
     net.setNoDelay(fd, true)
-    _ = net.set_quickack(fd)
+    _ = net.setQuickAck(fd)
     rawTuneTcpBuffers(fd)
 
     # Zero-banner rule: host sends nothing until the client proves knowledge of roomKey.

@@ -22,7 +22,7 @@ Reads all available binary bytes from stdin until EOF using native `io.readAllBy
 func cmdWriteStdoutBytes(data: Bytes) -> bool
 ```
 
-Writes raw binary `Bytes` directly to stdout (using POSIX `write(1, ...)` for binary safety, falling back to `io.print`).
+Writes raw binary `Bytes` directly to stdout using native binary-safe `io.writeBytes`.
 
 | Parameter | Description |
 | --- | --- |

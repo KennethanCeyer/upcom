@@ -1,6 +1,6 @@
 ##! Block-level SHA-256 Merkle tree integrity proofs, sliding-window chunk scheduler, token-bucket bandwidth limiter (`--limit-rate`), and precision ETA/throughput telemetry.
 
-import c
+import bytes
 import crypto
 import file
 import json
@@ -18,18 +18,18 @@ func merkleLeafHash(chunkIdx: int, dataPtr: Ptr, dataLen: int) -> str {
     n = dataLen
     if n < 0 { n = 0 }
     if sha256AccelAvailable() {
-        ctx = c.alloc(256)
+        ctx = bytes.alloc(256)
         _ = sha256StreamInit(ctx.ptr())
-        pBuf = c.alloc(pLen + 1)
+        pBuf = bytes.alloc(pLen + 1)
         _ = pBuf.ptr().writeStr(0, prefix)
         _ = sha256StreamUpdate(ctx.ptr(), pBuf.ptr(), pLen)
         if n > 0 {
             _ = sha256StreamUpdate(ctx.ptr(), dataPtr, n)
         }
-        out32 = c.alloc(32)
+        out32 = bytes.alloc(32)
         return sha256StreamFinalHex(ctx.ptr(), out32.ptr())
     }
-    buf = c.alloc(pLen + n + 1)
+    buf = bytes.alloc(pLen + n + 1)
     bp = buf.ptr()
     _ = bp.writeStr(0, prefix)
     if n > 0 {
@@ -146,7 +146,7 @@ func merkleFileRoot(localPath: str, chunkBytes: int) -> str {
     if cb <= 0 { cb = 65536 }
     sz = file.size(localPath)
     if sz <= 0 {
-        empty = c.alloc(1)
+        empty = bytes.alloc(1)
         leaves0 = [merkleLeafHash(0, empty.ptr(), 0)]
         return merkleBuildRoot(leaves0)
     }

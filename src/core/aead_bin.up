@@ -1,18 +1,18 @@
 ##! High-performance zero-allocation RFC 8439 ChaCha20-Poly1305 AEAD (upcom protocol v2).
 
-import c
+import bytes
 
 ## Reusable 192-byte scratch buffer for zero-allocation RFC 8439 ChaCha20-Poly1305 seal/open operations.
 class AeadScratch {
-    mem: CMem
+    mem: Bytes
 
     ## Allocates an idle 1-byte placeholder or full 192-byte AEAD scratch buffer.
     ## @param active True to allocate 192 bytes immediately; false for a 1-byte idle placeholder.
     func init(active: bool) {
         if active {
-            this.mem = c.alloc(192)
+            this.mem = bytes.alloc(192)
         } else {
-            this.mem = c.alloc(1)
+            this.mem = bytes.alloc(1)
         }
     }
 
@@ -67,16 +67,8 @@ func aeadHexToBytes32(hex64: str, dst: Ptr) -> bool {
 ## @param n Number of bytes to encode.
 ## @returns Lowercase hex string of length `2 * n`.
 func aeadBytesToHex(src: Ptr, n: int) -> str {
-    hexChars = "0123456789abcdef"
-    sb = StrBuf()
-    i = 0
-    while i < n {
-        v = int(src.readU8(i)) & 255
-        sb.appendByte(byte(hexChars.byteAt(v >> 4)))
-        sb.appendByte(byte(hexChars.byteAt(v & 15)))
-        i += 1
-    }
-    return sb.str()
+    if n <= 0 { return "" }
+    return bytes.fromPtr(src, n).toHex()
 }
 
 ## Constant-time comparison of `n` raw bytes at `a` and `b`.

@@ -100,7 +100,7 @@ func sha256IsDarwin() -> bool {
 
 ## Pre-resolves optional hardware SHA-256 (Linux `libcrypto` or macOS CommonCrypto) and Linux OpenSSL EVP ChaCha20-Poly1305 on client connections (never runs on host).
 func sha256WarmAccel() -> nil {
-    b = c.alloc(32); b.zero(); out = c.alloc(32)
+    b = bytes.alloc(32); out = bytes.alloc(32)
     if sha256IsDarwin() && c.hasSym("libSystem.B.dylib", "CC_SHA256") {
         _ = ccSha256OneShot(b.ptr(), 0, out.ptr())
         sctx = c.alloc(256)
@@ -121,9 +121,9 @@ func sha256WarmAccel() -> nil {
     ctx = evpCCtxNew()
     if ctx.isNull() { return }
     ciph = evpCChacha20Poly1305(); outl = c.alloc(4)
-    _ = evpCEncInit(ctx, ciph, c.null(), b.ptr(), b.ptr()); _ = evpCEncUpdate(ctx, out.ptr(), outl.ptr(), b.ptr(), 0)
+    _ = evpCEncInit(ctx, ciph, Ptr.null(), b.ptr(), b.ptr()); _ = evpCEncUpdate(ctx, out.ptr(), outl.ptr(), b.ptr(), 0)
     _ = evpCEncFinal(ctx, out.ptr(), outl.ptr()); _ = evpCCtxCtrl(ctx, 16, 16, out.ptr())
-    _ = evpCDecInit(ctx, ciph, c.null(), b.ptr(), b.ptr()); _ = evpCDecUpdate(ctx, out.ptr(), outl.ptr(), b.ptr(), 0)
+    _ = evpCDecInit(ctx, ciph, Ptr.null(), b.ptr(), b.ptr()); _ = evpCDecUpdate(ctx, out.ptr(), outl.ptr(), b.ptr(), 0)
     _ = evpCCtxCtrl(ctx, 17, 16, out.ptr()); _ = evpCDecFinal(ctx, out.ptr(), outl.ptr())
     evpCCtxFree(ctx)
 }
@@ -219,15 +219,15 @@ func evpChachaAccelAvailable() -> bool {
 }
 
 ## Allocates a reusable OpenSSL `EVP_CIPHER_CTX` handle when hardware acceleration is available (caller must release via `evpCtxFree`).
-## @returns Non-null `EVP_CIPHER_CTX` pointer on Linux with OpenSSL, or `c.null()` otherwise.
+## @returns Non-null `EVP_CIPHER_CTX` pointer on Linux with OpenSSL, or `Ptr.null()` otherwise.
 func evpCtxNew() -> Ptr {
-    if !evpChachaAccelAvailable() { return c.null() }
+    if !evpChachaAccelAvailable() { return Ptr.null() }
     return evpCCtxNew()
 }
 
-## Returns the cached `EVP_chacha20_poly1305` cipher descriptor pointer when available (or `c.null()`).
+## Returns the cached `EVP_chacha20_poly1305` cipher descriptor pointer when available (or `Ptr.null()`).
 func evpCipherChacha() -> Ptr {
-    if !evpChachaAccelAvailable() { return c.null() }
+    if !evpChachaAccelAvailable() { return Ptr.null() }
     return evpCChacha20Poly1305()
 }
 
@@ -247,8 +247,8 @@ func evpCtxInitKey(ctx: Ptr, cipher: Ptr, key32: Ptr, isEnc: bool) -> bool {
     if ctx.isNull() || cipher.isNull() { return false }
     iv0 = c.alloc(12)
     iv0.zero()
-    if isEnc { return evpCEncInit(ctx, cipher, c.null(), key32, iv0.ptr()) == 1 }
-    return evpCDecInit(ctx, cipher, c.null(), key32, iv0.ptr()) == 1
+    if isEnc { return evpCEncInit(ctx, cipher, Ptr.null(), key32, iv0.ptr()) == 1 }
+    return evpCDecInit(ctx, cipher, Ptr.null(), key32, iv0.ptr()) == 1
 }
 
 ## Seals raw bytes using an already-keyed `EVP_CIPHER_CTX` via fast nonce-only reset (avoids OpenSSL 3 provider re-init overhead per chunk).
@@ -264,8 +264,8 @@ func evpCtxInitKey(ctx: Ptr, cipher: Ptr, key32: Ptr, isEnc: bool) -> bool {
 ## @returns True on success.
 func evpCtxSealNonce(ctx: Ptr, outl4: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: int, pt: Ptr, ptLen: int, ctOut: Ptr, tagOut: Ptr) -> bool {
     if ctx.isNull() { return false }
-    ok = evpCEncInit(ctx, c.null(), c.null(), c.null(), nonce12) == 1
-    if ok && aadLen > 0 { ok = evpCEncUpdate(ctx, c.null(), outl4, aadPtr, aadLen) == 1 }
+    ok = evpCEncInit(ctx, Ptr.null(), Ptr.null(), Ptr.null(), nonce12) == 1
+    if ok && aadLen > 0 { ok = evpCEncUpdate(ctx, Ptr.null(), outl4, aadPtr, aadLen) == 1 }
     if ok && ptLen > 0 { ok = evpCEncUpdate(ctx, ctOut, outl4, pt, ptLen) == 1 }
     return ok && evpCEncFinal(ctx, ctOut.offset(ptLen), outl4) == 1 && evpCCtxCtrl(ctx, 16, 16, tagOut) == 1
 }
@@ -283,8 +283,8 @@ func evpCtxSealNonce(ctx: Ptr, outl4: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: in
 ## @returns `1` if verified and decrypted, `0` if authentication failed, `-1` if ctx unavailable.
 func evpCtxOpenNonce(ctx: Ptr, outl4: Ptr, nonce12: Ptr, aadPtr: Ptr, aadLen: int, ct: Ptr, ctLen: int, tagIn: Ptr, ptOut: Ptr) -> int {
     if ctx.isNull() { return -1 }
-    ok = evpCDecInit(ctx, c.null(), c.null(), c.null(), nonce12) == 1
-    if ok && aadLen > 0 { ok = evpCDecUpdate(ctx, c.null(), outl4, aadPtr, aadLen) == 1 }
+    ok = evpCDecInit(ctx, Ptr.null(), Ptr.null(), Ptr.null(), nonce12) == 1
+    if ok && aadLen > 0 { ok = evpCDecUpdate(ctx, Ptr.null(), outl4, aadPtr, aadLen) == 1 }
     if ok && ctLen > 0 { ok = evpCDecUpdate(ctx, ptOut, outl4, ct, ctLen) == 1 }
     if ok && evpCCtxCtrl(ctx, 17, 16, tagIn) == 1 && int(evpCDecFinal(ctx, ptOut.offset(ctLen), outl4)) > 0 { return 1 }
     return 0

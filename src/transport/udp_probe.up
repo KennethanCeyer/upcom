@@ -390,7 +390,7 @@ func mdnsParseAnnounce(pkt: Bytes, fallbackHost: str, nowMs: int) -> LanPeerInfo
         pos += 1
         if lblLen == 0 { break }
         if lblLen > 63 || pos + lblLen > n { return info }
-        if len(sb.str()) > 0 { sb.append(".") }
+        if len(sb) > 0 { sb.append(".") }
         sb.append(bp.offset(pos).readStrN(lblLen))
         pos += lblLen
     }

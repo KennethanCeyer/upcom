@@ -635,34 +635,37 @@ func shellRunHost(hub: GroupHub) -> int {
     ed = ShellPrompt(prompt)
     ed.setPeers(hub.peerNames(), hub.hostName)
     useRaw = term.isStdinTty() && term.rawMode(true)
-    if useRaw { ed.redraw() }
-    while hub.running {
-        hub.step(20)
-        ed.setPeers(hub.peerNames(), hub.hostName)
-        shellFlushHostInbox(hub, ed)
-        if useRaw && !ed.shown { ed.redraw() }
-        if !useRaw {
-            if os.platform() != "windows" && !term.stdinReady(40) { continue }
-            raw = term.readLinePrompt(prompt)
-            if term.eof() && raw == "" { break }
-            if raw.trim() != "" { term.historyAdd(raw.trim()) }
-            if shellExecHostLine(hub, raw) < 0 { break }
-            continue
+    try {
+        if useRaw { ed.redraw() }
+        while hub.running {
+            hub.step(20)
+            ed.setPeers(hub.peerNames(), hub.hostName)
+            shellFlushHostInbox(hub, ed)
+            if useRaw && !ed.shown { ed.redraw() }
+            if !useRaw {
+                if os.platform() != "windows" && !term.stdinReady(40) { continue }
+                raw = term.readLinePrompt(prompt)
+                if term.eof() && raw == "" { break }
+                if raw.trim() != "" { term.historyAdd(raw.trim()) }
+                if shellExecHostLine(hub, raw) < 0 { break }
+                continue
+            }
+            if !term.stdinReady(40) { continue }
+            ev = ed.feedKey(term.readKey())
+            if ev == "eof" { break }
+            if ev == "line" {
+                raw = ed.takeLine()
+                ed.noteRecentPeer(shellExtractTargetPeer(raw))
+                if raw.trim() != "" { term.historyAdd(raw.trim()) }
+                if shellExecHostLine(hub, raw) < 0 { break }
+                ed.redraw()
+            }
         }
-        if !term.stdinReady(40) { continue }
-        ev = ed.feedKey(term.readKey())
-        if ev == "eof" { break }
-        if ev == "line" {
-            raw = ed.takeLine()
-            ed.noteRecentPeer(shellExtractTargetPeer(raw))
-            if raw.trim() != "" { term.historyAdd(raw.trim()) }
-            if shellExecHostLine(hub, raw) < 0 { break }
-            ed.redraw()
-        }
+    } finally {
+        if useRaw { term.rawMode(false) }
+        term.historySave(hist)
+        term.historyClear()
     }
-    if useRaw { term.rawMode(false) }
-    term.historySave(hist)
-    term.historyClear()
     return 0
 }
 
@@ -676,33 +679,36 @@ func shellRunClient(client: GroupClient) -> int {
     ed = ShellPrompt(prompt)
     ed.setPeers(client.peers, client.channel.peerId)
     useRaw = term.isStdinTty() && term.rawMode(true)
-    if useRaw { ed.redraw() }
-    while client.isConnected() {
-        client.waitReactive(20)
-        ed.setPeers(client.peers, client.channel.peerId)
-        shellFlushClientInbox(client, ed)
-        if useRaw && !ed.shown { ed.redraw() }
-        if !useRaw {
-            if os.platform() != "windows" && !term.stdinReady(40) { continue }
-            raw = term.readLinePrompt(prompt)
-            if term.eof() && raw == "" { break }
-            if raw.trim() != "" { term.historyAdd(raw.trim()) }
-            if shellExecClientLine(client, raw) < 0 { break }
-            continue
+    try {
+        if useRaw { ed.redraw() }
+        while client.isConnected() {
+            client.waitReactive(20)
+            ed.setPeers(client.peers, client.channel.peerId)
+            shellFlushClientInbox(client, ed)
+            if useRaw && !ed.shown { ed.redraw() }
+            if !useRaw {
+                if os.platform() != "windows" && !term.stdinReady(40) { continue }
+                raw = term.readLinePrompt(prompt)
+                if term.eof() && raw == "" { break }
+                if raw.trim() != "" { term.historyAdd(raw.trim()) }
+                if shellExecClientLine(client, raw) < 0 { break }
+                continue
+            }
+            if !term.stdinReady(40) { continue }
+            ev = ed.feedKey(term.readKey())
+            if ev == "eof" { break }
+            if ev == "line" {
+                raw = ed.takeLine()
+                ed.noteRecentPeer(shellExtractTargetPeer(raw))
+                if raw.trim() != "" { term.historyAdd(raw.trim()) }
+                if shellExecClientLine(client, raw) < 0 { break }
+                ed.redraw()
+            }
         }
-        if !term.stdinReady(40) { continue }
-        ev = ed.feedKey(term.readKey())
-        if ev == "eof" { break }
-        if ev == "line" {
-            raw = ed.takeLine()
-            ed.noteRecentPeer(shellExtractTargetPeer(raw))
-            if raw.trim() != "" { term.historyAdd(raw.trim()) }
-            if shellExecClientLine(client, raw) < 0 { break }
-            ed.redraw()
-        }
+    } finally {
+        if useRaw { term.rawMode(false) }
+        term.historySave(hist)
+        term.historyClear()
     }
-    if useRaw { term.rawMode(false) }
-    term.historySave(hist)
-    term.historyClear()
     return 0
 }

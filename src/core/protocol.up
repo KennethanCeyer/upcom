@@ -99,7 +99,7 @@ func protoSanitizePeerName(raw: str) -> str {
         } else if b == 32 || b == 46 {
             sb.appendByte(byte(45))
         }
-        if len(sb.str()) >= 24 { break }
+        if len(sb) >= 24 { break }
     }
     res = sb.str()
     if res == "" || res == "all" || res == "host-reserved" {
@@ -126,7 +126,7 @@ func protoSanitizeChannel(raw: str) -> str {
         } else if b == 32 || b == 46 || b == 47 {
             sb.appendByte(byte(45))
         }
-        if len(sb.str()) >= 32 { break }
+        if len(sb) >= 32 { break }
     }
     return sb.str()
 }

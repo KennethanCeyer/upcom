@@ -733,7 +733,7 @@ Reads all available binary bytes from stdin until EOF using native `io.readAllBy
 func cmdWriteStdoutBytes(data: Bytes) -> bool
 ```
 
-Writes raw binary `Bytes` directly to stdout (using POSIX `write(1, ...)` for binary safety, falling back to `io.print`).
+Writes raw binary `Bytes` directly to stdout using native binary-safe `io.writeBytes`.
 
 | Parameter | Description |
 | --- | --- |
@@ -1574,7 +1574,7 @@ Reusable 192-byte scratch buffer for zero-allocation RFC 8439 ChaCha20-Poly1305 
 
 | Field | Declaration |
 | --- | --- |
-| `mem` | `mem: CMem` |
+| `mem` | `mem: Bytes` |
 
 #### `init`
 
@@ -3913,7 +3913,7 @@ func evpCtxNew() -> Ptr
 
 Allocates a reusable OpenSSL `EVP_CIPHER_CTX` handle when hardware acceleration is available (caller must release via `evpCtxFree`).
 
-**Returns:** Non-null `EVP_CIPHER_CTX` pointer on Linux with OpenSSL, or `c.null()` otherwise.
+**Returns:** Non-null `EVP_CIPHER_CTX` pointer on Linux with OpenSSL, or `Ptr.null()` otherwise.
 
 ### `evpCipherChacha`
 
@@ -3921,7 +3921,7 @@ Allocates a reusable OpenSSL `EVP_CIPHER_CTX` handle when hardware acceleration 
 func evpCipherChacha() -> Ptr
 ```
 
-Returns the cached `EVP_chacha20_poly1305` cipher descriptor pointer when available (or `c.null()`).
+Returns the cached `EVP_chacha20_poly1305` cipher descriptor pointer when available (or `Ptr.null()`).
 
 ### `evpCtxFree`
 
@@ -4413,21 +4413,6 @@ Formats a Base32 secret into readable 4-character groups for manual entry.
 | `secret` | Raw Base32 secret. |
 
 **Returns:** Space-grouped Base32 string.
-
-### `totpHmacSha1`
-
-```up
-func totpHmacSha1(keyBytes: List<int>, msgBytes: List<int>) -> List<int>
-```
-
-Computes RFC 2104 HMAC-SHA1 over raw key bytes and message bytes using native `bytes.fromList` + `crypto.hmacSha1Bytes`.
-
-| Parameter | Description |
-| --- | --- |
-| `keyBytes` | Secret key bytes. |
-| `msgBytes` | Message bytes. |
-
-**Returns:** 20-byte HMAC-SHA1 tag.
 
 ### `totpComputeHotp`
 
@@ -7009,7 +6994,7 @@ Decompresses an adaptive directory entry payload according to its stored `codecI
 ### `dirCollectFiles`
 
 ```up
-func dirCollectFiles(rootDir: str, relPrefix: str, outPaths: List<str>, blockedRef: List<int>)
+func dirCollectFiles(rootDir: str, relPrefix: str, outPaths: List<str>) -> int
 ```
 
 Recursively collects safe regular file relative paths inside `rootDir`, skipping symlinks and invalid names.

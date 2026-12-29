@@ -10,7 +10,7 @@ import net
 import term
 import time
 import protoDefaultPeerName, protoSanitizeChannel from core.protocol
-import rawFileWriteAll, rawFdReadableNow from transport.raw_io
+import rawFdReadableNow from transport.raw_io
 import fileParseMissingCsv from transfer.files
 import transferParseRateLimit from transfer.merkle
 import dirPackBundle, dirUnpackBundleSafe from transfer.dir_stream
@@ -26,19 +26,15 @@ func cmdReadStdinBytes() -> Bytes {
     return io.readAllBytes()
 }
 
-## Writes raw binary `Bytes` directly to stdout (using POSIX `write(1, ...)` for binary safety, falling back to `io.print`).
+## Writes raw binary `Bytes` directly to stdout using native binary-safe `io.writeBytes`.
 ## @param data Raw bytes to write to stdout.
 ## @returns True if all bytes were written.
 func cmdWriteStdoutBytes(data: Bytes) -> bool {
     n = data.len()
     if n <= 0 { return true }
-    plat = os.platform().toLower()
-    if plat != "windows" && plat != "win32" {
-        return rawFileWriteAll(1, data.ptr(), n)
-    }
-    io.print(data.ptr().readStrN(n))
+    written = io.writeBytes(data)
     io.flush()
-    return true
+    return written == n
 }
 
 ## Runs `upcom send [peer] <message|->` supporting one-shot encrypted messages and stdin pipe streaming (`cat dump.sql | upcom send`).

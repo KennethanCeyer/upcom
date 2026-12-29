@@ -186,7 +186,7 @@ Decompresses an adaptive directory entry payload according to its stored `codecI
 ### `dirCollectFiles`
 
 ```up
-func dirCollectFiles(rootDir: str, relPrefix: str, outPaths: List<str>, blockedRef: List<int>)
+func dirCollectFiles(rootDir: str, relPrefix: str, outPaths: List<str>) -> int
 ```
 
 Recursively collects safe regular file relative paths inside `rootDir`, skipping symlinks and invalid names.

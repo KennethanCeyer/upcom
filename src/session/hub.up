@@ -332,7 +332,7 @@ class GroupHub {
         ch = peerAcceptAuth(cfd, this.roomKey, this.hostName, this.peerNames(), this.limiter, 2000)
         if !ch.ok { return }
         if this.isDenied(ch.remotePeer, ch.remoteHost) { net.closeFd(ch.fd); return }
-        net.setKeepAlive(ch.fd, true); net.setNoDelay(ch.fd, true); _ = net.set_quickack(ch.fd); net.setNonBlocking(ch.fd, true)
+        net.setKeepAlive(ch.fd, true); net.setNoDelay(ch.fd, true); _ = net.setQuickAck(ch.fd); net.setNonBlocking(ch.fd, true)
         hp = HubPeer(ch)
         this.peers.push(hp)
         asyncio.loopAdd(this.loopId, hp.fd, 1, 100 + hp.fd)

@@ -75,7 +75,7 @@ class FileTransferState {
         this.streamWritten = 0
         this.memStream = false
         this.memUseShaStream = false
-        this.memPtr = c.null()
+        this.memPtr = Ptr.null()
         this.shaCtx = c.alloc(1)
         this.complete = false
         this.savedPath = ""

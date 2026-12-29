@@ -312,7 +312,7 @@ func evpCtxNew() -> Ptr
 
 Allocates a reusable OpenSSL `EVP_CIPHER_CTX` handle when hardware acceleration is available (caller must release via `evpCtxFree`).
 
-**Returns:** Non-null `EVP_CIPHER_CTX` pointer on Linux with OpenSSL, or `c.null()` otherwise.
+**Returns:** Non-null `EVP_CIPHER_CTX` pointer on Linux with OpenSSL, or `Ptr.null()` otherwise.
 
 ### `evpCipherChacha`
 
@@ -320,7 +320,7 @@ Allocates a reusable OpenSSL `EVP_CIPHER_CTX` handle when hardware acceleration 
 func evpCipherChacha() -> Ptr
 ```
 
-Returns the cached `EVP_chacha20_poly1305` cipher descriptor pointer when available (or `c.null()`).
+Returns the cached `EVP_chacha20_poly1305` cipher descriptor pointer when available (or `Ptr.null()`).
 
 ### `evpCtxFree`
 

@@ -93,7 +93,7 @@ class GroupClient {
         net.setKeepAlive(ch.fd, true)
         if !ch.fastPlain {
             net.setNoDelay(ch.fd, true)
-            _ = net.set_quickack(ch.fd)
+            _ = net.setQuickAck(ch.fd)
             this.shaAccel = sha256AccelAvailable()
             this.posixStream = (ch.rxRaw.pk == 1 || ch.rxRaw.pk == 2)
             if this.shaAccel {

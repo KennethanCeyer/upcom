@@ -88,9 +88,9 @@ class E2eeSession {
         this.sendSeq = 0
         this.recvSeq = 0
         this.hasRawKeys = false
-        this.evpCtx = c.null()
-        this.evpDecCtx = c.null()
-        this.evpCipher = c.null()
+        this.evpCtx = Ptr.null()
+        this.evpDecCtx = Ptr.null()
+        this.evpCipher = Ptr.null()
         this.evpChecked = false
         if roomKey == "" {
             this.sendKey = ""
@@ -157,11 +157,11 @@ class E2eeSession {
     func close() -> nil {
         if !this.evpCtx.isNull() {
             evpCtxFree(this.evpCtx)
-            this.evpCtx = c.null()
+            this.evpCtx = Ptr.null()
         }
         if !this.evpDecCtx.isNull() {
             evpCtxFree(this.evpDecCtx)
-            this.evpDecCtx = c.null()
+            this.evpDecCtx = Ptr.null()
         }
     }
 

@@ -50,12 +50,7 @@ func uiInfo(msg: str) -> str {
 func uiPadRight(s: str, width: int) -> str {
     vis = term.visibleLen(s)
     if vis >= width { return s }
-    sb = StrBuf()
-    sb.append(s)
-    for i in range(width - vis) {
-        sb.append(" ")
-    }
-    return sb.str()
+    return s + " ".repeat(width - vis)
 }
 
 ## Formats a key-value metadata row with dim aligned label.

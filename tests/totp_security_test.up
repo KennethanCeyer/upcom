@@ -61,7 +61,7 @@ test "totp base32 rfc6238 test vectors and otpauth uri" {
 }
 
 test "totp store enrollment anti-replay recovery codes lockout and persistence" {
-    tmpDir = "/tmp/upcom_totp_test_" + str(time.nowMs()) + "_" + crypto.randomHex(4)
+    tmpDir = path.join(file.tempDir(), "upcom_totp_test_" + str(time.nowMs()) + "_" + crypto.randomHex(4))
     file.mkdirAll(tmpDir)
     fp = path.join(tmpDir, "totp.json")
 
@@ -156,7 +156,7 @@ test "totp store enrollment anti-replay recovery codes lockout and persistence" 
 }
 
 test "upcom cli 2fa commands and web bridge 2fa enforcement" {
-    tmpHome = "/tmp/upcom_cli_2fa_" + str(time.nowMs()) + "_" + crypto.randomHex(4)
+    tmpHome = path.join(file.tempDir(), "upcom_cli_2fa_" + str(time.nowMs()) + "_" + crypto.randomHex(4))
     file.mkdirAll(tmpHome)
     os.setEnv("UPCOM_HOME", tmpHome)
 

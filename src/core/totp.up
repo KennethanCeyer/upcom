@@ -86,14 +86,6 @@ func totpFormatSecret(secret: str) -> str {
     return sb.str()
 }
 
-## Computes RFC 2104 HMAC-SHA1 over raw key bytes and message bytes using native `bytes.fromList` + `crypto.hmacSha1Bytes`.
-## @param keyBytes Secret key bytes.
-## @param msgBytes Message bytes.
-## @returns 20-byte HMAC-SHA1 tag.
-func totpHmacSha1(keyBytes: List<int>, msgBytes: List<int>) -> List<int> {
-    return crypto.hmacSha1Bytes(bytes.fromList(keyBytes), bytes.fromList(msgBytes)).toList()
-}
-
 ## Computes an RFC 4226 HOTP code (SHA-1) for `secretBase32` and 64-bit `counter`.
 ## @param secretBase32 Base32 secret string.
 ## @param counter Monotonic counter value.
@@ -102,20 +94,14 @@ func totpHmacSha1(keyBytes: List<int>, msgBytes: List<int>) -> List<int> {
 func totpComputeHotp(secretBase32: str, counter: int, digits: int) -> str {
     key = totpBase32Decode(secretBase32)
     if len(key) == 0 { return "" }
-    msg = List<int>()
-    for shift in [56, 48, 40, 32, 24, 16, 8, 0] {
-        msg.push((counter >> shift) & 255)
-    }
-    mac = totpHmacSha1(key, msg)
-    off = mac[19] & 15
-    binCode = ((mac[off] & 127) << 24) | ((mac[off + 1] & 255) << 16) | ((mac[off + 2] & 255) << 8) | (mac[off + 3] & 255)
+    msgBuf = bytes.buf(8)
+    _ = msgBuf.pushU64Be(counter)
+    mac = crypto.hmacSha1Bytes(bytes.fromList(key), msgBuf.toBytes())
+    off = mac.get(19) & 15
+    binCode = ((mac.get(off) & 127) << 24) | ((mac.get(off + 1) & 255) << 16) | ((mac.get(off + 2) & 255) << 8) | (mac.get(off + 3) & 255)
     mod = 1
-    for _ in range(digits) { mod = mod * 10 }
-    codeStr = str(binCode % mod)
-    while len(codeStr) < digits {
-        codeStr = "0" + codeStr
-    }
-    return codeStr
+    for _ in range(digits) { mod *= 10 }
+    return str(binCode % mod).padLeft(digits, "0")
 }
 
 ## Computes the current RFC 6238 TOTP code at millisecond timestamp `nowMs`.

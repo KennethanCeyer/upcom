@@ -18,7 +18,7 @@ Reusable 192-byte scratch buffer for zero-allocation RFC 8439 ChaCha20-Poly1305 
 
 | Field | Declaration |
 | --- | --- |
-| `mem` | `mem: CMem` |
+| `mem` | `mem: Bytes` |
 
 #### `init`
 
