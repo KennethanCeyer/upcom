@@ -246,17 +246,10 @@ test "mcp JSON-RPC 2.0 server lifecycle host join send wait file clipboard docto
     assertTrue(mcpDispatchTool(cliState, "upcom_join", badJoinArgs).get("isError").asBool())
 
     # Subprocess stdio MCP server check
-    if os.platform() == "windows" {
-        if file.exists("upcom.exe") {
-            pingFile = path.join(base, "mcp_ping.json")
-            file.writeAll(pingFile, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n")
-            mcpOut = process.capture("upcom.exe mcp < \"" + pingFile.replace("/", "\\") + "\"")
-            file.remove(pingFile)
-            assertTrue(mcpOut.contains("\"jsonrpc\":\"2.0\""))
-        }
-    } else if file.exists("./upcom") {
-        mcpOut = process.capture("printf '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\\n' | ./upcom mcp")
-        assertTrue(mcpOut.contains("\"jsonrpc\":\"2.0\""))
+    mcpBin = os.platform() == "windows" ? "upcom.exe" : "./upcom"
+    if file.exists(mcpBin) {
+        mcpRes = process.run([mcpBin, "mcp"], "", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n")
+        assertTrue(mcpRes.stdout().contains("\"jsonrpc\":\"2.0\""))
     }
 
     atomic.store(stopA, 1)

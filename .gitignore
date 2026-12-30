@@ -1,7 +1,9 @@
 # Build outputs
 upcom
 upcom.exe
-dist/
+/dist/
+web_ui/dist/*
+!web_ui/dist/app.js
 *.o
 *.ll
 *.cast

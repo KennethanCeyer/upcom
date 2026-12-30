@@ -13,8 +13,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  UP_VERSION: "0.5.14"
-  UPTRANS_VERSION: "0.3.14"
+  UP_VERSION: "0.5.16"
+  UPTRANS_VERSION: "0.3.16"
 
 jobs:
   test-and-lint:
@@ -42,7 +42,7 @@ jobs:
           repository: KennethanCeyer/uplift
           path: uplift
 
-      - name: Install standalone up v0.5.14 (Unix)
+      - name: Install standalone up v0.5.16 (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
@@ -52,7 +52,7 @@ jobs:
           "$HOME/.local/bin/up" version --verbose
           "$HOME/.local/bin/up" env
 
-      - name: Install standalone up v0.5.14 (Windows)
+      - name: Install standalone up v0.5.16 (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         env:
@@ -162,7 +162,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "24"
 
       - name: Install website deps & uptrans
         run: |

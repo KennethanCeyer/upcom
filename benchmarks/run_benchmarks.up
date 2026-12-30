@@ -258,7 +258,8 @@ func benchUpcom(repoDir: str, benchDir: str, work: str, initReqPath: str) -> str
 
     upcomBin = work + "/upcom_bin"
     if file.exists(repoDir + "/upcom") {
-        mustExec("cp -f '" + repoDir + "/upcom' '" + upcomBin + "'")
+        _ = file.copy(repoDir + "/upcom", upcomBin)
+        _ = file.chmod(upcomBin, 493)
     } else {
         mustExec("cd '" + repoDir + "' && up build -O2 -o '" + upcomBin + "' '" + repoDir + "/src/main.up' >/dev/null")
     }
@@ -1277,7 +1278,7 @@ func main() {
         file.writeAll(outJson, rawJson)
         envPath = os.env("BENCH_ENV_JSON")
         if envPath != "" && file.exists(envPath) {
-            file.writeAll(benchDir + "/environment.json", file.readAll(envPath))
+            _ = file.copy(envPath, benchDir + "/environment.json")
         }
         print(rawJson)
         io.flush()

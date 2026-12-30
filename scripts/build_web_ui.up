@@ -3,48 +3,7 @@
 import os
 import file
 import path
-import crypto
 import process
-
-## Emits a chunked base64 string builder module with every helper function strictly under 100 lines.
-## @param headerComment Top-of-file doc comment.
-## @param fnPrefix Prefix for part helper functions.
-## @param mainFnName Public decoder function name.
-## @param rawData Raw UTF-8 asset bytes to base64-encode.
-## @returns Complete `.up` module source text.
-func buildBase64BundleModule(headerComment: str, fnPrefix: str, mainFnName: str, rawData: str) -> str {
-    b64 = crypto.b64Enc(rawData)
-    chunkW = 240
-    linesPerFn = 80
-    totalChunks = (len(b64) + chunkW - 1) / chunkW
-    numParts = (totalChunks + linesPerFn - 1) / linesPerFn
-    if numParts < 1 { numParts = 1 }
-
-    sb = StrBuf()
-    sb.append(headerComment + "\n\nimport crypto\n\n")
-    for p in range(numParts) {
-        pNum = str(p + 1)
-        sb.append("## Returns base64 bundle chunk " + pNum + " of " + str(numParts) + ".\n## @returns Encoded chunk string.\nfunc " + fnPrefix + pNum + "() -> str {\n    sb = StrBuf()\n")
-        startC = p * linesPerFn
-        endC = startC + linesPerFn
-        if endC > totalChunks { endC = totalChunks }
-        for cIdx in range(startC, endC) {
-            off = cIdx * chunkW
-            ln = chunkW
-            if off + ln > len(b64) { ln = len(b64) - off }
-            part = b64.readN(off, ln).toStr()
-            sb.append("    sb.append(\"" + part + "\")\n")
-        }
-        sb.append("    return sb.str()\n}\n\n")
-    }
-    sb.append("## Decodes and returns the complete build-time bundled asset string.\n## @returns Decoded UTF-8 asset string.\nfunc " + mainFnName + "() -> str {\n    sb = StrBuf()\n")
-    for p in range(numParts) {
-        sb.append("    sb.append(" + fnPrefix + str(p + 1) + "())\n")
-    }
-    sb.append("    return crypto.b64Dec(sb.str())\n")
-    sb.append("}\n")
-    return sb.str()
-}
 
 ## Compiles `web_ui/src/*.upx` with `uptrans emit-js`, writes `web_ui/dist/{app.css,app.js,index.html}`, and updates `src/web/ui_bundle_{css,js}.up`.
 ## @returns Exit code `0` on success.
@@ -118,12 +77,7 @@ func main() -> int {
     file.writeAll("web_ui/dist/index.html", html)
 
     cssMod = "##! Auto-generated build-time CSS bundle from `web_ui/src/styles.css` (`up run scripts/build_web_ui.up`). Do not edit by hand.\n\n## Returns the compile-time embedded CSS bundle from `web_ui/src/styles.css`.\n## @returns UTF-8 stylesheet string.\nfunc webBundleCss() -> str {\n    return @embed(\"../../web_ui/src/styles.css\")\n}\n"
-    jsMod = buildBase64BundleModule(
-        "##! Auto-generated build-time JS bundle from `web_ui/dist/app.js` (`up run scripts/build_web_ui.up`). Do not edit by hand.",
-        "webBundleJsPart",
-        "webBundleJs",
-        jsSrc
-    )
+    jsMod = "##! Auto-generated build-time JS bundle from `web_ui/dist/app.js` (`up run scripts/build_web_ui.up`). Do not edit by hand.\n\n## Returns the compile-time embedded JS bundle from `web_ui/dist/app.js`.\n## @returns UTF-8 JavaScript bundle string.\nfunc webBundleJs() -> str {\n    return @embed(\"../../web_ui/dist/app.js\")\n}\n"
     file.writeAll("src/web/ui_bundle_css.up", cssMod)
     file.writeAll("src/web/ui_bundle_js.up", jsMod)
     _ = file.removeAll(tmpOut)

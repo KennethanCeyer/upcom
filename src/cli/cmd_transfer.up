@@ -93,7 +93,7 @@ func cmdSendImpl(args: List<str>) -> int {
 
     if pipeMode {
         raw = pipeBytes
-        if forceStdin && raw.len() == 0 { raw = cmdReadStdinBytes() }
+        if forceStdin && raw.isEmpty() { raw = cmdReadStdinBytes() }
         frames = cli.sendBytesAsFile(target, chanName, "stdin.bin", raw, limitBps)
         time.sleepMs(30)
         cli.disconnect()
